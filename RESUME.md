@@ -1,3 +1,17 @@
+# Resume — exact session annotation tick chronology
+
+#366–#368 each 5/5, #369 6/6 and #370 5/5 hosted checks PASS;
+all remain open after the earlier integration block. No merge claimed.
+Session manifest annotation chronology now compares UTC microseconds
+plus the seventh .NET digit (100 ns) rather than truncated timestamps.
+Preserve normalized added_utc JSON at existing microsecond precision.
+Reject equal/reversed native instants, invalid dates, non-UTC offsets,
+non-ASCII digits and excess precision. Accept adjacent ticks and rollover.
+15 session, 11 timeline, 3 Apple native and 13 normalization tests PASS;
+source audit PASS. Next: inspect capture chronology and age comparisons
+separately; current normalized capture precision remains unchanged.
+No native runtime, hardware or release action.
+
 # Resume — session exporter and importer budget parity
 
 #366–#368 each 5/5, #369 6/6 hosted checks PASS; all remain open.
