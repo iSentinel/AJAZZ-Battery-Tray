@@ -1,3 +1,18 @@
+# Resume — exact diagnostic timeline capture chronology
+
+#366–#368 each 5/5, #369 6/6, #370–#372 each 5/5 hosted checks PASS;
+all remain open after prior integration block. No merge claimed.
+Sort captures by validated native UTC ticks and reject only exact duplicate
+instants. ZIP CLI and native roundtrip verifier request original manifest
+UTC via load_session(native=True); compare against exact capture before
+projecting normalized JSON. Default loader remains compatible, but cannot
+recover precision once normalized; use native mode for chronology.
+Output timestamp strings may coincide for distinct sub-microsecond captures;
+array ordering is exact and schema unchanged. 45 targeted tests, audit PASS.
+Next: inspect remaining timeline sample timestamp relations and AULA age
+comparisons at native precision, then remaining CLI contracts.
+No native runtime, hardware or release action.
+
 # Resume — Windows USB sample native tick age
 
 #366–#368 each 5/5, #369 6/6, #370–#371 each 5/5 hosted checks PASS;

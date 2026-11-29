@@ -620,3 +620,18 @@ shared with session annotation ordering. 14 normalization, 15 session,
 11 timeline, 9 Apple diagnostics and 3 Apple archive tests PASS; audit PASS.
 Capture chronology and annotation-vs-capture comparisons remain separate.
 No native runtime, hardware or release acceptance. Hosted CI pending.
+
+## Exact diagnostic timeline capture chronology (candidate)
+
+Timeline ordering uses validated native capture UTC ticks, not truncated
+output timestamps. Distinct adjacent ticks are accepted; exact duplicates
+are refused. ZIP CLI and roundtrip verifier request load_session(native=True)
+to compare original manifest annotation timestamps with original capture
+instants before normalizing public JSON. Default load_session retains its
+previous normalized output; callers requiring exact chronology must use
+native mode. Distinct sub-microsecond captures can share a normalized
+snapshot_utc string, but order is preserved. Synthetic CLI tests cover one
+tick before, equal and after capture with unchanged JSON on success.
+12 timeline, 16 session, 3 Apple archive and 14 normalization tests PASS;
+audit PASS. Sample-relation and AULA age logic remains separate scope.
+No native runtime, hardware or release acceptance. Hosted CI pending.
