@@ -3,11 +3,10 @@
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
-import re
 import stat
 import zipfile
 
-from normalize_device_diagnostics import windows_utc
+from normalize_device_diagnostics import native_utc
 from run_offline_qa import parse_evidence_json, read_bounded_file
 
 MAX_REPORTS = 32
@@ -67,16 +66,7 @@ def read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
 
 def annotation_time(value: str) -> tuple[str, tuple[datetime, int]]:
     """Compare native 100 ns ticks while retaining the existing JSON precision."""
-    match = re.fullmatch(
-        r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
-        r'(?:\.([0-9]{1,7}))?(?:Z|\+00:00)', value)
-    if match is None:
-        raise ValueError('invalid annotation UTC timestamp')
-    normalized = windows_utc(value)
-    if normalized is None:
-        raise ValueError('invalid annotation UTC timestamp')
-    fraction = (match[1] or '').ljust(7, '0')
-    return normalized, (datetime.fromisoformat(normalized), int(fraction[6]))
+    return native_utc(value)
 
 
 def parse_manifest(raw: bytes, members: dict) -> list[dict]:

@@ -1,3 +1,16 @@
+# Resume — Windows USB sample native tick age
+
+#366–#368 each 5/5, #369 6/6, #370–#371 each 5/5 hosted checks PASS;
+all remain open after prior integration block. No merge claimed.
+Share native UTC parser with the session annotation reader; Windows USB
+sample age uses original timestamps and exact integer 100 ns ticks.
+Preserve normalized JSON, scheduled override, missing evidence and the
+existing uncertain boundary at exactly 300 seconds. Test one tick on
+both sides of zero and five minutes. 52 targeted tests and audit PASS.
+Next: review exact capture ordering and annotation-vs-capture timing;
+normalized timeline output still loses the seventh digit. No runtime,
+hardware or release action.
+
 # Resume — exact session annotation tick chronology
 
 #366–#368 each 5/5, #369 6/6 and #370 5/5 hosted checks PASS;

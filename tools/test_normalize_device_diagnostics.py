@@ -73,6 +73,28 @@ class NormalizeDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(usb['freshness_at_snapshot'], status)
                 self.assertEqual(usb['reported_age_eligible_percent'], eligible)
 
+    def test_windows_sample_native_tick_boundaries(self) -> None:
+        """Distinguish adjacent native ticks at zero and five-minute boundaries."""
+        base = windows_report().replace('Battery: unavailable; status:',
+                                        'Battery: 83; status:', 1)
+        for stamp, status, eligible in (
+            ('2026-11-25T05:40:00.1234568Z', 'FUTURE_TIMESTAMP', None),
+            ('2026-11-25T05:40:00.1234566Z', 'WITHIN_REPORTED_WINDOW', 83),
+            ('2026-11-25T05:35:00.1234566Z', 'EXPIRED', None),
+            ('2026-11-25T05:35:00.1234567Z', 'BOUNDARY_UNCERTAIN', None),
+            ('2026-11-25T05:35:00.1234568Z', 'WITHIN_REPORTED_WINDOW', 83),
+        ):
+            with self.subTest(stamp=stamp):
+                text = base.replace('unverified mouse field',
+                                    f'USB sample UTC: {stamp}; scheduled: False\n'
+                                    'unverified mouse field', 1)
+                result = normalize(text)
+                usb = result['usb']
+                self.assertEqual(usb['freshness_at_snapshot'], status)
+                self.assertEqual(usb['reported_age_eligible_percent'], eligible)
+                self.assertEqual(result['snapshot_utc'], '2026-11-25T05:40:00.123456+00:00')
+                self.assertTrue(usb['measured_utc'].endswith('.123456+00:00'))
+
     def test_windows_sample_provenance_framing(self) -> None:
         """Reject duplicate, displaced or malformed typed provenance."""
         line = f'USB sample UTC: {STAMP}; scheduled: False'

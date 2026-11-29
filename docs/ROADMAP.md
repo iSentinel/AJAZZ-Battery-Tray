@@ -3706,3 +3706,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review capture timestamp ordering and reported-age comparisons
       separately, including remaining microsecond ambiguity.
+
+### ENG-14 Windows USB sample native tick age
+
+- [x] Verify hosted checks on #366–#371; integration remains open.
+- [x] Share native UTC parser and calculate reported USB sample age using
+      integer ticks from original Windows timestamps.
+- [x] Preserve normalized JSON and exact 300-second uncertain boundary;
+      52 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review capture ordering and annotation-vs-capture timing separately.
