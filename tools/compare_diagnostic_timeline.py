@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime
+from decimal import Decimal
 import json
 import re
 from collections import Counter
@@ -12,7 +13,7 @@ import zipfile
 import zlib
 
 from analyze_apple_diagnostics import field
-from analyze_aula_sleep import parse_summary
+from analyze_aula_sleep import clipboard_fields, extended_summary, parse_summary
 from compare_apex_reports import read_report
 from compare_ready_clear import disagreement, parse_matrix
 from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, WINDOWS, native_utc, normalize
@@ -21,33 +22,48 @@ from read_diagnostic_session import load_session
 MAX_REPORTS = 32
 
 
-def aula_observation(text: str, stamp: datetime) -> dict | None:
-    """Separate the last successful reading from a current verified reply."""
+def aula_native_times(text: str) -> tuple[str | None, str | None, Decimal]:
+    """Read the exact UTC fields from the validated AULA section projection."""
+    fields, cache = clipboard_fields(extended_summary(text).splitlines())
+    read, good = fields['Last read UTC'], cache['time']
+    return (None if read == 'never' else read, None if good == 'never' else good,
+            Decimal(cache['lifetime']))
+
+
+def elapsed_ticks(first: tuple[datetime, int], second: tuple[datetime, int]) -> int:
+    """Return an exact signed 100 ns duration without float rounding."""
+    delta = second[0] - first[0]
+    return ((delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds) * 10 + second[1] - first[1]
+
+
+def aula_observation(text: str, stamp: tuple[datetime, int]) -> dict | None:
+    """Separate last successful reading from a current verified reply."""
     if '[AULA L99 last measurement]' not in text.splitlines():
         return None
     sample = parse_summary(text)
-    for time in (sample.last_read, sample.last_good_at):
+    raw_read, raw_good, lifetime = aula_native_times(text)
+    read = native_utc(raw_read)[1] if raw_read is not None else None
+    good = native_utc(raw_good)[1] if raw_good is not None else None
+    for time in (read, good):
         if time is not None and time > stamp:
             raise ValueError('future AULA observation')
     if sample.percent is not None and (
             not sample.known or not sample.present or sample.cache_active
-            or sample.last_read is None or sample.last_good != sample.percent
-            or sample.last_good_at != sample.last_read or sample.failures):
+            or read is None or sample.last_good != sample.percent
+            or good != read or sample.failures):
         raise ValueError('inconsistent fresh AULA measurement')
-    if (sample.last_good is None) != (sample.last_good_at is None):
+    if (sample.last_good is None) != (good is None):
         raise ValueError('inconsistent AULA last-good sample')
-    if sample.last_read and sample.last_good_at and sample.last_good_at > sample.last_read:
+    if read is not None and good is not None and good > read:
         raise ValueError('future AULA last-good sample')
     if sample.cache_active and (
             not sample.known or not sample.present or sample.percent is not None
-            or sample.last_good is None or sample.last_good_at is None
-            or sample.last_read is None or not sample.failures
-            or not 0 < sample.cache_lifetime <= 24
-            or not 0 <= (sample.last_read - sample.last_good_at).total_seconds()
-            < sample.cache_lifetime * 3600):
+            or sample.last_good is None or good is None
+            or read is None or not sample.failures or not 0 < lifetime <= 24
+            or not 0 <= elapsed_ticks(good, read) < lifetime * 36000000000):
         raise ValueError('inconsistent AULA cache')
     return {'state': 'fresh' if sample.percent is not None else
-            'cached' if sample.cache_active else 'not_checked' if sample.last_read is None
+            'cached' if sample.cache_active else 'not_checked' if read is None
             and not sample.known else 'unavailable',
             'fresh_percent': sample.percent, 'last_good_percent': sample.last_good,
             'last_good_utc': sample.last_good_at.isoformat() if sample.last_good_at else None,
@@ -136,7 +152,7 @@ def snapshot(text: str) -> dict:
     text = text.replace('\r\n', '\n').rstrip('\n')
     row = normalize(text)
     row['f7_policy_sequences'] = f7_sequences(text, row)
-    stamp = datetime.fromisoformat(row['snapshot_utc'])
+    stamp = capture_order(text, row)
     if row['edition'] == 'windows':
         row['aula'] = aula_observation(text, stamp)
         row['ready_clear_unverified'] = ready_observation(text, row)
@@ -214,6 +230,38 @@ def capture_order(text: str, row: dict) -> tuple[datetime, int]:
     return datetime.fromisoformat(row['snapshot_utc']), 0
 
 
+def native_aula_relations(before: str, after: str, first: tuple[datetime, int],
+                          second: tuple[datetime, int]) -> dict:
+    """Compare original AULA ticks only for two validated Windows sections."""
+    if any('[AULA L99 last measurement]' not in t.splitlines() for t in (before, after)):
+        return {}
+    old_read, old_good, _ = aula_native_times(before)
+    new_read, new_good, _ = aula_native_times(after)
+    result = {}
+    for key, old, new in (('aula_poll', old_read, new_read),
+                          ('aula_last_good', old_good, new_good)):
+        if old is None or new is None:
+            result[key] = 'MISSING_TIMESTAMP'
+            continue
+        a, b = native_utc(old)[1], native_utc(new)[1]
+        result[key] = ('FUTURE_TIMESTAMP' if a > first or b > second else
+                       'SAME_REPORTED_TIMESTAMP' if a == b else
+                       'LATER_REPORTED_TIMESTAMP' if b > a else 'EARLIER_REPORTED_TIMESTAMP')
+    return result
+
+
+def timeline_changes(ordered: list[tuple]) -> list[dict]:
+    """Build transitions without exporting original sub-microsecond timestamps."""
+    result = []
+    for (first, before, old_text), (second, after, new_text) in zip(ordered, ordered[1:]):
+        transition = change(before, after)
+        if before['edition'] == after['edition'] == 'windows':
+            transition['reported_sample_timestamp_relations'].update(
+                native_aula_relations(old_text, new_text, first, second))
+        result.append(transition)
+    return result
+
+
 def timeline(reports: list[str], annotations: list[dict] | None = None) -> dict:
     """Order original capture ticks; preserve normalized public JSON fields."""
     if not 2 <= len(reports) <= MAX_REPORTS:
@@ -230,10 +278,11 @@ def timeline(reports: list[str], annotations: list[dict] | None = None) -> dict:
             row['owner_annotation'] = {**annotation, 'added_utc': normalized}
     if len(set(stamps)) != len(stamps):
         raise ValueError('duplicate capture timestamp')
-    rows = [row for _, row in sorted(zip(stamps, rows), key=lambda pair: pair[0])]
+    ordered = sorted(zip(stamps, rows, reports), key=lambda item: item[0])
+    rows = [row for _, row, _ in ordered]
     return {'format': 'device-diagnostic-timeline-v1',
             'identity_binding': 'NOT_VERIFIED', 'snapshots': rows,
-            'transitions': [change(a, b) for a, b in zip(rows, rows[1:])]}
+            'transitions': timeline_changes(ordered)}
 
 
 def main(argv: list[str] | None = None) -> int:

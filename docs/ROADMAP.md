@@ -3728,3 +3728,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Audit remaining timeline sample timestamp relations and AULA age
       comparisons, then remaining CLI contracts.
+
+### ENG-14 exact AULA timeline sample chronology
+
+- [x] Confirm #373 hosted checks PASS; integration remains open.
+- [x] Compare AULA native sample ticks against capture and last-good ticks.
+- [x] Validate cache age at exact tick boundaries and adjacent sample relations.
+- [x] Preserve public normalized JSON; 80 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Audit standalone AULA sleep/cache analyzer and Windows USB sample
+      relations separately, then remaining CLI contracts.

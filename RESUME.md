@@ -1,3 +1,16 @@
+# Resume — exact AULA timeline sample chronology
+
+#373 and #372 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Use original AULA extended-report timestamps for capture chronology,
+fresh/last-good equality, cache age and adjacent sample relations.
+Preserve public normalized JSON. Exact native ticks distinguish a
+future sample and the tick immediately before the 24-hour cache limit.
+14 timeline, 16 session, 33 AULA sleep, 3 Apple archive and 14
+normalization tests PASS; source audit PASS. Next: audit standalone
+AULA sleep/cache checks and Windows USB timestamp relations separately;
+then remaining CLI contracts. No native runtime, hardware or release action.
+
 # Resume — exact diagnostic timeline capture chronology
 
 #366–#368 each 5/5, #369 6/6, #370–#372 each 5/5 hosted checks PASS;
