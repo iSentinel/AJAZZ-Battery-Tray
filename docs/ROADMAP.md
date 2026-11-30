@@ -3910,3 +3910,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Four regression methods, 51 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review JUnit writer extent and QA manifest publication limits.
+
+### ENG-14 bounded QA evidence writers
+
+- [x] Confirm #392 hosted checks PASS; integration remains open.
+- [x] Enforce the existing 2 MiB ceiling at JUnit and QA JSON emission;
+      retain byte format, no-clobber and atomic manifest publication.
+- [x] Four regression methods, 42 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review QA producer/consumer status parity and beta.61 release blockers.
