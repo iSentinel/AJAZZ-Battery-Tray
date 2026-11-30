@@ -11,6 +11,8 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from run_offline_qa import read_evidence
+
 FIELDS = (
     "utc", "version", "elapsed_seconds", "cpu_seconds",
     "cpu_one_core_percent", "working_set_bytes", "private_bytes",
@@ -34,10 +36,7 @@ def number(row: dict[str, str], key: str) -> float:
 
 def read_rows(path: Path) -> tuple[list[dict[str, str]], str, bool]:
     """Read bounded UTF-8 CSV and validate its exact schema."""
-    with path.open("rb") as source:
-        raw = source.read(2 * 1024 * 1024 + 1)
-    if len(raw) > 2 * 1024 * 1024:
-        raise ValueError(f"{path}: CSV exceeds 2 MiB")
+    raw = read_evidence(path, 2 * 1024 * 1024)
     reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")),
                             strict=True)
     header = tuple(reader.fieldnames or ())
@@ -135,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("duplicate CSV content")
         result = compare(baseline, candidate)
     except (OSError, ValueError, TypeError, csv.Error) as error:
-        print(f"FAIL: {error}", file=sys.stderr)
+        print(f"FAIL: invalid comparison input ({type(error).__name__})", file=sys.stderr)
         return 1
     print(f"Baseline: {baseline[0]['version']} ({len(baseline)} runs)")
     print(f"Candidate: {candidate[0]['version']} ({len(candidate)} runs)")

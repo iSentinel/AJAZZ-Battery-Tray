@@ -9,7 +9,7 @@ import re
 import struct
 import sys
 
-from run_offline_qa import write_json
+from run_offline_qa import read_bounded_file, write_json
 
 MARKER = bytes.fromhex(
     "8b1202b96a612038727b930214d7a03213f5b9e6efae3318ee3b2dce24b36aae")
@@ -136,10 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.exe.is_symlink() or not args.exe.is_file():
-            raise BundleError("Expected a regular executable")
-        with args.exe.open("rb") as stream:
-            data = stream.read(LIMIT + 1)
+        data = read_bounded_file(args.exe, LIMIT)
         write_json(args.output, inventory(data))
     except (OSError, ValueError, struct.error) as error:
         detail = str(error) if isinstance(error, BundleError) else type(error).__name__

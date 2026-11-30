@@ -3787,3 +3787,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       nonregular, oversized and replaced files. 57 targeted tests PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Audit remaining direct artifact readers and CLI exception coverage.
+
+### ENG-14 direct artifact reader consolidation
+
+- [x] Confirm #379 hosted checks PASS; integration remains open.
+- [x] Migrate two .NET inventory, two CSV and one SBOM reader to shared
+      bounded identity checks; preserve their size ceilings and exit codes.
+- [x] Test linked inputs, SBOM extent and CSV error redaction;
+      43 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Audit remaining direct local readers and CLI exception handling.

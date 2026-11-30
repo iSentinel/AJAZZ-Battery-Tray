@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 from read_diagnostic_session import unique_object
-from run_offline_qa import write_json
+from run_offline_qa import read_evidence, write_json
 
 PINS = {
     'bom-1.6.schema.json': '3e92dddbc30cf7f6a02b80f0942b1a4cfd4fb1c26f1dfc4310afa9d613cafb93',
@@ -26,12 +26,9 @@ def digest(raw: bytes) -> str:
 
 
 def read(path: Path) -> bytes:
-    """Read bounded regular local files, refusing symlinks."""
-    if path.is_symlink() or not path.is_file():
-        raise ValueError('expected regular local document')
-    with path.open('rb') as stream:
-        raw = stream.read(LIMIT + 1)
-    if not 0 < len(raw) <= LIMIT:
+    """Read nonempty bounded local documents with file identity checks."""
+    raw = read_evidence(path, LIMIT)
+    if not raw:
         raise ValueError('document extent exceeds limit')
     return raw
 
