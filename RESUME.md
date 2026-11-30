@@ -1,3 +1,20 @@
+# Resume — exact beta.61 retention and admission replay
+
+#394 hosted 6/6 PASS; #393 6/6 PASS; #366 remains open after prior
+integration block. Eleven original hosted ZIPs locally MATCH with
+bounded streaming digest/size. Recovered two exact self-test ZIPs and
+replayed 12/12 native observations. Expiring originals preserved in
+private retention index; backup redundancy NOT_VERIFIED. Replayed
+normalized six blank forms (57 + 6 NOT_RUN) and three notice package
+replay copies. Old 6.7.1 form and multiply linked packages correctly
+refused by normalized review/current reader; existing independent copies
+used. Original 6.7.1 Setup matches inside its pinned ZIP; separate
+nonmatching EXE excluded. Normalized Setup NOT_PROVIDED. No actual
+installation, hardware, signing or publication. Next: review recovery
+and final candidate-selection blockers, prioritize actionable owner
+acceptance paths. Suppress bytecode and clean only disposable files;
+retain all original and qualified evidence.
+
 # Resume — QA producer and verifier status parity
 
 #393 hosted checks 6/6 PASS; #392 6/6 PASS; #366 remains open after
