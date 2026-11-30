@@ -1,3 +1,18 @@
+# Resume — blank acceptance kit staging cleanup
+
+#396 hosted 2/2 PASS; #395 2/2 PASS; #366 remains open after prior
+integration block. Validate the six exact filenames and bounded strict
+JSON serialization before creating the private output directory. Preserve
+exclusive writes and remove matching files created by the current attempt
+on ordinary write failures; unexpected files remain untouched. This is
+not atomic directory publication or crash recovery. Three regression
+methods, 31 targeted tests and source audit PASS. All six actual pinned
+blank forms byte-for-byte MATCH and exact admission report reproduced;
+temporary replay directory removed. Next: inspect local build preflight
+and partial payload output failure paths. Independent backup, exact
+normalized Setup, human acceptance and publication remain open. No native
+execution or release action. Continue per-stage disposable cleanup.
+
 # Resume — beta.61 same-disk recovery rehearsal
 
 #395 hosted 2/2 PASS; #394 6/6 PASS; #366 remains open after prior

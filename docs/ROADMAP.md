@@ -3957,3 +3957,14 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       by the current single-disk topology and disabled backup add-on.
 - [ ] Review owner test path and final selection; normalized Setup and
       physical/interactive acceptance remain open.
+
+
+### ENG-07 blank acceptance kit staging cleanup
+
+- [x] Confirm #396 hosted 2/2 PASS.
+- [x] Prevalidate closed six-form inventory, bounded JSON serialization and
+      exclusive output; clean owned files on ordinary failure only.
+- [x] Three regressions, 31 targeted tests, source audit and exact pinned
+      blank-form byte replay PASS; temporary replay directory removed.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect local build preflight and partial payload output failure paths.

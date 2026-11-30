@@ -2,6 +2,9 @@
 """Create six blank normalized beta.61 acceptance forms from exact artifacts."""
 
 import argparse
+from io import StringIO
+import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -9,7 +12,8 @@ import zipfile
 import zlib
 
 from review_beta61_admission import normalized_identity, normalized_plan
-from run_offline_qa import write_json
+from bounded_evidence import BoundedText
+from run_offline_qa import MAX_EVIDENCE
 from validate_scoped_sbom_schema import read
 from verify_hardware_acceptance import candidate, template
 from verify_hardware_acceptance_set import ARCHIVE_PROFILES
@@ -36,11 +40,54 @@ def forms(raw: bytes, archives: dict[str, Path]) -> dict:
     return result
 
 
-def stage(records: dict, output: Path) -> None:
-    """Write only into a fresh directory, never overwrite an existing kit."""
-    output.mkdir(mode=0o700, exist_ok=False)
+def encoded_forms(records: dict) -> dict[str, bytes]:
+    """Validate the closed filename set and serialize before creating output."""
+    names = {'interactive-checklist.json'} | {
+        profile + '.checklist.json' for profiles in ARCHIVE_PROFILES.values()
+        for profile in profiles}
+    if set(records) != names:
+        raise ValueError('unexpected blank form inventory')
+    result = {}
     for name, record in sorted(records.items()):
-        write_json(output / name, record)
+        buffer = StringIO()
+        bounded = BoundedText(buffer, MAX_EVIDENCE, os.linesep)
+        json.dump(record, bounded, indent=2, sort_keys=True, allow_nan=False)
+        bounded.write('\n')
+        result[name] = buffer.getvalue().replace('\n', os.linesep).encode('utf-8')
+    return result
+
+
+def cleanup(output: Path, created: list[tuple[Path, int, int]]) -> None:
+    """Remove only matching regular files created by this staging attempt."""
+    for path, device, inode in reversed(created):
+        try:
+            info = path.lstat()
+            if (info.st_dev, info.st_ino) == (device, inode) and info.st_nlink == 1:
+                path.unlink()
+        except OSError:
+            pass
+    try:
+        output.rmdir()
+    except OSError:
+        pass
+
+
+def stage(records: dict, output: Path) -> None:
+    """Write a fresh kit; clean owned files on failure without replacing others."""
+    payload = encoded_forms(records)
+    output.mkdir(mode=0o700, exist_ok=False)
+    created = []
+    try:
+        for name, raw in payload.items():
+            path = output / name
+            with path.open('xb') as stream:
+                info = os.fstat(stream.fileno())
+                created.append((path, info.st_dev, info.st_ino))
+                if stream.write(raw) != len(raw):
+                    raise OSError('incomplete form write')
+    except (OSError, ValueError, TypeError):
+        cleanup(output, created)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:
