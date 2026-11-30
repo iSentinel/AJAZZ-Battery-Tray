@@ -1,11 +1,13 @@
 """Regressions for scoped stable-version vulnerability interval checks."""
 
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from audit_pinned_nuget_advisories import affected, load_snapshot, scan
+from audit_pinned_nuget_advisories import LIMIT, affected, load_snapshot, read_json, scan
 from inventory_dotnet_bundle import BundleError
 
 
@@ -56,6 +58,35 @@ class AdvisoryTests(unittest.TestCase):
             pages, evidence = load_snapshot(root)
             self.assertEqual(len(pages), 2)
             self.assertEqual(len(evidence), 3)
+
+    def test_snapshot_identity_and_budget(self) -> None:
+        """Retain raw byte hashes, BOM support and exact bounded reads."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, alias = root / 'page.json', root / 'alias.json'
+            raw = b'\xef\xbb\xbf{"test":[]}'
+            path.write_bytes(raw)
+            self.assertEqual(read_json(path), ({'test': []}, hashlib.sha256(raw).hexdigest()))
+            self.assertEqual(LIMIT, 16 * 1024 * 1024)
+            with patch('audit_pinned_nuget_advisories.LIMIT', len(raw)):
+                self.assertEqual(read_json(path)[0], {'test': []})
+                path.write_bytes(raw + b' ')
+                with self.assertRaises(BundleError):
+                    read_json(path)
+            alias.hardlink_to(path)
+            for linked in (path, alias):
+                with self.assertRaises(BundleError):
+                    read_json(linked)
+
+    def test_snapshot_strict_json(self) -> None:
+        """Reject ambiguous, nonstandard or excessively nested local snapshots."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'page.json'
+            for raw in (b'', b'{"x":NaN}', b'{"x":Infinity}',
+                        b'{"x":1,"\\u0078":2}', b'[' * 65 + b']' * 65):
+                path.write_bytes(raw)
+                with self.assertRaises(BundleError):
+                    read_json(path)
 
     def test_duplicate_keys(self) -> None:
         """Do not silently replace duplicated advisory package entries."""

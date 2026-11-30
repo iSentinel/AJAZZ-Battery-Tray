@@ -1,3 +1,16 @@
+# Resume — advisory snapshot and ISSig record readers
+
+#383 and #382 hosted checks 7/7 PASS; #366 remains open after prior
+integration block. No merge claimed.
+NuGet snapshot input now uses shared bounded identity checks with
+16 MiB cap, UTF-8/BOM, exact raw hashes, duplicate decoded key rejection,
+nonstandard constant refusal and maximum JSON depth. ISSig ASCII record
+reader reads and hashes a single bounded 4096-byte snapshot; retain key
+pins, metadata, line count and OpenSSL verification. 44 targeted tests
+and source audit PASS. Next: actual advisory/OSV CLI exit tests with
+synthetic local snapshots and BOM; audit ISSig payload size/hash pairing.
+No advisory freshness, publisher trust, hardware or release acceptance.
+
 # Resume — notice transport and streaming digest identity
 
 #382 and #381 hosted checks 7/7 PASS; #366 remains open after prior
