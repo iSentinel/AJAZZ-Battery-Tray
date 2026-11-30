@@ -1,3 +1,19 @@
+# Resume — beta.61 same-disk recovery rehearsal
+
+#395 hosted 2/2 PASS; #394 6/6 PASS; #366 remains open after prior
+integration block. Gateway Backups disabled. The Proxmox root and
+local-lvm share one physical NVMe; independent backup is NOT_VERIFIED.
+Rehearsed isolated recovery of all eleven original ZIPs (113131187
+bytes), each with pre-copy, copy and post-copy digest/size checks.
+Replayed the normalized blank acceptance and twelve scoped native
+observations from copies, exactly matching previous review objects.
+Temporary copies removed; originals reverified; private JSON retained.
+No changes to storage configuration or original archives. Next: review
+owner-test path, final package selection and exact normalized Setup;
+independent backup requires an authorized distinct destination. Continue
+cleanup of disposable files, preserve original and qualified evidence.
+No GUI, installation, hardware, signing or publication.
+
 # Resume — exact beta.61 retention and admission replay
 
 #394 hosted 6/6 PASS; #393 6/6 PASS; #366 remains open after prior

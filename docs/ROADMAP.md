@@ -3944,3 +3944,16 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       review final candidate asset selection and owner test environment.
 - [ ] Exact normalized Setup, physical/interactive acceptance, signing and
       distribution disposition, dependent integration and release approval.
+
+
+### ENG-10 local recovery rehearsal and independent backup boundary
+
+- [x] Confirm #395 hosted 2/2 PASS and existing clean checkout.
+- [x] Review storage topology and Gateway backup status without mutation.
+- [x] Rehearse recovery of eleven exact original ZIPs; verify originals
+      and copies; reproduce exact acceptance and native self-test reports.
+- [x] Delete only rehearsal copies; retain originals and private result.
+- [ ] Independent backup on an authorized distinct destination; blocked
+      by the current single-disk topology and disabled backup add-on.
+- [ ] Review owner test path and final selection; normalized Setup and
+      physical/interactive acceptance remain open.
