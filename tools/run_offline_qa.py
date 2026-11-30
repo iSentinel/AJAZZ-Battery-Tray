@@ -431,6 +431,41 @@ def verify_manifest(directory: Path) -> None:
     read_verified_inventory(directory)
 
 
+def step_passed(step: dict) -> bool:
+    """Require each reported process status to agree with its exit code."""
+    status, code = step['status'], step['exit_code']
+    if status == 'PASS' and type(code) is int and code == 0:
+        return True
+    if status == 'FAIL' and type(code) is int and code != 0:
+        return False
+    if status in ('ERROR', 'TIMEOUT') and code is None:
+        return False
+    raise ValueError('contradictory command status or exit code')
+
+
+
+def audit_passed(audit: dict) -> bool:
+    """Require the zero-debt audit fields to agree with a reported PASS."""
+    if audit['status'] not in ('PASS', 'FAIL'):
+        raise ValueError('invalid audit status')
+    if audit['status'] == 'PASS' and any(audit[key] != [] for key in
+                                         ('findings', 'new', 'resolved')):
+        raise ValueError('contradictory zero-debt audit')
+    return audit['status'] == 'PASS'
+
+
+def qa_passed(source: dict, counts: dict, audit: dict, steps: list[dict]) -> bool:
+    """Require consistent results and the same clean source at completion."""
+    outcomes = [step_passed(step) for step in steps]
+    clean_audit = audit_passed(audit)
+    current = source_context()
+    return (source['dirty'] is False and current['dirty'] is False
+            and all(source[key] == current[key] for key in ('commit', 'tree'))
+            and bool(outcomes) and all(outcomes) and clean_audit
+            and counts['tests'] > 0 and not any(counts[key] for key in
+                                                ('failures', 'errors', 'skipped')))
+
+
 def run_qa(directory: Path) -> int:
     """Execute all local Python gates and fail closed on incomplete evidence."""
     started = datetime.now(timezone.utc).isoformat()
@@ -449,12 +484,9 @@ def run_qa(directory: Path) -> int:
     try:
         counts = junit_counts(directory / "python-results.xml")
         audit = parse_evidence_json(read_evidence(directory / "code-audit.json"))
-        complete = (counts["tests"] > 0 and not any(counts[key] for key in
-                    ("failures", "errors", "skipped")) and audit["status"] == "PASS")
-    except (OSError, ValueError, KeyError, ET.ParseError):
-        complete = False
-    passed = complete and not source["dirty"] and all(
-        step["status"] == "PASS" for step in steps)
+        passed = qa_passed(source, counts, audit, steps)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, ET.ParseError):
+        passed = False
     write_json(directory / "summary.json", {
         "schema": 1, "status": "PASS" if passed else "FAIL",
         "started_utc": started, "finished_utc": datetime.now(timezone.utc).isoformat(),
