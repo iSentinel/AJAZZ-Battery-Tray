@@ -3758,3 +3758,14 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Preserve normalized JSON; 88 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Qualify remaining CLI process contracts using synthetic fixtures.
+
+### ENG-14 release review CLI process qualification
+
+- [x] Confirm #376 hosted checks PASS; integration remains open.
+- [x] Exercise real build comparison and offline catalog CLI subprocesses.
+- [x] Exercise pinned review rejection on synthetic substituted evidence;
+      verify output non-overwrite and local path redaction.
+- [x] Three new regression tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Qualify remaining non-mutating CLI process contracts; positive pinned
+      review remains dependent on exact local artifacts, not synthetic approval.
