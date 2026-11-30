@@ -3968,3 +3968,16 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       blank-form byte replay PASS; temporary replay directory removed.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect local build preflight and partial payload output failure paths.
+
+
+### ENG-07 local installer staging hardening
+
+- [x] Confirm #397 hosted 5/5 PASS.
+- [x] Enforce completely empty output and recheck before compiler launch;
+      use a separate build directory in the current Inno trust workflow.
+- [x] Verify staged EXE digest/size and clean owned partial entries;
+      preserve unrelated files and pre-existing directories.
+- [x] Three regressions, 28 targeted tests and audit PASS. Exact pinned
+      portable staging replay MATCH, repeat refused, temporary checkout removed.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect local compiler preflight and notice staging completion semantics.

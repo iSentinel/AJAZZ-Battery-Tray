@@ -908,3 +908,21 @@ tests and source audit PASS. Actual pinned inputs reproduce all six
 blank form files byte-for-byte and the prior normalized admission report
 (57 hardware and six interactive NOT_RUN); temporary replay removed.
 No live hardware, installation or release admission inferred.
+
+## Local installer staging hardening (candidate)
+
+Build output must be entirely empty, including unrelated entries; the
+compiler entry rechecks it. The current Inno trust CI uses a separate
+empty directory and moves its four known outputs without replacement
+into the existing evidence layout. Historical pinned-source compilation
+workflow unchanged. Payload staging uses exclusive creation and bounded
+post-write SHA-256/size verification. Ordinary failures clean only
+matching created file/directory identities, with no recursive deletion.
+Three regressions exercise unrelated output, wrong digest and short
+write with unexpected file preservation. 28 targeted tests and source
+audit PASS. Real staging of the exact retained Windows artifact against
+clean f939fea temporary checkout produced 149626979 bytes with SHA-256
+91f8eea23bd06d926fc2d665d3b69bda64da385cf0051cfeae7a0844a7ff9a6c;
+repeat refused without clobber. Temporary EXE and checkout removed.
+No local compiler or application execution; no crash recovery, hostile
+concurrency or release admission claim. Hosted qualification pending.

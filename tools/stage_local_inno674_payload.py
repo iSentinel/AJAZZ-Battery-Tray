@@ -2,14 +2,16 @@
 """Stage an exact local CI portable payload for private installer preflight."""
 
 import argparse
+import os
 from pathlib import Path
 import stat
 import subprocess
 import sys
 import zipfile
 
-from run_offline_qa import ROOT
+from run_offline_qa import ROOT, regular_evidence
 from verify_hardware_acceptance import ICONS, candidate, members
+from verify_installer_payload import file_digest_size
 from verify_windows_notice_transport import safe_stat
 from verify_windowsdesktop_provenance import read_local
 
@@ -49,15 +51,48 @@ def stage(raw: bytes, sha: str, source_sha: str, source: Path) -> dict:
         safe_stat(path)
         if read_local(path) != files[name]:
             raise ValueError('portable icon differs from source')
-    dist = source / 'dist'
-    if not dist.exists() and not dist.is_symlink():
-        dist.mkdir()
-    directory(dist)
-    target = dist / 'app'
-    target.mkdir(exist_ok=False)
-    with (target / EXE).open('xb') as stream:
-        stream.write(files[EXE])
+    stage_payload(source / 'dist', files[EXE], identity['app_sha256'])
     return identity
+
+
+def remove_created(path: Path, identity: os.stat_result, *, directory_entry: bool) -> None:
+    """Remove only an unchanged owned entry, never recurse or follow a link."""
+    try:
+        current = safe_stat(path)
+        if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+            return
+        if not current.st_ino:
+            return
+        if directory_entry and stat.S_ISDIR(current.st_mode):
+            path.rmdir()
+        elif not directory_entry and regular_evidence(current):
+            path.unlink()
+    except (OSError, ValueError, RuntimeError):
+        pass
+
+
+def stage_payload(dist: Path, raw: bytes, expected: str) -> None:
+    """Write exclusively, reread the exact payload and clean ordinary failures."""
+    created = []
+    try:
+        if not dist.exists() and not dist.is_symlink():
+            dist.mkdir()
+            created.append((dist, safe_stat(dist), True))
+        directory(dist)
+        target = dist / 'app'
+        target.mkdir(exist_ok=False)
+        created.append((target, safe_stat(target), True))
+        path = target / EXE
+        with path.open('xb') as stream:
+            created.append((path, os.fstat(stream.fileno()), False))
+            if stream.write(raw) != len(raw):
+                raise OSError('incomplete payload write')
+        if file_digest_size(path, len(raw)) != (expected, len(raw)):
+            raise ValueError('staged payload identity differs')
+    except (OSError, ValueError, RuntimeError):
+        for path, identity, directory_entry in reversed(created):
+            remove_created(path, identity, directory_entry=directory_entry)
+        raise
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -216,10 +216,16 @@ jobs:
           dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Product probe publish failed' }
           $compiler = Join-Path $env:RUNNER_TEMP 'ajazz-inno-674-publisher/portable-compiler'
-          python tools/build_local_inno674_candidate.py --compiler $compiler --notices (Join-Path $root 'staged') --output $root --dry-run
+          $build = Join-Path $root 'product-build'
+          New-Item -ItemType Directory -Path $build | Out-Null
+          python tools/build_local_inno674_candidate.py --compiler $compiler --notices (Join-Path $root 'staged') --output $build --dry-run
           if ($LASTEXITCODE -ne 0) { throw 'Local candidate preflight failed' }
-          python tools/build_local_inno674_candidate.py --compiler $compiler --notices (Join-Path $root 'staged') --output $root --compile
+          python tools/build_local_inno674_candidate.py --compiler $compiler --notices (Join-Path $root 'staged') --output $build --compile
           if ($LASTEXITCODE -ne 0) { throw 'Local candidate compilation failed' }
+          foreach ($name in @('AJAZZBatteryTray-Setup-win-x64.exe','product-components-before.json','product-components-after.json','local-build-evidence.json')) {
+            [IO.File]::Move((Join-Path $build $name), (Join-Path $root $name))
+          }
+          [IO.Directory]::Delete($build, $false)
       - name: Verify product notice lifecycle without tray launch
         shell: pwsh
         run: |

@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from stage_local_inno674_payload import EXE, checkout, stage
+from stage_local_inno674_payload import EXE, checkout, stage, stage_payload
 from validate_scoped_sbom_schema import digest
 from verify_hardware_acceptance import ICONS
 
@@ -49,6 +49,62 @@ class LocalPayloadTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.stage()
         self.assertEqual((target / EXE).read_bytes(), b'synthetic app')
+
+    def test_payload_verification_failure_cleanup(self) -> None:
+        """Remove only the current attempt after the written digest differs."""
+        dist = self.root / 'dist'
+        for existing in (False, True):
+            if existing:
+                dist.mkdir()
+                (dist / 'operator.txt').write_bytes(b'keep')
+            with patch('stage_local_inno674_payload.file_digest_size',
+                       return_value=('f' * 64, 13)):
+                with self.assertRaisesRegex(ValueError, 'staged payload identity'):
+                    self.stage()
+            self.assertFalse((dist / 'app').exists())
+            self.assertEqual(dist.exists(), existing)
+        self.assertEqual((dist / 'operator.txt').read_bytes(), b'keep')
+        self.stage()
+        self.assertEqual((dist / 'app' / EXE).read_bytes(), b'synthetic app')
+
+    def test_partial_write_failure_cleanup(self) -> None:
+        """Detect a partial write and preserve unexpected files on failure."""
+        dist = self.root / 'dist'
+        original = Path.open
+
+        class PartialWriter:
+            """Use the real descriptor but simulate a short binary write."""
+
+            def __init__(self, stream: object) -> None:
+                """Retain the real exclusive output stream."""
+                self.stream = stream
+
+            def __enter__(self) -> object:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                self.stream.close()
+
+            def fileno(self) -> int:
+                """Expose the original file descriptor."""
+                return self.stream.fileno()
+
+            def write(self, data: bytes) -> int:
+                """Emit only two bytes and simulate an unrelated file."""
+                self.stream.write(data[:2])
+                (dist / 'app' / 'operator.txt').write_bytes(b'keep')
+                return 2
+
+        def open_partial(path: Path, *args: object, **kwargs: object) -> object:
+            """Wrap only the newly created staged EXE."""
+            stream = original(path, *args, **kwargs)
+            return PartialWriter(stream) if path.name == EXE else stream
+
+        with patch.object(Path, 'open', open_partial):
+            with self.assertRaisesRegex(OSError, 'incomplete payload write'):
+                stage_payload(dist, b'synthetic app', digest(b'synthetic app'))
+        self.assertEqual(list((dist / 'app').iterdir()), [dist / 'app' / 'operator.txt'])
+        self.assertEqual((dist / 'app' / 'operator.txt').read_bytes(), b'keep')
 
     def test_wrong_archive_or_icon(self) -> None:
         """Reject invalid archive hash or different source icon before writing."""
