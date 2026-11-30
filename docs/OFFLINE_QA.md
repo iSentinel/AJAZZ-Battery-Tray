@@ -648,3 +648,15 @@ consecutive ticks and one tick before, at and after the 24-hour cache
 limit. 80 targeted tests and audit PASS. Standalone AULA sleep/cache
 analyzer and Windows USB sample relations remain separate scope.
 No native runtime, hardware or release acceptance. Hosted CI pending.
+
+## Standalone AULA sleep native tick chronology (candidate)
+
+Standalone AULA analysis retains the seventh fractional digit in Summary
+without replacing its datetime fields. Awake, sleep and recovered sample
+comparisons use exact instant ordering including equivalent timezone offsets.
+Cache age uses shared integer 100 ns ticks; the existing 24-hour policy and
+PASS/FAIL/NOT OBSERVED contract remain unchanged. Reject malformed ISO
+precision and missing/invalid offsets. Two new synthetic tests exercise
+adjacent checkpoints, mismatched fresh/last-good timestamps and the exact
+cache expiry boundary. 83 targeted tests and source audit PASS. No native
+runtime, hardware or release acceptance. Hosted qualification pending.

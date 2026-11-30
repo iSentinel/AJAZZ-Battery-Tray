@@ -44,6 +44,13 @@ def native_utc(value: str) -> tuple[str, tuple[datetime, int]]:
     return normalized, (datetime.fromisoformat(normalized), int(fraction[6]))
 
 
+def elapsed_ticks(first: tuple[datetime, int], second: tuple[datetime, int]) -> int:
+    """Return exact signed 100 ns duration between timezone-aware instants."""
+    delta = second[0] - first[0]
+    return ((delta.days * 86400 + delta.seconds) * 1000000
+            + delta.microseconds) * 10 + second[1] - first[1]
+
+
 def windows_sample_age(percent: int | None, measured: str, snapshot: str) -> dict:
     """Classify exact reported age in integer ticks without changing the schema."""
     if percent is None:
@@ -53,9 +60,7 @@ def windows_sample_age(percent: int | None, measured: str, snapshot: str) -> dic
     else:
         _, (sample, sample_tick) = native_utc(measured)
         _, (capture_time, capture_tick) = native_utc(snapshot)
-        elapsed = capture_time - sample
-        ticks = ((elapsed.days * 86400 + elapsed.seconds) * 1000000
-                 + elapsed.microseconds) * 10 + capture_tick - sample_tick
+        ticks = elapsed_ticks((sample, sample_tick), (capture_time, capture_tick))
         if ticks < 0:
             status = 'FUTURE_TIMESTAMP'
         elif ticks > 3000000000:
