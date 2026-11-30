@@ -1,3 +1,16 @@
+# Resume — bounded QA metadata and captured output
+
+#391 last observed 8/10 hosted checks PASS, two Inno jobs running;
+#390 6/6 PASS; #366 remains open after prior integration block.
+No merge claimed. Bound Git metadata to 2 MiB and C compiler version
+capture to 64 KiB. Preserve discarded stderr, closed stdin and existing
+10-second metadata deadlines. QA step stdout uses bounded capture when
+retained, preserving exclusive creation and ordinary nonzero exit bytes;
+overflow or timeout leaves empty evidence and a failing status. Four
+new regression methods, 51 targeted tests and source audit PASS.
+Next: review JUnit writer extent and QA manifest publication limits,
+then remaining release readiness gaps. No hardware or release action.
+
 # Resume — shared bounded subprocess capture
 
 #390 hosted checks 6/6 PASS; #389 9/9 PASS; #366 remains open after

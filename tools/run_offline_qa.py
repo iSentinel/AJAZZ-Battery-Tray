@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import locale
 import os
 from pathlib import Path
 import platform
@@ -15,6 +16,8 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+
+from bounded_subprocess import capture
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = ("source-toolchain.json", "code-audit.json", "python-results.xml",
@@ -123,19 +126,18 @@ def publish_manifest(directory: Path) -> None:
 
 def git_value(*args: str) -> str:
     """Query bounded local Git metadata only, without network access."""
-    return subprocess.check_output(
-        ["git", *args], cwd=ROOT, text=True, timeout=10,
-        stderr=subprocess.DEVNULL).strip()
+    raw = capture(["git", *args], 10, MAX_EVIDENCE, cwd=ROOT,
+                  discard_stderr=True)
+    return raw.decode(locale.getpreferredencoding(False)).strip()
 
 
 def compiler_version() -> str:
-    """Record the local C compiler used by the shared parser corpus."""
+    """Record only the bounded first line of the local C compiler version."""
     try:
-        lines = subprocess.check_output(
-            ["cc", "--version"], text=True, timeout=10,
-            stderr=subprocess.DEVNULL).splitlines()
+        raw = capture(["cc", "--version"], 10, 65536, discard_stderr=True)
+        lines = raw.decode(locale.getpreferredencoding(False)).splitlines()
         return lines[0][:256] if lines else "unavailable"
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return "unavailable"
 
 
@@ -152,22 +154,34 @@ def source_context() -> dict:
     }
 
 
+def step_exit(command: list[str], timeout: int, output: Path | None) -> int:
+    """Capture a bounded evidence file exclusively, or discard unused output."""
+    if output is None:
+        return subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=timeout, check=False).returncode
+    with output.open("xb") as stream:
+        try:
+            raw = capture(command, timeout, MAX_EVIDENCE, cwd=ROOT,
+                          discard_stderr=True)
+        except subprocess.CalledProcessError as error:
+            stream.write(error.output or b"")
+            return error.returncode
+        stream.write(raw)
+    return 0
+
+
 def run_step(arguments: list[str], timeout: int,
              output: Path | None = None) -> dict:
     """Run one fixed offline Python command; preserve exit or timeout."""
     start = time.monotonic()
     status, code = "FAIL", None
     try:
-        with output.open("xb") if output else open(os.devnull, "wb") as stream:
-            process = subprocess.run([sys.executable, *arguments], cwd=ROOT,
-                                     stdin=subprocess.DEVNULL, stdout=stream,
-                                     stderr=subprocess.DEVNULL,
-                                     timeout=timeout, check=False)
-        code = process.returncode
+        code = step_exit([sys.executable, *arguments], timeout, output)
         status = "PASS" if code == 0 else "FAIL"
     except subprocess.TimeoutExpired:
         status = "TIMEOUT"
-    except OSError:
+    except (OSError, ValueError):
         status = "ERROR"
     return {"command": ["python", *arguments], "status": status,
             "exit_code": code, "elapsed_seconds": round(time.monotonic() - start, 6)}

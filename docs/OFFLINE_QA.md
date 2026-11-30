@@ -856,3 +856,16 @@ banner validation, mocked getconf path validation and native stdin.
 55 targeted tests and source audit PASS. No actual Windows compilation,
 lease acquisition or HID/device access; not a process-tree supervisor.
 Hosted qualification pending; no release admission inferred.
+
+## Bounded QA metadata and captured output (candidate)
+
+Git stdout is capped at 2 MiB; C compiler metadata at 64 KiB, retaining
+only its first 256 characters. Both preserve the existing ten-second
+limit and discarded stderr. Retained step stdout uses the shared bounded
+capture with the 2 MiB evidence ceiling; ordinary nonzero exits retain
+bounded bytes and their actual exit code. Overflow or timeout leaves an
+empty exclusively created output and ERROR or TIMEOUT, respectively.
+Direct file output by the JUnit emitter remains a separate task.
+Four new regression methods exercise inert processes and metadata mocks;
+51 targeted tests and audit PASS. Hosted qualification pending, no
+hardware or release admission inferred.
