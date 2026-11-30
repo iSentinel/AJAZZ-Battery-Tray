@@ -1,3 +1,18 @@
+# Resume — pinned .NET PE CLI refusal qualification
+
+#377 and #376 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Two new tests exercise 20 bounded local subprocess invocations across
+five PE header/section/resource review tools. Refuse substituted host
+package bytes, missing executable/package and preserve existing output
+on invalid input. No local path leakage or executable launch. 28 existing
+PE unit tests and source audit PASS. Positive CLI verification still
+requires the exact pinned upstream host package; no synthetic pin bypass.
+Next: harden the shared read_local artifact reader against linked or
+changing files using the existing bounded identity-checking helper.
+Hardlink acceptance reproduced; broad consumer impact requires full QA.
+No hardware or release action.
+
 # Resume — release review CLI process qualification
 
 #376 and #375 each 5/5 hosted checks PASS; #366 remains open after

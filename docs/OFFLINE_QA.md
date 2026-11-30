@@ -684,3 +684,15 @@ redaction and preserve existing reports. Three regression methods PASS;
 source audit PASS. Pinned positive review requires actual matching bytes;
 no executable was run, and no physical or release acceptance is inferred.
 Hosted qualification pending.
+
+## Pinned .NET PE CLI refusal qualification (candidate)
+
+Two subprocess regression methods cover five PE review tools with inert
+synthetic PE headers and a ZIP containing the expected host member name.
+All reject unpinned package bytes and missing inputs with exit 2 and
+redacted error output. No new output on invalid input; existing report
+bytes preserved on refusal. Twenty subprocesses and 28 existing PE unit
+tests PASS; source audit PASS. Positive pinned-package CLI comparisons
+were not exercised; no package pin was changed and no executable ran.
+Shared read_local hardlink acceptance reproduced for subsequent hardening.
+No hardware or release acceptance. Hosted qualification pending.
