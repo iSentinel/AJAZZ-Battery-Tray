@@ -1,3 +1,16 @@
+# Resume — exact Windows USB timeline sample relations
+
+#375 and #374 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Reuse the scoped ordinary USB provenance parser in normalization and
+Timeline; compare original UTC ticks without changing normalized JSON.
+Validate timestamp syntax even when battery percentage is unavailable.
+Preserve missing/future/same/later/earlier labels and scheduled semantics.
+15 timeline, 15 normalization, 16 session, 35 AULA sleep, 4 legacy
+field and 3 Apple archive tests PASS; source audit PASS.
+Next: qualify remaining ENG-14 CLI process contracts with synthetic
+fixtures; avoid release side effects. No runtime/hardware/release action.
+
 # Resume — standalone AULA sleep analyzer native ticks
 
 #374 and #373 each 5/5 hosted checks PASS; #366 remains open after

@@ -660,3 +660,14 @@ precision and missing/invalid offsets. Two new synthetic tests exercise
 adjacent checkpoints, mismatched fresh/last-good timestamps and the exact
 cache expiry boundary. 83 targeted tests and source audit PASS. No native
 runtime, hardware or release acceptance. Hosted qualification pending.
+
+## Exact Windows USB timeline sample relations (candidate)
+
+Timeline and normalizer share the ordinary-poll scoped typed provenance
+parser. Native UTC comparisons distinguish adjacent USB sample ticks,
+equivalent instants and future timestamps while keeping normalized JSON
+unchanged. Missing or never timestamps remain missing; scheduled or absent
+battery evidence is not promoted to a fresh reading. Timestamp syntax is
+validated even without a reported percentage. 88 targeted tests and
+source audit PASS. No runtime, hardware or release acceptance. Hosted
+qualification pending.
