@@ -1,3 +1,16 @@
+# Resume — shared artifact reader identity checks
+
+#378 and #377 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Delegate verify_windowsdesktop_provenance.read_local to the shared
+bounded identity-checking reader, preserving the 256 MiB ceiling and
+BundleError validation contract. Refuse linked and nonregular files,
+missing inputs, oversized files and same-size path replacement during
+read. Boundary regression uses a reduced test budget; assert actual cap.
+57 targeted tests and source audit PASS. Next: audit remaining direct
+artifact readers and CLI exception coverage; keep changes scoped.
+No binary execution, hardware or release action.
+
 # Resume — pinned .NET PE CLI refusal qualification
 
 #377 and #376 each 5/5 hosted checks PASS; #366 remains open after
