@@ -1,3 +1,16 @@
+# Resume — Windows profile backup reader identity
+
+#381 hosted checks 7/7 PASS; #380 5/5 PASS; #366 remains open after
+prior integration block. No merge claimed.
+Migrate profile file reads to shared identity checks, preserve 8 MiB
+per-file and 64 MiB aggregate budgets, allowlist, repeated content
+checks and isolated rehearsal. Use strict bounded 2 MiB backup manifest
+JSON parsing. Preserve Windows cross-API creation timestamp semantics;
+missing compatible timestamp now fails with ValueError. 52 targeted
+tests and source audit PASS. Next: review Windows notice tree direct
+reader, compiler file digest and residual CLI contracts. No live profile,
+hardware, executable launch or release action.
+
 # Resume — audit, pin and staged notice reader hardening
 
 #380 hosted checks 5/5 PASS; #366 remains open after prior integration

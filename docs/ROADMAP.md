@@ -3807,3 +3807,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review specialized Windows profile backup reader and residual direct
       input paths without changing profile allowlists.
+
+### ENG-14 Windows profile backup reader identity
+
+- [x] Confirm #381 hosted checks PASS; integration remains open.
+- [x] Reuse shared bounded identity reader without changing profile scope,
+      data budgets or isolated rehearsal; strictly validate backup manifest.
+- [x] Test replacement during read, malformed JSON and Windows timestamp
+      semantics; 52 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review Windows notice tree direct reader and compiler file digest.
