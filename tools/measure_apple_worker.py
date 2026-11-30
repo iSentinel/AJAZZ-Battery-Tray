@@ -3,11 +3,14 @@
 import argparse
 import csv
 import math
+from queue import Empty, Queue
 import subprocess
 import sys
+from threading import Thread
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import BinaryIO
 
 from run_offline_qa import parse_evidence_json
 
@@ -15,18 +18,68 @@ MAX_RESPONSE = 4096
 EXPECTED = {"kind": "synthetic", "percent": None, "presence": "unknown"}
 
 
+def read_pipe(stream: BinaryIO, limit: int, results: Queue, name: str) -> None:
+    """Retain at most limit plus one byte and report EOF, overflow or I/O error."""
+    data = bytearray()
+    try:
+        while len(data) <= limit:
+            chunk = stream.read(limit + 1 - len(data))
+            if not chunk:
+                break
+            data.extend(chunk)
+        results.put((name, bytes(data)))
+    except (OSError, ValueError) as error:
+        results.put((name, error))
+
+
+def collect_pipes(process: subprocess.Popen, command: list[str], deadline: float,
+                  timeout: float) -> bytes:
+    """Read stdout and stderr concurrently with one shared deadline."""
+    results = Queue(maxsize=2)
+    for stream, limit, name in ((process.stdout, MAX_RESPONSE, 'stdout'),
+                                (process.stderr, 0, 'stderr')):
+        Thread(target=read_pipe, args=(stream, limit, results, name), daemon=True).start()
+    stdout = b''
+    for _ in range(2):
+        try:
+            name, data = results.get(timeout=max(0, deadline - time.monotonic()))
+        except Empty as error:
+            raise subprocess.TimeoutExpired(command, timeout) from error
+        if isinstance(data, Exception):
+            raise data
+        if (name == 'stderr' and data) or len(data) > MAX_RESPONSE:
+            raise ValueError('Unexpected synthetic worker output')
+        if name == 'stdout':
+            stdout = data
+    return stdout
+
+
+def capture_sample(command: list[str], timeout: float) -> bytes:
+    """Bound direct-worker pipe memory and reap the child on every outcome."""
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as process:
+        try:
+            stdout = collect_pipes(process, command, deadline, timeout)
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+            if code:
+                raise subprocess.CalledProcessError(code, command)
+            return stdout
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
 def measure(executable: Path, timeout: float) -> tuple[float, int]:
     """Run one fixed synthetic sample with a bounded deadline."""
     started = time.monotonic()
-    result = subprocess.run(
-        [str(executable), "--internal-poll-sample"],
-        capture_output=True, check=True, timeout=timeout,
-    )
+    raw = capture_sample([str(executable), "--internal-poll-sample"], timeout)
     elapsed = (time.monotonic() - started) * 1000
-    if (result.stderr or len(result.stdout) > MAX_RESPONSE
-            or parse_evidence_json(result.stdout, allow_bom=True) != EXPECTED):
+    if (len(raw) > MAX_RESPONSE
+            or parse_evidence_json(raw, allow_bom=True) != EXPECTED):
         raise ValueError("Unexpected synthetic worker response")
-    return elapsed, len(result.stdout)
+    return elapsed, len(raw)
 
 
 def quantile(values: list[float], fraction: float) -> float:

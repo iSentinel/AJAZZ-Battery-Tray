@@ -3882,3 +3882,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Bound live synthetic worker subprocess capture and deadline cleanup;
       post-capture validation alone does not bound memory during capture.
+
+### ENG-14 bounded direct Apple worker subprocess capture
+
+- [x] Confirm #389 hosted checks PASS; integration remains open.
+- [x] Bound live worker pipe reads, use common deadline, closed stdin and
+      direct child cleanup; discard unused OpenSSL diagnostics.
+- [x] Three regression methods, 44 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review remaining subprocess call contracts and release readiness.

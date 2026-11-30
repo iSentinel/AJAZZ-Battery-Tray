@@ -95,7 +95,8 @@ def verify_crypto(openssl: str, key: bytes, message: bytes, sig: bytes) -> None:
         result = subprocess.run(
             [openssl, 'dgst', '-sha256', '-keyform', 'DER', '-verify',
              str(root / 'key.der'), '-signature', str(root / 'sig'), str(root / 'msg')],
-            capture_output=True, timeout=10, check=False)
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=10, check=False)
         if result.returncode != 0:
             raise ValueError('signature verification failed')
 

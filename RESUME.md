@@ -1,3 +1,18 @@
+# Resume — bounded direct Apple worker subprocess capture
+
+#389 hosted checks 9/9 PASS; #388 7/7 PASS; #366 remains open after
+prior integration block. No merge claimed.
+Capture the synthetic worker stdout with at most 4097 observed bytes
+(4096 accepted), reject any stderr byte, close stdin, use a common
+deadline and kill/reap the direct child on refusal or timeout. Discard
+unused OpenSSL stdout/stderr, close stdin, retain exit and crypto gates.
+Three new regression methods, 44 targeted tests and source audit PASS
+(after correcting test callback type annotations). Measurements include
+new reader setup overhead; compare like-for-like only. Direct child
+scope, not a general descendant process supervisor. Next: review remaining
+subprocess call contracts and actual release readiness. No live device or
+release action.
+
 # Resume — remaining strict JSON response and manifest parsing
 
 #388 last observed 6/7 hosted checks PASS; macOS running. #387 8/8
