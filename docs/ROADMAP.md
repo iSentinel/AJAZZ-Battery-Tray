@@ -3845,3 +3845,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       and invalid-input refusal; 15 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect ISSig payload size/hash pairing and remaining CLI contracts.
+
+### ENG-14 streaming digest and byte-count pairing
+
+- [x] Confirm #385 hosted checks PASS; integration remains open.
+- [x] Bind SHA-256 and size to one streaming observation; retain the
+      digest-only API and apply pair to ISSig and Inno component checks.
+- [x] Three regression methods, 50 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Audit remaining strict document parsing and CLI refusal contracts.

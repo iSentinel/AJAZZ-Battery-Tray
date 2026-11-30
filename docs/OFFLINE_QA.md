@@ -777,3 +777,15 @@ no output for invalid evidence, existing report byte preservation and
 redacted local paths. No network calls or authenticity, freshness or
 release admission inference. 15 targeted test methods and audit PASS.
 Hosted qualification pending.
+
+## Streaming digest and byte-count pairing (candidate)
+
+file_digest_size returns the digest and actual observed byte count after
+existing bounded 1 MiB chunk streaming and descriptor/path identity
+checks. file_digest retains its digest-only contract. ISSig and Inno
+component comparison no longer separately stat the file for size after
+hashing. Three regression methods cover multi-chunk bytes, size limit,
+empty-file refusal and consumer checks without a following stat. The
+ISSig metadata isolation test mocks crypto only; the existing native
+OpenSSL verification test remains enabled. 50 targeted tests and audit
+PASS. No publisher trust, hardware or release admission. Hosted CI pending.

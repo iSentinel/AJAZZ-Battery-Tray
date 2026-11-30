@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from compare_inno_compiler import NAMES, ENTRY, compare, inventory
@@ -59,6 +60,26 @@ class CompilerComparisonTests(unittest.TestCase):
             (root / rows[0]['name']).write_bytes(b'changed')
             with self.assertRaises(ValueError):
                 compare(rows, root)
+
+    def test_component_observation_without_followup_stat(self) -> None:
+        """Compare byte count and digest from one observation, not a later stat."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = fixture(root)
+            target = root / rows[0]['name']
+            original = Path.stat
+
+            def observed(path: Path, *, follow_symlinks: bool = True) -> object:
+                """Disallow a separate following stat of the target file."""
+                if path == target and follow_symlinks:
+                    self.fail('unexpected follow-up stat')
+                return original(path, follow_symlinks=follow_symlinks)
+
+            with patch.object(Path, 'stat', observed):
+                self.assertEqual(len(compare(rows, root)), len(NAMES))
+                bad = [{**rows[0], 'bytes': rows[0]['bytes'] + 1}, *rows[1:]]
+                with self.assertRaisesRegex(ValueError, 'component bytes differ'):
+                    compare(bad, root)
 
     def test_archive_and_candidate_binding(self) -> None:
         """Reject a different source/setup or archive digest."""

@@ -13,7 +13,7 @@ import tempfile
 
 from compare_inno_compiler import NAMES, LIMIT
 from run_offline_qa import read_bounded_file, write_json
-from verify_installer_payload import file_digest
+from verify_installer_payload import file_digest_size
 
 HEX = r'[0-9a-f]{64}'
 ORDER = int('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551', 16)
@@ -102,8 +102,7 @@ def verify_crypto(openssl: str, key: bytes, message: bytes, sig: bytes) -> None:
 
 def verify_one(openssl: str, keys: dict, path: Path, sidecar: Path, name: str) -> dict:
     """Verify a single immutable local file and sidecar against allowed keys."""
-    sha = file_digest(path, LIMIT)
-    size = path.stat().st_size
+    sha, size = file_digest_size(path, LIMIT)
     key, message, sig = signature(sidecar, name, size, sha)
     if key not in keys:
         raise ValueError('unknown signing key')

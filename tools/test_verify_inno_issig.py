@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from verify_inno_issig import (
     ORDER, SPKI, der_integer, lines, public_key, signature, verify_crypto, verify_one,
@@ -92,6 +93,35 @@ class ISSigTests(unittest.TestCase):
                 public_key(path, hashlib.sha256(raw.encode()).hexdigest())
             with self.assertRaises(ValueError):
                 public_key(path, 'f' * 64)
+
+    def test_signed_size_uses_stream_observation(self) -> None:
+        """Bind signed metadata to the observed count before crypto verification."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload, sidecar = root / NAME, root / 'fixture.issig'
+            payload.write_bytes(PAYLOAD)
+            key = 'a' * 64
+            valid = record(key)
+            sidecar.write_text(valid)
+            original = Path.stat
+
+            def observed(path: Path, *, follow_symlinks: bool = True) -> object:
+                """Disallow a separate following stat of the hashed payload."""
+                if path == payload and follow_symlinks:
+                    self.fail('unexpected follow-up stat')
+                return original(path, follow_symlinks=follow_symlinks)
+
+            with patch.object(Path, 'stat', observed), patch(
+                    'verify_inno_issig.verify_crypto') as crypto:
+                result = verify_one('unused', {key: b'fixture'}, payload, sidecar, NAME)
+                self.assertEqual((result['sha256'], result['bytes']), (SHA, len(PAYLOAD)))
+                crypto.assert_called_once()
+                crypto.reset_mock()
+                sidecar.write_text(valid.replace(f'file-size {len(PAYLOAD)}',
+                                                 f'file-size {len(PAYLOAD) + 1}'))
+                with self.assertRaisesRegex(ValueError, 'signed file metadata differs'):
+                    verify_one('unused', {key: b'fixture'}, payload, sidecar, NAME)
+                crypto.assert_not_called()
 
     @unittest.skipUnless(OPENSSL, 'OpenSSL required for real signature verification')
     def test_native_signature_and_mutations(self) -> None:
