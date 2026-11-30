@@ -1,3 +1,16 @@
+# Resume — notice transport and streaming digest identity
+
+#382 and #381 hosted checks 7/7 PASS; #366 remains open after prior
+integration block. No merge claimed.
+Use shared bounded identity checks for notice tree and ZIP inputs;
+retain nonempty files, exact allowlist, 1 MiB aggregate/ZIP budget and
+BundleError validation contract. Stream installer/compiler file hashes
+in 1 MiB chunks with shared regular-file and cross-API identity checks;
+reject hardlinks and same-size path replacement after hashing.
+60 targeted tests and source audit PASS. Next: audit residual direct
+reads and CLI contracts, prioritize actual release readiness gaps.
+No executable launch, hardware or release action.
+
 # Resume — Windows profile backup reader identity
 
 #381 hosted checks 7/7 PASS; #380 5/5 PASS; #366 remains open after

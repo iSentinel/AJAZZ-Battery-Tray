@@ -3817,3 +3817,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       semantics; 52 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review Windows notice tree direct reader and compiler file digest.
+
+### ENG-14 notice transport and streaming digest identity
+
+- [x] Confirm #382 hosted checks PASS; integration remains open.
+- [x] Harden notice tree/ZIP reads and streamed installer/compiler hashes.
+- [x] Preserve size ceilings, nonempty files, streaming SHA-256 and pins.
+- [x] Four regression methods, 60 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Audit remaining CLI contracts and release readiness gaps.

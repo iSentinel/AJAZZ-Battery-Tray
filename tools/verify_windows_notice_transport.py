@@ -13,7 +13,7 @@ import zipfile
 
 from inventory_dotnet_bundle import BundleError
 from read_diagnostic_session import unique_object
-from run_offline_qa import write_json
+from run_offline_qa import read_bounded_file, write_json
 
 MANIFEST_SHA = 'b151b2a7ed4f40ef0859b2f846c87b4211290751b8092eba0aac69bdaac0649c'
 MAX_BYTES = 1024 * 1024
@@ -58,8 +58,7 @@ def tree_files(root: Path) -> dict[str, bytes]:
             if (not stat.S_ISREG(info.st_mode) or name not in NAMES
                     or not 0 < info.st_size <= MAX_BYTES - total):
                 raise BundleError('Unexpected notice tree entry')
-            with path.open('rb') as stream:
-                data = stream.read(info.st_size + 1)
+            data = read_notice(path, info.st_size)
             if len(data) != info.st_size:
                 raise BundleError('Notice file size changed')
             result[name] = data
@@ -123,16 +122,20 @@ def archive_files(raw: bytes) -> dict[str, bytes]:
     return result
 
 
-def read_zip(path: Path) -> bytes:
-    """Read a bounded regular ZIP file."""
-    info = safe_stat(path)
-    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_BYTES:
-        raise BundleError('Invalid notice ZIP')
-    with path.open('rb') as stream:
-        raw = stream.read(MAX_BYTES + 1)
-    if len(raw) != info.st_size:
-        raise BundleError('Notice ZIP size changed')
+def read_notice(path: Path, limit: int) -> bytes:
+    """Read a nonempty notice with the shared bounded identity checks."""
+    try:
+        raw = read_bounded_file(path, limit)
+    except ValueError as error:
+        raise BundleError('Invalid or changing notice file') from error
+    if not raw:
+        raise BundleError('Empty notice file')
     return raw
+
+
+def read_zip(path: Path) -> bytes:
+    """Read a bounded regular ZIP file with stable identity."""
+    return read_notice(path, MAX_BYTES)
 
 
 def main(argv: list[str] | None = None) -> int:

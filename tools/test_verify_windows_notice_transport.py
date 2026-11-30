@@ -1,6 +1,7 @@
 """Test the exact notice transport contract with synthetic pinned manifests."""
 
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 from inventory_dotnet_bundle import BundleError
 from verify_windows_notice_transport import (
-    NAMES, archive_bytes, archive_files, digest, tree_files, verify_files,
+    MAX_BYTES, NAMES, archive_bytes, archive_files, digest, read_zip, tree_files, verify_files,
 )
 
 
@@ -48,6 +49,39 @@ class NoticeTransportTests(unittest.TestCase):
                 del bad[name]
                 with self.assertRaises(BundleError):
                     verify_files(bad)
+
+    def test_linked_notice_and_zip_rejected(self) -> None:
+        """Reject hardlinks even when the notice bytes and size match."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tree = root / 'tree'
+            path = tree / 'AJAZZ/LICENSE'
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'notice')
+            alias = root / 'alias'
+            self.assertEqual(read_zip(path), b'notice')
+            self.assertEqual(tree_files(tree), {'AJAZZ/LICENSE': b'notice'})
+            os.link(path, alias)
+            for linked in (path, alias):
+                with self.assertRaises(BundleError):
+                    read_zip(linked)
+            with self.assertRaises(BundleError):
+                tree_files(tree)
+
+    def test_zip_size_budget(self) -> None:
+        """Keep the one MiB boundary and nonempty file requirement."""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'notices.zip'
+            path.write_bytes(b'')
+            with self.assertRaises(BundleError):
+                read_zip(path)
+            raw = b'x' * MAX_BYTES
+            path.write_bytes(raw)
+            self.assertEqual(read_zip(path), raw)
+            with path.open('ab') as stream:
+                stream.write(b'x')
+            with self.assertRaises(BundleError):
+                read_zip(path)
 
     def test_tree(self) -> None:
         """Require exact directory contents and reject link substitution."""

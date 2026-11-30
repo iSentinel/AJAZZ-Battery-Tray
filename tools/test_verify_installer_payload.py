@@ -1,9 +1,11 @@
 """Regression checks for exact independently extracted file inventories."""
 
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from verify_installer_payload import APP, ICONS, payload, file_digest
 
@@ -51,6 +53,45 @@ class PayloadVerificationTests(unittest.TestCase):
             (extracted / 'app/Icons' / ICONS[0]).unlink()
             with self.assertRaises(ValueError):
                 payload(extracted, refs, app)
+
+    def test_streaming_digest_and_link_rejection(self) -> None:
+        """Keep multi-chunk hashing and refuse multiply linked inputs."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, alias = root / 'payload', root / 'alias'
+            raw = b'x' * (1024 * 1024 + 1)
+            path.write_bytes(raw)
+            self.assertEqual(file_digest(path, len(raw)), hashlib.sha256(raw).hexdigest())
+            with self.assertRaises(ValueError):
+                file_digest(path, len(raw) - 1)
+            os.link(path, alias)
+            for linked in (path, alias):
+                with self.assertRaises(ValueError):
+                    file_digest(linked, len(raw))
+
+    def test_digest_path_replaced_after_read(self) -> None:
+        """Refuse a same-size replacement after hashing the opened descriptor."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, replacement = root / 'payload', root / 'replacement'
+            path.write_bytes(b'first')
+            replacement.write_bytes(b'other')
+            original, calls = Path.lstat, 0
+
+            def observed(target: Path) -> os.stat_result:
+                """Replace the path at the final identity check."""
+                nonlocal calls
+                if target == path:
+                    calls += 1
+                    if calls == 2:
+                        path.rename(root / 'previous')
+                        replacement.rename(path)
+                return original(target)
+
+            with patch.object(Path, 'lstat', observed), self.assertRaisesRegex(
+                    ValueError, 'payload path changed during read'):
+                file_digest(path, 5)
+            self.assertEqual(calls, 2)
 
     def test_symlink_and_size(self) -> None:
         """Reject links and excessive files without following a final link."""
