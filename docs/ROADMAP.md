@@ -3863,3 +3863,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Three new regression methods, 47 targeted tests and audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect remaining dependency, compiler and native catalog parsers.
+
+### ENG-14 strict dependency and native catalog parsing
+
+- [x] Confirm #387 hosted checks PASS; integration remains open.
+- [x] Reuse strict JSON for six dependency and native catalog parsers;
+      preserve UTF-8 BOM, original digests, labels and size ceilings.
+- [x] Four new regression methods, 64 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect remaining JSON parser paths and release readiness gaps.

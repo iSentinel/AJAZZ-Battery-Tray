@@ -3,7 +3,6 @@
 
 import argparse
 from io import BytesIO
-import json
 from pathlib import Path
 import re
 import stat
@@ -11,8 +10,7 @@ import sys
 import zipfile
 import zlib
 
-from read_diagnostic_session import unique_object
-from run_offline_qa import write_json
+from run_offline_qa import parse_evidence_json, write_json
 from verify_installer_candidate import digest, verify
 from verify_installer_payload import file_digest, file_digest_size
 from verify_windowsdesktop_provenance import read_local
@@ -44,9 +42,8 @@ def inventory(raw: bytes, expected_sha: str, candidate: dict) -> list[dict]:
                 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
                 or not 0 < info.file_size <= 65536):
             raise ValueError('invalid inventory member')
-        data = json.loads(archive.read(info).decode('utf-8-sig'),
-                          object_pairs_hook=unique_object)
-    if not isinstance(data, dict) or set(data) != {
+        data = parse_evidence_json(archive.read(info), allow_bom=True)
+    if set(data) != {
             'schema', 'source_sha', 'engine_version', 'setup_sha256',
             'scope', 'trust', 'files'}:
         raise ValueError('invalid inventory schema')

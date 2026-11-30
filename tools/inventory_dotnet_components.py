@@ -2,14 +2,13 @@
 """Attribute actual .NET bundle files to explicitly declared deps libraries."""
 
 import argparse
-import json
 from pathlib import Path
 import re
 import sys
 
 from inventory_dotnet_bundle import LIMIT, inventory, BundleError, relative_name
-from inventory_nuget_assets import unique_pairs, mapping, token, NAME, VERSION
-from run_offline_qa import read_bounded_file, write_json
+from inventory_nuget_assets import mapping, token, NAME, VERSION
+from run_offline_qa import parse_evidence_json, read_bounded_file, write_json
 
 TARGET = re.compile(r"\.NETCoreApp,Version=v[0-9]+\.[0-9]+/win-x64")
 
@@ -20,7 +19,7 @@ def deps_document(data: bytes, files: list[dict]) -> dict:
     if item["size"] > 2 * 1024 * 1024:
         raise BundleError("Embedded deps exceeds limit")
     raw = data[item["offset"]:item["offset"] + item["size"]]
-    return mapping(json.loads(raw, object_pairs_hook=unique_pairs))
+    return parse_evidence_json(raw, allow_bom=True)
 
 
 def identity(key: str, value: object) -> dict:

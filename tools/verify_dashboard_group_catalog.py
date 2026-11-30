@@ -3,19 +3,18 @@
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import re
 import sys
 
-from run_offline_qa import ROOT, git_value, read_evidence, write_json
+from run_offline_qa import ROOT, git_value, parse_evidence_json, read_evidence, write_json
 
 REFERENCE = ROOT / 'tests/fixtures/windows-dashboard-groups-v1.json'
 
 
 def catalog(raw: bytes) -> list[str]:
     """Require the reviewed catalog format and distinct printable group labels."""
-    row = json.loads(raw)
+    row = parse_evidence_json(raw, allow_bom=True)
     groups = row['groups']
     if (row['schema'] != 'windows-dashboard-group-catalog-v1'
             or not isinstance(groups, list) or not groups
