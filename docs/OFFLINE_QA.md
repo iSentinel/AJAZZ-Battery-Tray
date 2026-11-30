@@ -718,3 +718,15 @@ instead of potentially sensitive input or local paths. Three new tests
 exercise an inert valid bundle, hardlink refusal, exact SBOM size boundary
 and malformed/missing CSV CLI refusal. 43 targeted tests and audit PASS.
 No physical or release acceptance, no executable launch. Hosted CI pending.
+
+## Audit, pin and staged notice reader hardening (candidate)
+
+Code Audit reads stable source/baseline files within its existing 1 MiB
+budget, and rejects ambiguous or excessively nested baseline JSON.
+Inno component pins now use bounded 2 MiB evidence reads and strict
+JSON parsing before compiler inspection. Windows notice staging verifies
+written bytes under the expected size budget with shared file identity
+checks; linked staged files cannot produce a completion manifest.
+Four new regression tests cover these refusal paths; 48 targeted tests
+and source audit PASS. No executable launch, hardware or release action.
+Hosted qualification pending.

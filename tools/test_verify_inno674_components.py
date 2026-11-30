@@ -1,16 +1,39 @@
 """Regression tests for proposed compiler input identity."""
 
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from compare_inno_compiler import NAMES
-from verify_inno674_components import VENDOR, verify
+from verify_inno674_components import VENDOR, main, verify
 
 
 class Inno674ComponentTests(unittest.TestCase):
     """Require exact hashes, paths and all reviewed names."""
+
+    def test_pin_file_refusal(self) -> None:
+        """Reject linked and ambiguous pin documents before compiler inspection."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, alias, out = root / 'pins.json', root / 'alias.json', root / 'report.json'
+            args = ['--root', directory, '--output', str(out)]
+            path.write_bytes(b'{}')
+            os.link(path, alias)
+            with patch('verify_inno674_components.PIN', alias), patch(
+                    'verify_inno674_components.verify') as verify_inputs:
+                self.assertEqual(main(args), 2)
+                verify_inputs.assert_not_called()
+            alias.unlink()
+            for raw in (b'{"schema":1,"schema":2}', b'{"value":NaN}', b'[' * 70 + b']' * 70):
+                path.write_bytes(raw)
+                with patch('verify_inno674_components.PIN', path), patch(
+                        'verify_inno674_components.verify') as verify_inputs:
+                    self.assertEqual(main(args), 2)
+                    verify_inputs.assert_not_called()
+            self.assertFalse(out.exists())
 
     def test_exact_and_changed(self) -> None:
         """All synthetic input files must match their reviewed pins."""

@@ -2,14 +2,12 @@
 """Check exact proposed Inno 6.7.4 compiler inputs; no binary execution."""
 
 import argparse
-import json
 from pathlib import Path
 import stat
 import sys
 
 from compare_inno_compiler import NAMES, compare
-from read_diagnostic_session import unique_object
-from run_offline_qa import write_json
+from run_offline_qa import parse_evidence_json, read_evidence, write_json
 
 PIN = Path(__file__).resolve().parents[1] / 'config/inno-674-component-pins.json'
 VENDOR = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
@@ -46,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        pins = json.loads(PIN.read_bytes(), object_pairs_hook=unique_object)
+        pins = parse_evidence_json(read_evidence(PIN))
         write_json(args.output, verify(args.root, pins))
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         print('FAIL: Inno 6.7.4 component identity', file=sys.stderr)

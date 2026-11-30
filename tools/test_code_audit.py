@@ -1,11 +1,12 @@
 """Source-only engineering audit regression cases."""
 
 from collections import Counter
+import os
 from pathlib import Path
 import tempfile
 import unittest
 
-from code_audit import audit_text, baseline_keys, compare, keys, scan
+from code_audit import audit_text, baseline_keys, compare, keys, read_bounded, scan, main
 
 
 class CodeAuditTests(unittest.TestCase):
@@ -72,6 +73,33 @@ class CodeAuditTests(unittest.TestCase):
                 self.skipTest("Symlink creation unavailable on this platform")
             with self.assertRaises(ValueError):
                 scan(root)
+
+    def test_reader_identity_and_budget(self) -> None:
+        """Reject linked source/baseline files and preserve the one MiB cap."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, alias = root / 'source.py', root / 'alias.py'
+            path.write_bytes(b'x' * (1024 * 1024))
+            self.assertEqual(len(read_bounded(path)), 1024 * 1024)
+            os.link(path, alias)
+            for linked in (path, alias):
+                with self.assertRaises(ValueError):
+                    read_bounded(linked)
+            alias.unlink()
+            with path.open('ab') as stream:
+                stream.write(b'x')
+            with self.assertRaises(ValueError):
+                read_bounded(path)
+
+    def test_ambiguous_baseline_rejected(self) -> None:
+        """Reject duplicate keys, nonstandard constants and excessive nesting."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'baseline.json'
+            for raw in ('{"schema":2,"schema":1,"findings":[]}',
+                        '{"schema":NaN,"findings":[]}',
+                        '{"schema":1,"findings":' + '[' * 70 + ']' * 70 + '}'):
+                path.write_text(raw, encoding='utf-8')
+                self.assertEqual(main(['--baseline', str(path)]), 2)
 
     def test_baseline_schema(self) -> None:
         """Reject malformed versions or finding keys; keep multiplicities."""
