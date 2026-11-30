@@ -4,12 +4,10 @@
 import argparse
 import hashlib
 from importlib.metadata import version
-import json
 from pathlib import Path
 import sys
 
-from read_diagnostic_session import unique_object
-from run_offline_qa import read_evidence, write_json
+from run_offline_qa import parse_evidence_json, read_evidence, write_json
 
 PINS = {
     'bom-1.6.schema.json': '3e92dddbc30cf7f6a02b80f0942b1a4cfd4fb1c26f1dfc4310afa9d613cafb93',
@@ -34,11 +32,8 @@ def read(path: Path) -> bytes:
 
 
 def document(raw: bytes) -> dict:
-    """Reject duplicate JSON keys and non-object documents."""
-    data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_object)
-    if not isinstance(data, dict):
-        raise ValueError('expected JSON object')
-    return data
+    """Parse bounded unambiguous JSON objects, retaining optional UTF-8 BOM."""
+    return parse_evidence_json(raw, allow_bom=True)
 
 
 def schemas(root: Path) -> dict[str, dict]:

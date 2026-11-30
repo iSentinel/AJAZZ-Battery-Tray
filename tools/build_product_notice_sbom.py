@@ -12,7 +12,7 @@ import zipfile
 
 from build_scoped_windows_sbom import create
 from inventory_dotnet_pack_licenses import PACKS
-from read_diagnostic_session import unique_object
+from run_offline_qa import parse_evidence_json
 from verify_windows_notice_transport import MANIFEST_SHA
 from verify_windowsdesktop_provenance import read_local
 
@@ -29,10 +29,7 @@ def lifecycle(raw: bytes) -> dict:
     """Parse bounded JSON without accepting duplicate keys."""
     if not 0 < len(raw) <= 65536:
         raise ValueError('invalid lifecycle extent')
-    value = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_object)
-    if not isinstance(value, dict):
-        raise ValueError('invalid lifecycle document')
-    return value
+    return parse_evidence_json(raw, allow_bom=True)
 
 
 def bind(app: bytes, setup: bytes, clean: dict, upgrade: dict, source: str) -> dict:
