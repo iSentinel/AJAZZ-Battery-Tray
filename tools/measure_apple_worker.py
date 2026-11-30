@@ -2,7 +2,6 @@
 """Measure synthetic Apple worker startup, not USB or CPU performance."""
 import argparse
 import csv
-import json
 import math
 import subprocess
 import sys
@@ -10,6 +9,9 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from run_offline_qa import parse_evidence_json
+
+MAX_RESPONSE = 4096
 EXPECTED = {"kind": "synthetic", "percent": None, "presence": "unknown"}
 
 
@@ -21,7 +23,8 @@ def measure(executable: Path, timeout: float) -> tuple[float, int]:
         capture_output=True, check=True, timeout=timeout,
     )
     elapsed = (time.monotonic() - started) * 1000
-    if json.loads(result.stdout) != EXPECTED or result.stderr:
+    if (result.stderr or len(result.stdout) > MAX_RESPONSE
+            or parse_evidence_json(result.stdout, allow_bom=True) != EXPECTED):
         raise ValueError("Unexpected synthetic worker response")
     return elapsed, len(result.stdout)
 

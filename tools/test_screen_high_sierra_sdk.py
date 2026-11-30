@@ -2,10 +2,11 @@
 
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from inventory_dotnet_bundle import BundleError
-from screen_high_sierra_sdk import parse_stub, qualified, screen, screen_library
+from screen_high_sierra_sdk import main, parse_stub, qualified, screen, screen_library
 from inventory_apple_archive import sha
 
 
@@ -77,6 +78,22 @@ class HighSierraScreenTests(unittest.TestCase):
                  'b': stub('b', [group(symbols=['_two'])])}
         with self.assertRaises(BundleError):
             screen(graph, imports)
+
+    def test_strict_manifest_cli(self) -> None:
+        """Refuse malformed hash-qualified manifests before loading any stubs."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive, manifest, out = root / 'archive', root / 'manifest', root / 'out'
+            archive.write_bytes(b'synthetic')
+            args = ['--archive', str(archive), '--sha256', sha(b'synthetic'),
+                    '--manifest', str(manifest), '--stub-dir', directory, '--output', str(out)]
+            for invalid in (b'{"commit":1,"commit":2}', b'{"ignored":NaN}',
+                            b'{"ignored":' + b'[' * 64 + b']' * 64 + b'}', b'[]'):
+                manifest.write_bytes(invalid)
+                with patch('screen_high_sierra_sdk.load_graph') as graph:
+                    self.assertEqual(main(args + ['--manifest-sha256', sha(invalid)]), 2)
+                    graph.assert_not_called()
+                self.assertFalse(out.exists())
 
     def test_digest_and_size(self) -> None:
         """Enforce exact digest and bounded local input size."""

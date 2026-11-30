@@ -1,3 +1,16 @@
+# Resume — remaining strict JSON response and manifest parsing
+
+#388 last observed 6/7 hosted checks PASS; macOS running. #387 8/8
+PASS; #366 remains open after prior integration block. No merge claimed.
+Reuse strict JSON for SDK manifest, pinned notice manifest, QA code-audit
+result and synthetic Apple worker response. Preserve existing hash pins,
+UTF-8 BOM for previously BOM-compatible readers and default strict QA
+encoding. Worker accepts at most 4096 returned bytes, but subprocess
+capture is not yet bounded during execution. Four regression methods,
+48 targeted tests and source audit PASS. Next: bound synthetic worker
+capture during execution with deadline and cleanup, audit remaining
+release readiness gaps. No live device or release action.
+
 # Resume — strict dependency and native catalog parsing
 
 #387 hosted checks 8/8 PASS; #386 5/5 PASS; #366 remains open after

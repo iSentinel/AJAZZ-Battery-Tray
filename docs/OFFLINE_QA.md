@@ -815,3 +815,16 @@ Four new regression methods cover valid BOM, bounds, ambiguous decoded
 keys, nonstandard constants, depth, and both Apple editions. 64 targeted
 tests and source audit PASS. Hosted qualification pending; no physical
 acceptance or release admission inferred.
+
+## Remaining strict JSON response and manifest parsing (candidate)
+
+SDK manifest, pinned notice manifest, code-audit result within Offline QA,
+and synthetic Apple worker response use the shared strict JSON decoder.
+Existing manifest byte pins are unchanged; malformed hash-qualified input
+fails before graph loading or notice acceptance. Duplicate PASS status
+and nonstandard constants cannot clear the QA gate. Worker responses
+remain the exact synthetic object, with empty stderr and a 4096-byte
+post-capture ceiling. This does not limit live subprocess capture memory;
+that remains a separate follow-up. Four regression methods, 48 targeted
+tests and audit PASS. Hosted qualification pending. No native hardware,
+physical acceptance or release admission inferred.

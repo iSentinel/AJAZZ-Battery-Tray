@@ -41,6 +41,23 @@ class AppleWorkerTests(unittest.TestCase):
                 worker.measure(Path("/app"), 5)
 
     @patch("measure_apple_worker.subprocess.run")
+    def test_strict_response_and_extent(self, run: MagicMock) -> None:
+        """Reject ambiguous or oversized returned JSON; keep the sample unchanged."""
+        raw = json.dumps(worker.EXPECTED).encode()
+        padded = raw + b' ' * (worker.MAX_RESPONSE - len(raw))
+        for valid in (raw, b'\xef\xbb\xbf' + raw, padded):
+            run.return_value = subprocess.CompletedProcess([], 0, valid, b"")
+            self.assertEqual(worker.measure(Path('/app'), 5)[1], len(valid))
+        for invalid in (padded + b' ', b'{"percent":83,' + raw[1:],
+                        b'{"kind":NaN,' + raw[1:], b'[' * 65 + b']' * 65):
+            run.return_value = subprocess.CompletedProcess([], 0, invalid, b"")
+            with self.assertRaises(ValueError):
+                worker.measure(Path('/app'), 5)
+        run.return_value = subprocess.CompletedProcess([], 0, raw, b'error')
+        with self.assertRaises(ValueError):
+            worker.measure(Path('/app'), 5)
+
+    @patch("measure_apple_worker.subprocess.run")
     def test_timeout(self, run: MagicMock) -> None:
         """Propagate the bounded subprocess timeout to the caller."""
         run.side_effect = subprocess.TimeoutExpired(["app"], 5)

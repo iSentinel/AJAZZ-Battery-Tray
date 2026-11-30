@@ -423,7 +423,7 @@ def run_qa(directory: Path) -> int:
     counts = None
     try:
         counts = junit_counts(directory / "python-results.xml")
-        audit = json.loads(read_evidence(directory / "code-audit.json"))
+        audit = parse_evidence_json(read_evidence(directory / "code-audit.json"))
         complete = (counts["tests"] > 0 and not any(counts[key] for key in
                     ("failures", "errors", "skipped")) and audit["status"] == "PASS")
     except (OSError, ValueError, KeyError, ET.ParseError):

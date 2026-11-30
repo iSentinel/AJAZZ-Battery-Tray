@@ -3872,3 +3872,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Four new regression methods, 64 targeted tests and audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect remaining JSON parser paths and release readiness gaps.
+
+### ENG-14 remaining strict JSON response and manifest parsing
+
+- [x] Harden SDK and notice manifests, QA code-audit result and Apple
+      worker response; preserve byte pins, schema and synthetic scope.
+- [x] Reject ambiguous QA status and responses over 4096 returned bytes.
+- [x] Four regression methods, 48 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Bound live synthetic worker subprocess capture and deadline cleanup;
+      post-capture validation alone does not bound memory during capture.

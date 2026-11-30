@@ -4,7 +4,6 @@
 import argparse
 import hashlib
 import io
-import json
 import os
 from pathlib import Path
 import stat
@@ -12,8 +11,7 @@ import sys
 import zipfile
 
 from inventory_dotnet_bundle import BundleError
-from read_diagnostic_session import unique_object
-from run_offline_qa import read_bounded_file, write_json
+from run_offline_qa import parse_evidence_json, read_bounded_file, write_json
 
 MANIFEST_SHA = 'b151b2a7ed4f40ef0859b2f846c87b4211290751b8092eba0aac69bdaac0649c'
 MAX_BYTES = 1024 * 1024
@@ -73,7 +71,10 @@ def verify_files(files: dict[str, bytes]) -> dict:
     raw = files['manifest.json']
     if digest(raw) != MANIFEST_SHA:
         raise BundleError('Notice manifest differs from reviewed pin')
-    manifest = json.loads(raw, object_pairs_hook=unique_object)
+    try:
+        manifest = parse_evidence_json(raw, allow_bom=True)
+    except ValueError as error:
+        raise BundleError('Invalid notice manifest JSON') from error
     rows = [{'path': name, 'bytes': len(data), 'sha256': digest(data)}
             for name, data in sorted(files.items()) if name != 'manifest.json']
     if rows != manifest['files'] or manifest['release_admission'] != 'NOT_VERIFIED':

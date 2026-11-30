@@ -2,7 +2,6 @@
 """Screen reviewed High Sierra imports against local SDK text stubs."""
 
 import argparse
-import json
 from pathlib import Path
 import re
 import struct
@@ -13,7 +12,7 @@ import plistlib
 from inventory_apple_archive import sha
 from inventory_apple_symbols import report as symbol_report
 from inventory_dotnet_bundle import BundleError
-from run_offline_qa import write_json
+from run_offline_qa import parse_evidence_json, write_json
 from verify_windowsdesktop_provenance import read_local
 
 SOURCE_COMMIT = '041600eda65c6a668f66cb7d56b7d1da3e8bcc93'
@@ -191,8 +190,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         raw = qualified(args.archive, args.sha256, 32 * 1024 * 1024)
-        manifest = json.loads(qualified(args.manifest, args.manifest_sha256,
-                                        256 * 1024))
+        manifest = parse_evidence_json(qualified(args.manifest, args.manifest_sha256,
+                                                256 * 1024), allow_bom=True)
         graph = load_graph(manifest, args.stub_dir)
         symbols = symbol_report(raw, 'high-sierra')
         libraries = screen(graph, symbols)
