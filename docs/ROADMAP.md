@@ -3891,3 +3891,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Three regression methods, 44 targeted tests and audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review remaining subprocess call contracts and release readiness.
+
+### ENG-14 shared bounded subprocess capture
+
+- [x] Confirm #390 hosted checks PASS; integration remains open.
+- [x] Share bounded capture across Apple worker, compiler and getconf;
+      preserve banner check, deadlines and close native self-test stdin.
+- [x] Four regression methods, 55 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review QA output persistence bounds, Git/toolchain capture and
+      release readiness.

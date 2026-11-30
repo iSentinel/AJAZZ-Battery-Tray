@@ -7,22 +7,30 @@ import stat
 import subprocess
 from pathlib import Path
 
+from bounded_subprocess import capture
+
 
 def probe(exe: Path) -> int:
     """Run only the lease test mode, never a device command."""
     return subprocess.run(
         [str(exe), "--internal-test-io-lease"], timeout=5,
-        check=False,
+        stdin=subprocess.DEVNULL, check=False,
     ).returncode
+
+
+def temp_directory() -> str:
+    """Read a bounded single absolute Darwin temporary directory path."""
+    raw = capture(["getconf", "DARWIN_USER_TEMP_DIR"], 5, 4096)
+    directory = raw.decode('utf-8').strip()
+    if not directory or not Path(directory).is_absolute() or any(
+            ord(char) < 32 or ord(char) == 127 for char in directory):
+        raise RuntimeError("Invalid Darwin user temporary directory")
+    return directory
 
 
 def verify(exe: Path) -> None:
     """Hold the same lock from Python and test refusal/recovery."""
-    directory = subprocess.check_output(
-        ["getconf", "DARWIN_USER_TEMP_DIR"], text=True,
-    ).strip()
-    if not directory:
-        raise RuntimeError("Missing Darwin user temporary directory")
+    directory = temp_directory()
     path = Path(directory) / "ajazz-apex-vendor-io-v1.lock"
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:

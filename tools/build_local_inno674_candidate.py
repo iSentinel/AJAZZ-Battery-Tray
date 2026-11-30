@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from bounded_subprocess import capture
 from inventory_dotnet_components import report
 from run_offline_qa import ROOT, write_json
 from verify_windowsdesktop_provenance import read_local
@@ -20,6 +21,7 @@ from verify_windows_notice_transport import NAMES, safe_stat, tree_files, verify
 
 SETUP = 'AJAZZBatteryTray-Setup-win-x64.exe'
 LIMIT = 256 * 1024 * 1024
+COMPILER_OUTPUT_LIMIT = 2 * 1024 * 1024
 FIXED_STAMP_NS = 946684800 * 10**9  # 2000-01-01T00:00:00Z
 ICONS = ('AppIcon.ico', 'AppIcon-white.ico', 'AppIcon-black.ico', 'AppIcon-blue.ico')
 OUTPUTS = (SETUP, 'product-components-before.json',
@@ -82,18 +84,22 @@ def arguments(compiler: Path, notices: Path, output: Path, source: Path = ROOT) 
             f'/O{output}', str(source / 'installer/AJAZZBatteryTray.iss')]
 
 
+def compiler_output(compiler: Path, notices: Path, output: Path, source: Path) -> None:
+    """Validate the single expected banner in bounded merged compiler output."""
+    raw = capture(arguments(compiler, notices, output, source), 300,
+                  COMPILER_OUTPUT_LIMIT, cwd=source, merge_stderr=True)
+    banner = b'Compiler engine version: Inno Setup 6.7.4'
+    if sum(line.strip() == banner for line in raw.splitlines()) != 1:
+        raise ValueError('unexpected compiler banner')
+
+
 def compile_candidate(compiler: Path, notices: Path, output: Path, before: dict,
                       source: Path = ROOT) -> None:
     """Compile only on Windows; bind post-build observations to the output."""
     if os.name != 'nt':
         raise ValueError('compilation requires Windows')
     write_json(output / OUTPUTS[1], before['compiler'])
-    result = subprocess.run(arguments(compiler, notices, output, source), cwd=source,
-                            check=True, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, timeout=300)
-    banner = b'Compiler engine version: Inno Setup 6.7.4'
-    if sum(line.strip() == banner for line in result.stdout.splitlines()) != 1:
-        raise ValueError('unexpected compiler banner')
+    compiler_output(compiler, notices, output, source)
     after = snapshot(compiler, notices, source)
     if before != after:
         raise ValueError('build input identity changed')

@@ -842,3 +842,17 @@ Reader setup is part of startup timing; compare measurements only with
 matching collector revisions. This is not a general process-tree
 supervisor. Hosted qualification pending; no physical acceptance or
 release admission inferred.
+
+## Shared bounded subprocess capture (candidate)
+
+The shared direct-child capture retains at most the caller's output limit
+plus one byte. Apple worker semantics are unchanged. Inno compiler merges
+stdout/stderr under a 2 MiB ceiling, requires the single reviewed banner
+and retains its 300-second deadline. Darwin getconf has a 4096-byte cap,
+five-second deadline and single absolute path validation. Native self-test
+and lease probe stdin are closed. Four new regression methods exercise
+real inert children, merged output and working directory, mocked compiler
+banner validation, mocked getconf path validation and native stdin.
+55 targeted tests and source audit PASS. No actual Windows compilation,
+lease acquisition or HID/device access; not a process-tree supervisor.
+Hosted qualification pending; no release admission inferred.
