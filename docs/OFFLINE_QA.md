@@ -946,3 +946,17 @@ all nine files and manifest are byte-for-byte identical, including pinned
 manifest b151b2a7ed4f40ef0859b2f846c87b4211290751b8092eba0aac69bdaac0649c.
 Temporary replay removed. Fresh NuGet extraction and hosted qualification
 are not yet claimed; no release admission inferred.
+
+## Exact beta.61 finalization Setup workflow (candidate)
+
+Separate qualification pins application source 6d2226dd and tree
+5171ca0a, portable artifact 15461377195 and app 35daf2f4, without a
+fresh application build. Reuse reviewed vendor authentication and notice
+staging. Two reproducible builds in distinct empty directories must match
+byte-for-byte, with all 15 solid payload files verified, then run scoped
+silent lifecycle, upgrade/reinstall and signature observations. Upload
+only 14 specified JSON documents; no executable retention, real hardware
+acceptance, production migration or release operation. Historical workflow
+and release hold unchanged. Three new source contract methods and six
+historical workflow tests PASS; embedded Python syntax, YAML parse and
+source audit PASS. Hosted Windows execution pending.
