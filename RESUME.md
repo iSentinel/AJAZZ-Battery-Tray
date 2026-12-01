@@ -1,3 +1,20 @@
+# Resume — exact High Sierra build number 6 candidate
+
+#400 hosted 6/6 PASS. Exact 6d2226dd Windows Setup hosted evidence
+retained and 14 documents cross-checked; Setup da6847a6 matches portable
+35daf2f4, but binary NOT_PROVIDED. Proposed four-asset subject fb75334f
+remains unselected; #366 open, publication held. Current public legacy
+release is v0.3.0-highsierra.5; retained native dispatch archive has
+CFBundleVersion 1 and cannot be used as build 6. Add a separate CI
+candidate workflow pinning 6d2226dd/tree 5171ca0a, existing legacy build
+number override 6, native tests, strict codesign integrity and package
+checksum. Original workflow and prior artifacts unchanged. Two targeted
+source tests, YAML/Bash syntax and source audit PASS. Next: full QA and
+hosted CI; retain new archive, verify version/identity, regenerate only
+a new proposed wrapper and candidate-bound blank form, supersede the
+proposed subject explicitly. No release tag or publication; exact Setup
+bytes, integration and human/rights/signature decisions remain open.
+
 # Resume — exact beta.61 finalization Setup qualification
 
 #399 hosted 7/7 PASS; #366 remains open after prior integration block.
