@@ -3981,3 +3981,18 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       portable staging replay MATCH, repeat refused, temporary checkout removed.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect local compiler preflight and notice staging completion semantics.
+
+
+### ENG-07 Windows notice staging completion
+
+- [x] Confirm #398 hosted 7/7 PASS.
+- [x] Precompute bounded LF manifest, check exact staged directory and nine
+      notice files, publish complete manifest without replacement.
+- [x] Identity-scoped ordinary failure cleanup; retain conflicting files;
+      share existing payload cleanup implementation.
+- [x] Three regressions, 30 targeted tests and audit PASS; exact pinned
+      notice byte replay MATCH using retained verified package contents;
+      temporary replay removed (fresh NuGet extraction not performed).
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect upstream dotnet notice staging and local compiler completion
+      metadata; retain exact normalized candidate and human acceptance gates.

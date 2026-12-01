@@ -1,5 +1,6 @@
 """Check reviewed notice staging without requiring real NuGet inputs."""
 
+import json
 import tempfile
 import os
 from pathlib import Path
@@ -57,6 +58,70 @@ class WindowsNoticeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stage(dict.fromkeys(PACKS, b'exact notice'), output)
             self.assertFalse((output / 'manifest.json').exists())
+
+    def test_ordinary_write_failure_cleanup(self) -> None:
+        """A failed later write removes only this attempt and permits retry."""
+        with tempfile.TemporaryDirectory() as temp, patch(
+                'stage_windows_notices.collect', side_effect=fake_collect):
+            output = Path(temp) / 'notices'
+            original = Path.open
+
+            def fail(path: Path, *args: object, **kwargs: object) -> object:
+                """Fail after at least one notice has been created."""
+                if path.name == 'LZMA-SDK-7zC.txt':
+                    raise OSError('synthetic write failure')
+                return original(path, *args, **kwargs)
+
+            with patch.object(Path, 'open', fail), self.assertRaises(OSError):
+                stage(dict.fromkeys(PACKS, b'exact notice'), output)
+            self.assertFalse(output.exists())
+            result = stage(dict.fromkeys(PACKS, b'exact notice'), output)
+            expected = (json.dumps(result, indent=2, sort_keys=True) + '\n').encode()
+            self.assertEqual((output / 'manifest.json').read_bytes(), expected)
+            self.assertEqual((output / 'manifest.json').stat().st_nlink, 1)
+            self.assertFalse((output / '.manifest-staging').exists())
+
+    def test_manifest_publication_failure(self) -> None:
+        """Do not expose an incomplete marker or replace an unexpected file."""
+        with tempfile.TemporaryDirectory() as temp, patch(
+                'stage_windows_notices.collect', side_effect=fake_collect):
+            root = Path(temp)
+            packs = dict.fromkeys(PACKS, b'exact notice')
+            with patch('stage_windows_notices.os.link', side_effect=OSError('unsupported')):
+                with self.assertRaises(OSError):
+                    stage(packs, root / 'unsupported')
+            self.assertFalse((root / 'unsupported').exists())
+            output = root / 'conflict'
+
+            def conflict(source: Path, destination: Path) -> None:
+                """Simulate a competing completion filename without replacing it."""
+                destination.write_bytes(b'operator')
+                raise FileExistsError('synthetic conflict')
+
+            with patch('stage_windows_notices.os.link', side_effect=conflict):
+                with self.assertRaises(FileExistsError):
+                    stage(packs, output)
+            self.assertEqual(list(output.iterdir()), [output / 'manifest.json'])
+            self.assertEqual((output / 'manifest.json').read_bytes(), b'operator')
+
+    def test_extra_entry_refused_and_preserved(self) -> None:
+        """Reject a foreign entry before publishing the completion marker."""
+        from stage_windows_notices import owned_file
+        with tempfile.TemporaryDirectory() as temp, patch(
+                'stage_windows_notices.collect', side_effect=fake_collect):
+            output = Path(temp) / 'notices'
+
+            def extra(path: Path, raw: bytes, created: list) -> None:
+                """Introduce an unrelated file after an ordinary notice write."""
+                owned_file(path, raw, created)
+                if path.name == 'LZMA-SDK-7zC.txt':
+                    (output / 'operator.txt').write_bytes(b'keep')
+
+            with patch('stage_windows_notices.owned_file', side_effect=extra):
+                with self.assertRaises(BundleError):
+                    stage(dict.fromkeys(PACKS, b'exact notice'), output)
+            self.assertEqual(list(output.iterdir()), [output / 'operator.txt'])
+            self.assertEqual((output / 'operator.txt').read_bytes(), b'keep')
 
     def test_invalid_before_output(self) -> None:
         """Missing packages and altered repository bytes cannot produce a manifest."""

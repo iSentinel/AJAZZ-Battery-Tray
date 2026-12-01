@@ -1,3 +1,21 @@
+# Resume — Windows notice staging completion
+
+#398 hosted 7/7 PASS; #397 5/5 PASS; #366 remains open after prior
+integration block. Precompute the bounded LF manifest under the existing
+1 MiB transport budget, create exclusively, recheck all nine notices
+and exact directory inventory before atomic no-replace manifest link.
+Flush written bytes, verify the published single-link manifest and clean
+only matching current-attempt entries on ordinary failure. Extract the
+existing identity-scoped payload cleanup into owned_staging.py. Three
+new regression methods, 30 targeted tests and source audit PASS. Pinned
+notice-bearing portable package replay reproduces all ten files exactly,
+including manifest b151b2a7; package collection mocked with retained
+verified notice bytes, not a fresh NuGet extraction. Replay removed.
+Next: inspect upstream dotnet notice staging and local compiler completion
+metadata. No local compiler/native execution or release action. Exact
+normalized Setup, independent backup and human acceptance remain open.
+Continue per-stage disposable cleanup; preserve qualified evidence.
+
 # Resume — local installer staging hardening
 
 #397 hosted 5/5 PASS; #396 2/2 PASS; #366 remains open after prior

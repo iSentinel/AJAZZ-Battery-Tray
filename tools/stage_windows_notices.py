@@ -3,16 +3,22 @@
 
 import argparse
 import hashlib
+from io import StringIO
 import json
+import os
 from pathlib import Path
+import stat
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
+from bounded_evidence import BoundedText
 from inventory_dotnet_bundle import BundleError
 from inventory_dotnet_pack_licenses import PACKS
+from owned_staging import remove_created
 from stage_dotnet_notices import collect
 from run_offline_qa import read_bounded_file
+from verify_windows_notice_transport import MAX_BYTES, safe_stat
 from verify_windowsdesktop_provenance import read_local
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,31 +67,91 @@ def package_notices(packs: dict) -> tuple[dict[str, bytes], list[dict]]:
     return result, evidence
 
 
-def stage(packs: dict, output: Path, root: Path = ROOT) -> dict:
-    """Stage exact local bytes into a fresh directory only after validation."""
-    repo = repository_notices(root)
-    package, evidence = package_notices(packs)
-    files = repo | package
-    if len(files) != 9 or output.exists() or output.is_symlink():
-        raise BundleError('Unexpected notice count or existing output')
-    output.mkdir(mode=0o700)
-    rows = []
-    for name, data in sorted(files.items()):
-        path = output / name
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with path.open('xb') as stream:
-            stream.write(data)
-        if read_bounded_file(path, max(1, len(data))) != data:
-            raise BundleError('Staged notice bytes differ')
-        rows.append({'path': name, 'bytes': len(data),
-                     'sha256': hashlib.sha256(data).hexdigest()})
+def manifest(files: dict[str, bytes], evidence: list[dict]) -> tuple[dict, bytes]:
+    """Prepare the original LF-formatted manifest before creating output."""
+    if len(files) != 9 or not all(files.values()) or sum(map(len, files.values())) >= MAX_BYTES:
+        raise BundleError('Unexpected notice count or size')
+    rows = [{'path': name, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+            for name, data in sorted(files.items())]
     result = {'schema': 1, 'scope': 'reviewed Windows notice preparation only',
               'files': rows, 'packages': evidence,
               'distribution_compliance': 'NOT_VERIFIED',
               'sdk_terms': 'REVIEW_REQUIRED', 'windows_single_file_terms': 'REVIEW_REQUIRED',
               'transitive_inno_terms': 'REVIEW_REQUIRED', 'release_admission': 'NOT_VERIFIED'}
-    with (output / 'manifest.json').open('xb') as stream:
-        stream.write((json.dumps(result, indent=2, sort_keys=True) + '\n').encode('utf-8'))
+    buffer = StringIO()
+    writer = BoundedText(buffer, MAX_BYTES - sum(map(len, files.values())))
+    json.dump(result, writer, indent=2, sort_keys=True, allow_nan=False)
+    writer.write('\n')
+    return result, buffer.getvalue().encode('utf-8')
+
+
+def owned_directory(path: Path, created: list) -> None:
+    """Exclusively create and record a directory for scoped cleanup."""
+    path.mkdir(mode=0o700, exist_ok=False)
+    created.append((path, safe_stat(path), True))
+
+
+def owned_file(path: Path, raw: bytes, created: list) -> None:
+    """Exclusively write and flush a bounded payload before reread."""
+    with path.open('xb') as stream:
+        created.append((path, os.fstat(stream.fileno()), False))
+        if stream.write(raw) != len(raw):
+            raise OSError('Incomplete notice write')
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def verify_staged(output: Path, files: dict[str, bytes], directories: set[Path]) -> None:
+    """Recheck every expected directory entry and all nine notice bytes."""
+    paths = {output / name for name in files}
+    for directory in directories:
+        if not stat.S_ISDIR(safe_stat(directory).st_mode):
+            raise BundleError('Staged notice directory changed')
+        expected = {path for path in paths | directories if path.parent == directory}
+        if set(directory.iterdir()) != expected:
+            raise BundleError('Unexpected staged notice entry')
+    for name, raw in sorted(files.items()):
+        if read_bounded_file(output / name, len(raw)) != raw:
+            raise BundleError('Staged notice bytes differ')
+
+
+def publish_manifest(output: Path, raw: bytes, created: list) -> None:
+    """Publish complete LF bytes atomically without replacing a destination."""
+    temporary = output / '.manifest-staging'
+    destination = output / 'manifest.json'
+    owned_file(temporary, raw, created)
+    if read_bounded_file(temporary, len(raw)) != raw:
+        raise BundleError('Staged manifest bytes differ')
+    identity = safe_stat(temporary)
+    os.link(temporary, destination)
+    created.append((destination, identity, False))
+    temporary.unlink()
+    if read_bounded_file(destination, len(raw)) != raw:
+        raise BundleError('Published manifest bytes differ')
+
+
+def stage(packs: dict, output: Path, root: Path = ROOT) -> dict:
+    """Stage exact local bytes, publishing completion only after verification."""
+    repo = repository_notices(root)
+    package, evidence = package_notices(packs)
+    files = repo | package
+    result, raw = manifest(files, evidence)
+    if output.exists() or output.is_symlink():
+        raise BundleError('Output already exists')
+    directories = {output} | {output / parent for name in files
+                              for parent in Path(name).parents if parent != Path('.')}
+    created = []
+    try:
+        for directory in sorted(directories, key=lambda path: (len(path.parts), str(path))):
+            owned_directory(directory, created)
+        for name, data in sorted(files.items()):
+            owned_file(output / name, data, created)
+        verify_staged(output, files, directories)
+        publish_manifest(output, raw, created)
+    except (OSError, ValueError, RuntimeError):
+        for path, identity, directory_entry in reversed(created):
+            remove_created(path, identity, directory_entry=directory_entry)
+        raise
     return result
 
 
