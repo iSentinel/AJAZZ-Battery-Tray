@@ -3748,3 +3748,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Correct Windows USB sample timestamp relations in timeline, then
       remaining CLI qualification.
+
+### ENG-14 exact Windows USB timeline sample relations
+
+- [x] Confirm #375 hosted checks PASS; integration remains open.
+- [x] Reuse scoped USB sample provenance parsing and compare native ticks.
+- [x] Exercise missing, future, same, later and earlier relations, scheduled
+      semantics and invalid timestamps without a reported battery level.
+- [x] Preserve normalized JSON; 88 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Qualify remaining CLI process contracts using synthetic fixtures.

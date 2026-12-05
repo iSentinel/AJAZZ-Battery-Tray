@@ -95,6 +95,18 @@ class NormalizeDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(result['snapshot_utc'], '2026-11-25T05:40:00.123456+00:00')
                 self.assertTrue(usb['measured_utc'].endswith('.123456+00:00'))
 
+    def test_unavailable_usb_sample_timestamp_validation(self) -> None:
+        """Malformed timestamps are invalid even when no battery level exists."""
+        base = windows_report()
+        for stamp in ('2026-11-25T05:40:00.12345678Z',
+                      '2026-11-25T05:40:00.123456\u0661Z',
+                      '2026-11-25T05:40:00+01:00'):
+            text = base.replace('unverified mouse field',
+                                f'USB sample UTC: {stamp}; scheduled: False\n'
+                                'unverified mouse field', 1)
+            with self.assertRaises(ValueError):
+                normalize(text)
+
     def test_windows_sample_provenance_framing(self) -> None:
         """Reject duplicate, displaced or malformed typed provenance."""
         line = f'USB sample UTC: {STAMP}; scheduled: False'

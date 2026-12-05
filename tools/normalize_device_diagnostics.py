@@ -79,22 +79,32 @@ def windows_level(value: str, minimum: int) -> int | None:
     return level('unknown' if value == 'unavailable' else value + '%', minimum)
 
 
-def windows_sample(lines: list[str], offset: int, percent: int | None, snapshot: str) -> dict:
-    """Treat batch completion as historical, never a measurement timestamp."""
+def windows_sample_provenance(lines: list[str], offset: int) -> tuple[str, bool] | None:
+    """Validate the typed USB provenance in its original passive report scope."""
     prefix = 'USB sample UTC: '
     matches = [i for i, line in enumerate(lines) if line.startswith(prefix)]
     if not matches:
-        return {'measured_utc': None, 'scheduled': None,
-                'freshness_at_snapshot': 'MEASUREMENT_NOT_EXPORTED',
-                'reported_age_eligible_percent': None}
+        return None
     if matches != [offset + 4]:
         raise ValueError('invalid USB sample provenance location')
     match = re.fullmatch(r'USB sample UTC: ([^;]+); scheduled: (True|False)', lines[offset + 4])
     if not match:
         raise ValueError('invalid USB sample provenance')
-    measured = windows_utc(match[1])
-    scheduled = match[2] == 'True'
-    age = windows_sample_age(percent, match[1], snapshot)
+    if match[1] != 'never':
+        native_utc(match[1])
+    return match[1], match[2] == 'True'
+
+
+def windows_sample(lines: list[str], offset: int, percent: int | None, snapshot: str) -> dict:
+    """Treat batch completion as historical, never a measurement timestamp."""
+    provenance = windows_sample_provenance(lines, offset)
+    if provenance is None:
+        return {'measured_utc': None, 'scheduled': None,
+                'freshness_at_snapshot': 'MEASUREMENT_NOT_EXPORTED',
+                'reported_age_eligible_percent': None}
+    raw, scheduled = provenance
+    measured = windows_utc(raw)
+    age = windows_sample_age(percent, raw, snapshot)
     if scheduled and percent is not None:
         age = {'freshness_at_snapshot': 'SCHEDULED_NOT_FRESH',
                'reported_age_eligible_percent': None}

@@ -144,6 +144,33 @@ class DiagnosticTimelineTests(unittest.TestCase):
         self.assertIsNone(result['snapshots'][1]['usb']['reported_age_eligible_percent'])
         self.assertEqual(result['identity_binding'], 'NOT_VERIFIED')
 
+    def test_usb_native_sample_relations(self) -> None:
+        """Use original USB ticks, not the batch timestamp or normalized string."""
+        def sampled(capture: str, stamp: str, scheduled: bool = False) -> str:
+            """Insert one typed provenance field in the ordinary-poll scope."""
+            text = field_report(93, capture)
+            return text.replace('unverified mouse field (not telemetry)=93\n[AULA',
+                                f'USB sample UTC: {stamp}; scheduled: {scheduled}\n'
+                                'unverified mouse field (not telemetry)=93\n[AULA', 1)
+
+        first = sampled('07:03:42.1234567', '2026-11-25T07:03:00.1234561Z')
+        for stamp, expected in (
+            ('2026-11-25T07:03:00.1234562Z', 'LATER_REPORTED_TIMESTAMP'),
+            ('2026-11-25T07:03:00.1234560Z', 'EARLIER_REPORTED_TIMESTAMP'),
+            ('2026-11-25T07:03:00.1234561+00:00', 'SAME_REPORTED_TIMESTAMP'),
+            ('2026-11-25T07:04:42.1234568Z', 'FUTURE_TIMESTAMP'),
+            ('never', 'MISSING_TIMESTAMP'),
+        ):
+            with self.subTest(stamp=stamp):
+                second = sampled('07:04:42.1234567', stamp, True)
+                result = timeline([second, first])
+                relation = result['transitions'][0]['reported_sample_timestamp_relations']['usb']
+                self.assertEqual(relation, expected)
+                self.assertIsNone(result['snapshots'][1]['usb']['reported_age_eligible_percent'])
+        result = timeline([first, field_report(93, '07:04:42')])
+        self.assertEqual(result['transitions'][0]['reported_sample_timestamp_relations']['usb'],
+                         'MISSING_TIMESTAMP')
+
     def test_duplicate_and_missing_matrix(self) -> None:
         """Do not invent a change when evidence is incomplete."""
         first = field_report(93, '07:03:42')

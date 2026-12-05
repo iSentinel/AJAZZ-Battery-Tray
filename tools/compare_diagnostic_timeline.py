@@ -16,7 +16,7 @@ from analyze_apple_diagnostics import field
 from analyze_aula_sleep import clipboard_fields, extended_summary, parse_summary
 from compare_apex_reports import read_report
 from compare_ready_clear import disagreement, parse_matrix
-from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, WINDOWS, elapsed_ticks, native_utc, normalize
+from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, WINDOWS, elapsed_ticks, native_utc, normalize, windows_sample_provenance
 from read_diagnostic_session import load_session
 
 MAX_REPORTS = 32
@@ -224,6 +224,31 @@ def capture_order(text: str, row: dict) -> tuple[datetime, int]:
     return datetime.fromisoformat(row['snapshot_utc']), 0
 
 
+def native_sample_relation(old: str | None, new: str | None,
+                           first: tuple[datetime, int], second: tuple[datetime, int]) -> str:
+    """Compare source ticks without implying a new physical measurement."""
+    if old is None or new is None:
+        return 'MISSING_TIMESTAMP'
+    a, b = native_utc(old)[1], native_utc(new)[1]
+    if a > first or b > second:
+        return 'FUTURE_TIMESTAMP'
+    if a == b:
+        return 'SAME_REPORTED_TIMESTAMP'
+    return 'LATER_REPORTED_TIMESTAMP' if b > a else 'EARLIER_REPORTED_TIMESTAMP'
+
+
+def native_usb_time(text: str) -> str | None:
+    """Use the same passive scope and provenance parser as the normalizer."""
+    lines = text.splitlines()
+    start = lines.index(WINDOWS)
+    stop = lines.index(MATRIX) if MATRIX in lines else len(lines)
+    block = lines[start:stop]
+    provenance = windows_sample_provenance(block, block.index(ORDINARY))
+    if provenance is None or provenance[0] == 'never':
+        return None
+    return provenance[0]
+
+
 def native_aula_relations(before: str, after: str, first: tuple[datetime, int],
                           second: tuple[datetime, int]) -> dict:
     """Compare original AULA ticks only for two validated Windows sections."""
@@ -234,13 +259,7 @@ def native_aula_relations(before: str, after: str, first: tuple[datetime, int],
     result = {}
     for key, old, new in (('aula_poll', old_read, new_read),
                           ('aula_last_good', old_good, new_good)):
-        if old is None or new is None:
-            result[key] = 'MISSING_TIMESTAMP'
-            continue
-        a, b = native_utc(old)[1], native_utc(new)[1]
-        result[key] = ('FUTURE_TIMESTAMP' if a > first or b > second else
-                       'SAME_REPORTED_TIMESTAMP' if a == b else
-                       'LATER_REPORTED_TIMESTAMP' if b > a else 'EARLIER_REPORTED_TIMESTAMP')
+        result[key] = native_sample_relation(old, new, first, second)
     return result
 
 
@@ -250,8 +269,10 @@ def timeline_changes(ordered: list[tuple]) -> list[dict]:
     for (first, before, old_text), (second, after, new_text) in zip(ordered, ordered[1:]):
         transition = change(before, after)
         if before['edition'] == after['edition'] == 'windows':
-            transition['reported_sample_timestamp_relations'].update(
-                native_aula_relations(old_text, new_text, first, second))
+            relations = transition['reported_sample_timestamp_relations']
+            relations.update(native_aula_relations(old_text, new_text, first, second))
+            relations['usb'] = native_sample_relation(
+                native_usb_time(old_text), native_usb_time(new_text), first, second)
         result.append(transition)
     return result
 
