@@ -635,3 +635,16 @@ tick before, equal and after capture with unchanged JSON on success.
 12 timeline, 16 session, 3 Apple archive and 14 normalization tests PASS;
 audit PASS. Sample-relation and AULA age logic remains separate scope.
 No native runtime, hardware or release acceptance. Hosted CI pending.
+
+## Exact AULA timeline sample chronology (candidate)
+
+Timeline uses the original extended AULA UTC fields from the validated
+section projection. Compare native 100 ns instants for future sample
+rejection, fresh/last-good equality and last-good chronology; compute
+integer age ticks against the decimal cache lifetime. Distinguish adjacent
+AULA sample timestamps without changing the normalized JSON fields.
+Synthetic regressions exercise future and mismatched fresh samples,
+consecutive ticks and one tick before, at and after the 24-hour cache
+limit. 80 targeted tests and audit PASS. Standalone AULA sleep/cache
+analyzer and Windows USB sample relations remain separate scope.
+No native runtime, hardware or release acceptance. Hosted CI pending.

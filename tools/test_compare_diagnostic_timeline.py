@@ -171,6 +171,41 @@ class DiagnosticTimelineTests(unittest.TestCase):
         self.assertEqual(result['transitions'][1]['usb_state_after'], 'unavailable')
         self.assertEqual(result['transitions'][1]['unverified_field_change'], 'NOT_COMPARABLE')
 
+    def test_aula_native_tick_relations(self) -> None:
+        """Distinguish adjacent sample ticks and reject future observations."""
+        first = field_report(93, '07:03:42.1234567')
+        second = field_report(93, '07:04:42.1234567')
+        changed = second.replace('06:34:42.4935390', '06:34:42.4935391')
+        result = timeline([changed, first])
+        self.assertEqual(result['transitions'][0]['reported_sample_timestamp_relations'], {
+            'usb': 'MISSING_TIMESTAMP', 'aula_poll': 'LATER_REPORTED_TIMESTAMP',
+            'aula_last_good': 'LATER_REPORTED_TIMESTAMP'})
+        self.assertEqual(result['snapshots'][0]['aula']['last_read_utc'],
+                         result['snapshots'][1]['aula']['last_read_utc'])
+        for invalid in (first.replace('06:34:42.4935390', '07:03:42.1234568'),
+                        first.replace('06:34:42.4935390', '06:34:42.4935391', 1)):
+            with self.assertRaises(ValueError):
+                timeline([invalid, second])
+
+    def test_aula_native_cache_expiry_boundary(self) -> None:
+        """Keep one tick before expiry but reject exact or later expiry."""
+        first = field_report(93, '07:03:42')
+        base = field_report(93, '07:04:42').replace(
+            'Battery: 62; status: Fresh 2.4 GHz battery reply',
+            'Battery: unavailable; status: Receiver present; keyboard asleep or no valid reply')
+        base = base.replace('Consecutive no-reply polls: 0', 'Consecutive no-reply polls: 1')
+        base = base.replace('Display cache active: False', 'Display cache active: True')
+        base = base.replace('interval=30s; UTC: 2026-11-25T06:34:42.4935390',
+                            'interval=30s; UTC: 2026-11-25T07:04:00.1234567')
+        for tick, valid in ((8, True), (7, False), (6, False)):
+            text = base.replace('2026-11-25T06:34:42.4935390',
+                                f'2026-11-24T07:04:00.123456{tick}')
+            if valid:
+                self.assertEqual(timeline([first, text])['snapshots'][1]['aula']['state'], 'cached')
+            else:
+                with self.assertRaisesRegex(ValueError, 'inconsistent AULA cache'):
+                    timeline([first, text])
+
     def test_inconsistent_aula_rejected(self) -> None:
         """A cache cannot be fresh or come from a future observation."""
         first = field_report(93, '07:03:42')
