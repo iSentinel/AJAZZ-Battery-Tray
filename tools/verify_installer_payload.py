@@ -20,8 +20,8 @@ ICONS = ('AppIcon.ico', 'AppIcon-black.ico', 'AppIcon-blue.ico', 'AppIcon-white.
 MAX_ICON = 1024 * 1024
 
 
-def file_digest(path: Path, limit: int) -> str:
-    """Hash a bounded single-link file in chunks and verify observed identity."""
+def file_digest_size(path: Path, limit: int) -> tuple[str, int]:
+    """Hash a bounded single-link file and return its observed byte count."""
     before = path.lstat()
     if not regular_evidence(before) or not 0 < before.st_size <= limit:
         raise ValueError('invalid payload file')
@@ -42,7 +42,12 @@ def file_digest(path: Path, limit: int) -> str:
             raise ValueError('payload file changed during read')
     if file_identity(path.lstat()) != file_identity(before):
         raise ValueError('payload path changed during read')
-    return digest.hexdigest()
+    return digest.hexdigest(), size
+
+
+def file_digest(path: Path, limit: int) -> str:
+    """Keep the digest-only interface for existing consumers."""
+    return file_digest_size(path, limit)[0]
 
 
 def exact_directory(root: Path, names: set[str]) -> None:

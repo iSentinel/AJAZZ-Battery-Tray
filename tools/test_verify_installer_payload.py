@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from verify_installer_payload import APP, ICONS, payload, file_digest
+from verify_installer_payload import APP, ICONS, payload, file_digest, file_digest_size
 
 
 def fixture(root: Path) -> tuple[Path, Path, str]:
@@ -68,6 +68,21 @@ class PayloadVerificationTests(unittest.TestCase):
             for linked in (path, alias):
                 with self.assertRaises(ValueError):
                     file_digest(linked, len(raw))
+
+    def test_digest_and_size_from_same_stream(self) -> None:
+        """Return the actual multi-chunk byte count and retain digest-only API."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'payload'
+            raw = b'x' * (1024 * 1024) + b'last'
+            path.write_bytes(raw)
+            expected = hashlib.sha256(raw).hexdigest()
+            self.assertEqual(file_digest_size(path, len(raw)), (expected, len(raw)))
+            self.assertEqual(file_digest(path, len(raw)), expected)
+            with self.assertRaises(ValueError):
+                file_digest_size(path, len(raw) - 1)
+            path.write_bytes(b'')
+            with self.assertRaises(ValueError):
+                file_digest_size(path, len(raw))
 
     def test_digest_path_replaced_after_read(self) -> None:
         """Refuse a same-size replacement after hashing the opened descriptor."""

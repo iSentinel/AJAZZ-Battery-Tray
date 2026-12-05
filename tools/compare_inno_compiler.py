@@ -14,7 +14,7 @@ import zlib
 from read_diagnostic_session import unique_object
 from run_offline_qa import write_json
 from verify_installer_candidate import digest, verify
-from verify_installer_payload import file_digest
+from verify_installer_payload import file_digest, file_digest_size
 from verify_windowsdesktop_provenance import read_local
 
 REQUIRED = ('ISCC.exe', 'ISCmplr.dll', 'ISPP.dll', 'Setup.e32',
@@ -79,7 +79,7 @@ def compare(rows: list[dict], root: Path) -> list[dict]:
                 or not re.fullmatch(r'[0-9a-f]{64}', row['sha256'])):
             raise ValueError('component not qualified')
         path = root / name
-        if file_digest(path, LIMIT) != row['sha256'] or path.stat().st_size != row['bytes']:
+        if file_digest_size(path, LIMIT) != (row['sha256'], row['bytes']):
             raise ValueError('official component bytes differ')
         result.append({'name': name, 'bytes': row['bytes'], 'sha256': row['sha256']})
     if seen != NAMES:

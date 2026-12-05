@@ -1,3 +1,16 @@
+# Resume — streaming digest and byte-count pairing
+
+#385 and #384 hosted checks 5/5 PASS; #366 remains open after prior
+integration block. No merge claimed.
+Return SHA-256 and observed byte count from the same bounded streaming
+read, preserving file_digest() as the digest-only wrapper. Use the pair
+in Inno compiler comparison and ISSig metadata validation; avoid a later
+following stat. Three new regression methods, including multi-chunk and
+consumer tests with separate stat disallowed; 50 targeted tests and
+source audit PASS. Next: audit remaining strict document parsing and
+CLI refusal contracts. No compiler execution outside synthetic tests,
+hardware, publisher trust or release action.
+
 # Resume — advisory CLI process qualification
 
 #384 hosted checks 5/5 PASS; #383 7/7 PASS; #366 remains open after
