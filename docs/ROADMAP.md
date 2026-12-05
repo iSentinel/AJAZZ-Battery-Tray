@@ -3996,3 +3996,17 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect upstream dotnet notice staging and local compiler completion
       metadata; retain exact normalized candidate and human acceptance gates.
+
+
+### ENG-10 exact beta.61 finalization Setup qualification
+
+- [x] Three native builds at 6d2226dd retained and verified; notice wrapper
+      prototypes and exact installer input rehearsal completed locally.
+- [x] Add separate native workflow bound to artifact 15461377195 and exact
+      app hash, with two normalized builds and actual payload verification,
+      lifecycle/upgrade/signature observations and JSON-only retention.
+- [x] Nine targeted tests, YAML and embedded Python syntax, source audit PASS.
+- [ ] Full candidate and hosted qualification; retain new exact evidence.
+- [ ] Obtain exact matching Setup bytes privately; no executable upload
+      authorized by this workflow. New acceptance and release decisions.
+- [ ] Resolve dependent integration; no bypass of existing release guard.

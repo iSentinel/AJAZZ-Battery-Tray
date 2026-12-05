@@ -1,3 +1,20 @@
+# Resume — exact beta.61 finalization Setup qualification
+
+#399 hosted 7/7 PASS; #366 remains open after prior integration block.
+Three successful native dispatch builds at 6d2226dd are retained and
+verified; 1028 Windows assertions, 24 dashboard groups, 21 Universal
+and six High Sierra groups. Local notice wrappers and input rehearsal
+MATCH, 57 hardware NOT_RUN. New dedicated CI qualification pins the
+exact portable artifact 15461377195, source/tree and app 35daf2f4.
+Verify vendor trust, exact notices, two reproducible builds, actual
+15-file payload and lifecycle/signature observations. Retain only 14
+JSON files; no Setup binary upload, release operation or guard change.
+Nine targeted tests, embedded Python syntax, YAML parse and audit PASS.
+Next: full QA, hosted qualification, retain exact scoped evidence and
+obtain Setup bytes in authorized private Windows environment. Preserve
+historical pins, originals and separate admission decisions; cleanup
+only generated disposable files. No publication or integration claimed.
+
 # Resume — Windows notice staging completion
 
 #398 hosted 7/7 PASS; #397 5/5 PASS; #366 remains open after prior
