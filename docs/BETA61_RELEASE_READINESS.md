@@ -704,3 +704,37 @@ unchanged. Native results are pending; earlier 6.7.1 product signature
 observations cannot be transferred to the normalized 6.7.4 Setup.
 Trust, physical/interactive acceptance, final asset selection,
 distribution and publication remain unverified.
+
+
+### Exact artifact retention recheck — 2026-11-30
+
+The original hosted artifact metadata was checked again: the three app
+archives expire 2027-02-24 UTC, while the original 6.7.1 Setup archive
+expires 2026-12-03 10:57:24 UTC and seven original qualification evidence
+archives expire 2026-12-03 through 2026-12-04 UTC. All eleven exact ZIPs
+are now locally retained and SHA-256/byte-count matched, using the
+single-link bounded streaming reader. The two original native self-test
+ZIPs (15161214672 and 15161801759) were retrieved before expiration;
+current tools replayed all 12 scoped native observations (5 Windows,
+3 Universal, 4 High Sierra) without executing any binary. A private
+local retention index records paths, original artifact IDs, sizes,
+digests and observed hosted expiration. Independent backup redundancy
+has not been verified. Do not delete these retained originals as cleanup.
+
+The original installer archive contains the exact 6.7.1 Setup
+`1cc71e5c`; a separate local EXE did not match and was not used. The
+normalized 6.7.4 Setup `e7195b38` remains NOT_PROVIDED. The earlier
+interactive form was correctly rejected because it bound the 6.7.1
+Setup. A fresh six-form normalized blank kit and replay returned exit 1,
+subject `913bda7686afff10036e681471169542175aef67345ab3c8cbb4fbb843144da6`,
+57 hardware and six interactive NOT_RUN. Original forms were preserved.
+The package reviewer rejected multiply linked prototypes; the existing
+independent replay copies match the same three pinned ZIP digests and
+passed the current reader without relaxing the single-link requirement.
+Proposal `f5cc915217a7100fecbb72813c1fedcc871e6d4c231763d90194f31e64b90800`
+was reproduced, three packages MATCH, Setup NOT_PROVIDED, exit 1.
+
+No new build, GUI launch, hardware observation, installation, signature
+trust, release selection or distribution approval. The qualification
+checkout was d1e19e16107e623fc8ab710e2614fac946a57d17 (#394 6/6 hosted PASS).
+The public release remains beta.60; exact beta.61 admission BLOCKED.

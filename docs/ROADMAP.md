@@ -3928,3 +3928,19 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Inspect exact beta.61 admission inputs and remaining blockers.
 - [ ] Per-stage cleanup of disposable generated caches, preserving evidence.
+
+
+### ENG-10 exact beta.61 artifact retention recheck
+
+- [x] Confirm #394 hosted checks 6/6 PASS; integration remains open.
+- [x] Verify current hosted expiry and eleven original retained ZIP identities;
+      recover two native self-test evidence ZIPs before expiration.
+- [x] Replay all 12 scoped native observations and normalized blank acceptance
+      kit; retain earlier distinct 6.7.1 forms. 57 + 6 remain NOT_RUN.
+- [x] Revalidate three independent single-link notice package copies and
+      original 6.7.1 Setup identity. Normalized 6.7.4 Setup NOT_PROVIDED.
+- [x] Preserve private retention index; do not delete required evidence.
+- [ ] Verify independent backup/recovery of retained originals when available;
+      review final candidate asset selection and owner test environment.
+- [ ] Exact normalized Setup, physical/interactive acceptance, signing and
+      distribution disposition, dependent integration and release approval.
