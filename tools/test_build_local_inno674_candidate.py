@@ -26,6 +26,21 @@ class LocalBuildTests(unittest.TestCase):
                     fresh(root)
                 path.unlink()
 
+    def test_unexpected_output_entries(self) -> None:
+        """Refuse unrelated files and subdirectories without removing them."""
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'operator.txt'
+            path.write_bytes(b'keep')
+            with self.assertRaises(ValueError):
+                fresh(root)
+            self.assertEqual(path.read_bytes(), b'keep')
+            path.unlink()
+            (root / 'other').mkdir()
+            with self.assertRaises(ValueError):
+                fresh(root)
+            self.assertTrue((root / 'other').is_dir())
+
     def test_default_dry_run(self) -> None:
         """Only explicit compile may invoke the compiler."""
         with TemporaryDirectory() as folder:

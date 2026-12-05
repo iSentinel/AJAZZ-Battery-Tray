@@ -29,12 +29,12 @@ OUTPUTS = (SETUP, 'product-components-before.json',
 
 
 def fresh(root: Path) -> None:
-    """Reject existing outputs and unsafe output directories."""
+    """Require an existing real directory with no entries of any kind."""
     if not root.is_dir():
         raise ValueError('expected existing output directory')
     safe_stat(root)
-    if any((root / name).exists() or (root / name).is_symlink() for name in OUTPUTS):
-        raise ValueError('output already exists')
+    if next(root.iterdir(), None) is not None:
+        raise ValueError('output directory must be empty')
 
 
 def snapshot(compiler: Path, notices: Path, source: Path = ROOT) -> dict:
@@ -98,6 +98,7 @@ def compile_candidate(compiler: Path, notices: Path, output: Path, before: dict,
     """Compile only on Windows; bind post-build observations to the output."""
     if os.name != 'nt':
         raise ValueError('compilation requires Windows')
+    fresh(output)
     write_json(output / OUTPUTS[1], before['compiler'])
     compiler_output(compiler, notices, output, source)
     after = snapshot(compiler, notices, source)

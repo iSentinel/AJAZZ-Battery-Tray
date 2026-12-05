@@ -1,3 +1,20 @@
+# Resume — local installer staging hardening
+
+#397 hosted 5/5 PASS; #396 2/2 PASS; #366 remains open after prior
+integration block. Require an entirely empty build output directory,
+recheck at compilation entry, and adapt current Inno trust workflow
+with a dedicated build directory and no-replace moves to existing
+evidence paths. Preserve the historical pinned-source workflow.
+Local portable payload staging verifies the observed digest and size
+and removes only matching created entries on ordinary failures; no
+recursive cleanup. Three regressions, 28 targeted tests and source audit
+PASS after adding test helper docstrings. Real f939fea Windows portable
+staging MATCH (149626979 bytes, SHA-256 91f8eea2); repeat refused without
+clobber. Temporary worktree and staged EXE removed. Next: inspect local
+compiler preflight evidence and notice staging completion semantics.
+No compiler or app executed locally; exact normalized Setup, independent
+backup, human acceptance and release remain open. Continue cleanup.
+
 # Resume — blank acceptance kit staging cleanup
 
 #396 hosted 2/2 PASS; #395 2/2 PASS; #366 remains open after prior
