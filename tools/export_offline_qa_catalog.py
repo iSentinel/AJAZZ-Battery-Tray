@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from run_offline_qa import CLI, ROOT, check_directory, evidence_snapshot
 from run_offline_qa import junit_counts_bytes, parse_evidence_json, parse_junit
 from run_offline_qa import read_verified_inventory
-from run_offline_qa import source_context, write_json
+from run_offline_qa import audit_passed, step_passed, source_context, write_json
 
 
 def case_ids(suite: unittest.TestSuite) -> list[str]:
@@ -55,18 +55,6 @@ def coverage(expected: dict, summary: dict, xml: bytes) -> None:
         raise ValueError('command coverage differs')
 
 
-def step_passed(step: dict) -> bool:
-    """Require each reported process status to agree with its exit code."""
-    status, code = step['status'], step['exit_code']
-    if status == 'PASS' and type(code) is int and code == 0:
-        return True
-    if status == 'FAIL' and type(code) is int and code != 0:
-        return False
-    if status in ('ERROR', 'TIMEOUT') and code is None:
-        return False
-    raise ValueError('contradictory command status or exit code')
-
-
 def verify_status(summary: dict, counts: dict, audit: dict) -> None:
     """Refuse a reported PASS contradicted by commands, JUnit or audit."""
     reported = summary['status']
@@ -77,14 +65,10 @@ def verify_status(summary: dict, counts: dict, audit: dict) -> None:
             or any(type(value) is not int for value in tests.values())):
         raise ValueError('test counts differ')
     outcomes = [step_passed(step) for step in summary['steps']]
-    if audit['status'] not in ('PASS', 'FAIL'):
-        raise ValueError('invalid audit status')
-    if audit['status'] == 'PASS' and any(audit[key] != [] for key in
-                                         ('findings', 'new', 'resolved')):
-        raise ValueError('contradictory zero-debt audit')
+    clean_audit = audit_passed(audit)
     if reported == 'PASS' and (not all(outcomes) or not counts['tests']
             or any(counts[key] for key in ('failures', 'errors', 'skipped'))
-            or audit['status'] != 'PASS'):
+            or not clean_audit):
         raise ValueError('contradictory reported PASS')
 
 

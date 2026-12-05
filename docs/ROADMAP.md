@@ -3919,3 +3919,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Four regression methods, 42 targeted tests and audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review QA producer/consumer status parity and beta.61 release blockers.
+
+### ENG-14 QA producer and verifier status parity
+
+- [x] Confirm #393 hosted checks PASS; integration remains open.
+- [x] Share audit and step status rules and recheck clean source identity.
+- [x] Three regression methods, 45 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect exact beta.61 admission inputs and remaining blockers.
+- [ ] Per-stage cleanup of disposable generated caches, preserving evidence.

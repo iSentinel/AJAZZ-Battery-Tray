@@ -1,3 +1,17 @@
+# Resume — QA producer and verifier status parity
+
+#393 hosted checks 6/6 PASS; #392 6/6 PASS; #366 remains open after
+prior integration block. No merge claimed.
+Share audit and step outcome validation between producer and verifier.
+Producer refuses contradictory audit PASS, inconsistent process exits,
+and checkout identity changes at completion. Three regression methods,
+45 targeted tests and source audit PASS. Next: review exact beta.61
+admission inputs and prioritize actionable release readiness gaps.
+Owner requested per-stage cleanup: suppress generated Python bytecode,
+remove only disposable project-generated caches and temporary files;
+retain tracked source, historical evidence and qualified run artifacts.
+No hardware or release action.
+
 # Resume — bounded QA evidence writers
 
 #392 hosted checks 6/6 PASS; #391 10/10 PASS; #366 remains open after

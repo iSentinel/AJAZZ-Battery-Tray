@@ -317,7 +317,7 @@ class OfflineQaTests(unittest.TestCase):
 
     def test_qa_rejects_ambiguous_audit_result(self) -> None:
         """A duplicate status cannot produce an overall PASS even with green steps."""
-        for raw, expected in ((b'{"status":"PASS"}', 0),
+        for raw, expected in ((b'{"status":"PASS","findings":[],"new":[],"resolved":[]}', 0),
                               (b'{"status":"FAIL","status":"PASS"}', 1),
                               (b'{"status":"PASS","ignored":NaN}', 1)):
             with tempfile.TemporaryDirectory() as temp:
@@ -328,7 +328,7 @@ class OfflineQaTests(unittest.TestCase):
                 counts = {'tests': 1, 'failures': 0, 'errors': 0, 'skipped': 0}
                 with patch('run_offline_qa.source_context', return_value=source), patch(
                         'run_offline_qa.CLI', []), patch('run_offline_qa.run_step',
-                        return_value={'status': 'PASS', 'command': ['fixture']}), patch(
+                        return_value={'status': 'PASS', 'exit_code': 0, 'command': ['fixture']}), patch(
                         'run_offline_qa.junit_counts', return_value=counts):
                     self.assertEqual(run_qa(directory), expected)
                 summary = json.loads((directory / 'summary.json').read_bytes())
