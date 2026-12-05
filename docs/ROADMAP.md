@@ -3901,3 +3901,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review QA output persistence bounds, Git/toolchain capture and
       release readiness.
+
+### ENG-14 bounded QA metadata and captured output
+
+- [x] Check #391 hosted jobs; two Inno checks still running at observation.
+- [x] Bound Git, C compiler and retained QA stdout; preserve exit contracts,
+      exclusive output and discarded stderr.
+- [x] Four regression methods, 51 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review JUnit writer extent and QA manifest publication limits.
