@@ -1,3 +1,17 @@
+# Resume — strict dependency and native catalog parsing
+
+#387 hosted checks 8/8 PASS; #386 5/5 PASS; #366 remains open after
+prior integration block. No merge claimed. Gateway concurrency recovered.
+Reuse strict evidence JSON for NuGet assets, embedded .NET dependencies,
+Inno compiler inventory, Windows assertion and Dashboard catalogs, and
+Apple group catalog. Preserve UTF-8 BOM, byte digests, exact group labels,
+existing file/member size ceilings and package identity checks. Keep
+unique_pairs for the advisory reader. Four new regression methods,
+64 targeted tests and source audit PASS. Next: audit remaining parser
+paths (High Sierra SDK, notice transport, QA code audit and worker output)
+and prioritize release readiness without bypassing acceptance gates.
+No native hardware or release action.
+
 # Resume — strict release document parsing
 
 #386 and #385 hosted checks 5/5 PASS; #366 remains open after prior

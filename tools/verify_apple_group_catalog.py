@@ -3,12 +3,11 @@
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import re
 import sys
 
-from run_offline_qa import ROOT, git_value, read_evidence, write_json
+from run_offline_qa import ROOT, git_value, parse_evidence_json, read_evidence, write_json
 
 REFERENCE = ROOT / 'tests/fixtures/apple-native-groups-v1.json'
 PACKAGES = {'universal': 'AJAZZBatteryTray-macOS-universal.zip',
@@ -17,7 +16,7 @@ PACKAGES = {'universal': 'AJAZZBatteryTray-macOS-universal.zip',
 
 def catalog(raw: bytes, edition: str) -> list[str]:
     """Require exact profile inventory and unique printable group labels."""
-    row = json.loads(raw)
+    row = parse_evidence_json(raw, allow_bom=True)
     profiles = row['profiles']
     if (row['schema'] != 'apple-native-group-catalog-v1'
             or set(profiles) != set(PACKAGES)):

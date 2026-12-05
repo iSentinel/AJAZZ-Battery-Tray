@@ -802,3 +802,16 @@ including BOM. Three regression methods cover valid BOM, exact bounds,
 duplicate decoded keys, nonstandard constants and excessive depth.
 47 targeted tests and source audit PASS. Hosted qualification pending;
 no publisher trust, hardware or release admission inferred.
+
+## Strict dependency and native catalog parsing (candidate)
+
+NuGet assets, embedded .NET deps, Inno compiler inventory and three native
+catalog readers now share the strict bounded UTF-8 JSON decoder, with
+optional BOM. Previously implicit UTF-16/32 decoding of bytes in five
+readers is no longer accepted; reviewed formats are UTF-8. Preserve exact
+byte hashes, existing 2 MiB evidence / 64 KiB compiler member limits and
+native labels. Keep the legacy unique_pairs hook for advisory snapshots.
+Four new regression methods cover valid BOM, bounds, ambiguous decoded
+keys, nonstandard constants, depth, and both Apple editions. 64 targeted
+tests and source audit PASS. Hosted qualification pending; no physical
+acceptance or release admission inferred.

@@ -3,12 +3,11 @@
 
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import re
 import sys
 
-from run_offline_qa import read_evidence, write_json
+from run_offline_qa import parse_evidence_json, read_evidence, write_json
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}")
 VERSION = re.compile(r"[0-9][A-Za-z0-9.+-]{0,79}")
@@ -117,7 +116,7 @@ def target_list(targets: dict, libraries: dict, frameworks: list[dict]) -> list[
 
 def inventory(raw: bytes) -> dict:
     """Project known version-3/4 assets onto a limited metadata schema."""
-    data = mapping(json.loads(raw, object_pairs_hook=unique_pairs))
+    data = parse_evidence_json(raw, allow_bom=True)
     version = data.get("version")
     if type(version) is not int or version not in (3, 4):
         raise InventoryError("Unsupported assets schema")
