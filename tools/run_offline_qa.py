@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from io import StringIO
 import json
 import locale
 import os
@@ -17,6 +18,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
+from bounded_evidence import BoundedText
 from bounded_subprocess import capture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,11 +100,19 @@ def create_run(parent: Path) -> Path:
     return directory
 
 
-def write_json(path: Path, value: dict) -> None:
-    """Write a new JSON document without overwriting any evidence."""
+def write_json(path: Path, value: dict, *, max_bytes: int | None = None) -> None:
+    """Write new JSON; opt QA artifacts into a pre-publication byte ceiling."""
+    if max_bytes is None:
+        with path.open("x", encoding="utf-8") as output:
+            json.dump(value, output, indent=2, sort_keys=True)
+            output.write("\n")
+        return
+    buffer = StringIO()
+    bounded = BoundedText(buffer, max_bytes, os.linesep)
+    json.dump(value, bounded, indent=2, sort_keys=True)
+    bounded.write("\n")
     with path.open("x", encoding="utf-8") as output:
-        json.dump(value, output, indent=2, sort_keys=True)
-        output.write("\n")
+        output.write(buffer.getvalue())
 
 
 def publish_manifest(directory: Path) -> None:
@@ -113,8 +123,9 @@ def publish_manifest(directory: Path) -> None:
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
-            json.dump(value, output, indent=2, sort_keys=True)
-            output.write("\n")
+            bounded = BoundedText(output, MAX_EVIDENCE, os.linesep)
+            json.dump(value, bounded, indent=2, sort_keys=True)
+            bounded.write("\n")
             output.flush()
             os.fsync(output.fileno())
         # Same-directory link is atomic and refuses an occupied name.
@@ -424,7 +435,7 @@ def run_qa(directory: Path) -> int:
     """Execute all local Python gates and fail closed on incomplete evidence."""
     started = datetime.now(timezone.utc).isoformat()
     source = source_context()
-    write_json(directory / "source-toolchain.json", source)
+    write_json(directory / "source-toolchain.json", source, max_bytes=MAX_EVIDENCE)
     steps = [run_step(["tools/code_audit.py", "--baseline",
                        "config/code-audit-baseline.json"], 30,
                       directory / "code-audit.json")]
@@ -449,7 +460,7 @@ def run_qa(directory: Path) -> int:
         "started_utc": started, "finished_utc": datetime.now(timezone.utc).isoformat(),
         "commit": source["commit"], "tree": source["tree"], "tests": counts,
         "native_build": "NOT_RUN", "hardware": "NOT_RUN", "steps": steps,
-    })
+    }, max_bytes=MAX_EVIDENCE)
     publish_manifest(directory)
     verify_manifest(directory)
     return 0 if passed else 1

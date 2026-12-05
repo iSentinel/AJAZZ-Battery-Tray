@@ -3,10 +3,14 @@
 
 import argparse
 from dataclasses import dataclass
+from io import StringIO
 from pathlib import Path
 import time
 import unittest
 import xml.etree.ElementTree as ET
+
+from bounded_evidence import BoundedText
+from run_offline_qa import MAX_EVIDENCE
 
 
 @dataclass
@@ -100,14 +104,21 @@ def junit_tree(cases: list[Case]) -> ET.Element:
     return root
 
 
+def write_junit(cases: list[Case], output: Path) -> None:
+    """Serialize bounded UTF-8 XML before exclusively creating the output."""
+    buffer = StringIO()
+    ET.ElementTree(junit_tree(cases)).write(
+        BoundedText(buffer, MAX_EVIDENCE), encoding="unicode", xml_declaration=True)
+    with output.open("xb") as stream:
+        stream.write(buffer.getvalue().encode("utf-8"))
+
+
 def execute(suite: unittest.TestSuite, output: Path) -> int:
     """Write evidence once; require a nonempty suite and no skipped cases."""
     result = RecordingResult()
     suite.run(result)
     cases = list(result.cases.values())
-    with output.open("xb") as stream:
-        ET.ElementTree(junit_tree(cases)).write(
-            stream, encoding="utf-8", xml_declaration=True)
+    write_junit(cases, output)
     return 0 if (cases and result.testsRun == len(cases)
                  and all(case.status == "pass" for case in cases)) else 1
 
@@ -119,7 +130,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     suite = unittest.defaultTestLoader.discover(
         str(Path(__file__).resolve().parent), pattern="test_*.py")
-    return execute(suite, args.output)
+    try:
+        return execute(suite, args.output)
+    except (OSError, ValueError):
+        print("FAIL: JUnit evidence incomplete")
+        return 1
 
 
 if __name__ == "__main__":

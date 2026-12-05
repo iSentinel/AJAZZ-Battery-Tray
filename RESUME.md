@@ -1,3 +1,17 @@
+# Resume — bounded QA evidence writers
+
+#392 hosted checks 6/6 PASS; #391 10/10 PASS; #366 remains open after
+prior integration block. No merge claimed.
+Bound UTF-8 JUnit and QA source/summary JSON serialization to 2 MiB
+before exclusive destination creation. Count actual newline and UTF-8
+bytes, preserve legacy encoding and no-clobber. Bound manifest temporary
+serialization before existing fsync and atomic no-replace link; overflow
+leaves no completion marker. General JSON reports retain their previous
+writer defaults; only QA source/summary opt into the ceiling. Four new
+regression methods, 42 targeted tests and source audit PASS after fixing
+manifest test limit isolation. Next: audit QA producer/consumer status
+parity and prioritize actual beta.61 release blockers. No release action.
+
 # Resume — bounded QA metadata and captured output
 
 #391 last observed 8/10 hosted checks PASS, two Inno jobs running;

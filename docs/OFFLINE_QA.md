@@ -869,3 +869,15 @@ Direct file output by the JUnit emitter remains a separate task.
 Four new regression methods exercise inert processes and metadata mocks;
 51 targeted tests and audit PASS. Hosted qualification pending, no
 hardware or release admission inferred.
+
+## Bounded QA evidence writers (candidate)
+
+BoundedText counts UTF-8 bytes and the target newline policy before each
+write. JUnit and QA source/summary JSON serialize under the existing
+2 MiB ceiling before exclusive destination creation; preserve legacy
+byte formatting. Other JSON reports retain their existing writer defaults.
+Manifest serialization is bounded in its temporary file, preserving fsync,
+atomic no-replace link and failure cleanup. Four regression methods cover
+UTF-8/CRLF, exact byte limits, no-clobber, overflow refusal and manifest
+cleanup. 42 targeted tests and audit PASS. Hosted qualification pending;
+no hardware or release admission inferred.
