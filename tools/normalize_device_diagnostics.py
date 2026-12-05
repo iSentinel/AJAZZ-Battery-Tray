@@ -2,13 +2,14 @@
 """Normalize local Apple and Windows diagnostic snapshots without raw data."""
 
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
 import re
 import sys
 
 from analyze_apple_diagnostics import (HEADERS, MAX_SIZE, TRACE, field, level,
-                                       parse, reported_age, utc)
+                                       parse, utc)
 from compare_apex_reports import read_report
 
 WINDOWS = 'AJAZZ Battery Tray extended diagnostic report'
@@ -27,6 +28,45 @@ def windows_utc(value: str) -> str | None:
         return None
     value = re.sub(r'(\.\d{6})\d(?=Z$|\+00:00$)', r'\1', value)
     return utc(value)
+
+
+def native_utc(value: str) -> tuple[str, tuple[datetime, int]]:
+    """Retain native 100 ns ordering alongside normalized microsecond UTC."""
+    match = re.fullmatch(
+        r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+        r'(?:\.([0-9]{1,7}))?(?:Z|\+00:00)', value)
+    if match is None:
+        raise ValueError('invalid native UTC timestamp')
+    normalized = windows_utc(value)
+    if normalized is None:
+        raise ValueError('invalid native UTC timestamp')
+    fraction = (match[1] or '').ljust(7, '0')
+    return normalized, (datetime.fromisoformat(normalized), int(fraction[6]))
+
+
+def windows_sample_age(percent: int | None, measured: str, snapshot: str) -> dict:
+    """Classify exact reported age in integer ticks without changing the schema."""
+    if percent is None:
+        status = 'NO_REPORTED_PERCENT'
+    elif measured == 'never':
+        status = 'MISSING_TIMESTAMP'
+    else:
+        _, (sample, sample_tick) = native_utc(measured)
+        _, (capture_time, capture_tick) = native_utc(snapshot)
+        elapsed = capture_time - sample
+        ticks = ((elapsed.days * 86400 + elapsed.seconds) * 1000000
+                 + elapsed.microseconds) * 10 + capture_tick - sample_tick
+        if ticks < 0:
+            status = 'FUTURE_TIMESTAMP'
+        elif ticks > 3000000000:
+            status = 'EXPIRED'
+        elif ticks == 3000000000:
+            status = 'BOUNDARY_UNCERTAIN'
+        else:
+            status = 'WITHIN_REPORTED_WINDOW'
+    return {'freshness_at_snapshot': status,
+            'reported_age_eligible_percent': (
+                percent if status == 'WITHIN_REPORTED_WINDOW' else None)}
 
 
 def windows_level(value: str, minimum: int) -> int | None:
@@ -49,7 +89,7 @@ def windows_sample(lines: list[str], offset: int, percent: int | None, snapshot:
         raise ValueError('invalid USB sample provenance')
     measured = windows_utc(match[1])
     scheduled = match[2] == 'True'
-    age = reported_age(percent, measured, snapshot)
+    age = windows_sample_age(percent, match[1], snapshot)
     if scheduled and percent is not None:
         age = {'freshness_at_snapshot': 'SCHEDULED_NOT_FRESH',
                'reported_age_eligible_percent': None}
@@ -138,11 +178,10 @@ def parse_windows(text: str) -> dict:
         raise ValueError('unsupported Windows schema')
     version = field(block, 'App version: ')
     beta60 = not schema and version == BETA60
-    stamp = windows_utc(field(block, 'Report UTC: '))
-    if stamp is None:
-        raise ValueError('missing report UTC')
+    raw_stamp = field(block, 'Report UTC: ')
+    stamp, _ = native_utc(raw_stamp)
     return {'schema': 'windows-extended-v1' if schema else 'windows-extended-legacy',
-            'edition': 'windows', 'snapshot_utc': stamp, 'usb': windows_usb(block, stamp),
+            'edition': 'windows', 'snapshot_utc': stamp, 'usb': windows_usb(block, raw_stamp),
             'manual_gatt': windows_gatt(block, beta60), 'active_trace_present': MATRIX in lines,
             'identity_binding': 'NOT_VERIFIED', 'simultaneous': 'NOT_VERIFIED'}
 

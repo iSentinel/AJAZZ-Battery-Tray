@@ -608,3 +608,15 @@ claim exact sub-microsecond capture ordering or freshness. Regression
 coverage includes rollover, invalid dates, non-UTC offsets, Unicode digits
 and excess precision. 42 targeted tests and source audit PASS. No native
 runtime, hardware or release acceptance. Hosted qualification pending.
+
+## Windows USB sample native tick age (candidate)
+
+The Windows diagnostic normalizer classifies sample age using original UTC
+values at 100 ns resolution, preserving the existing microsecond JSON fields.
+A future sample one tick later is ineligible; the exact five-minute boundary
+remains uncertain, one tick over is expired and one tick under is within
+window. Scheduled measurements remain ineligible. The native UTC parser is
+shared with session annotation ordering. 14 normalization, 15 session,
+11 timeline, 9 Apple diagnostics and 3 Apple archive tests PASS; audit PASS.
+Capture chronology and annotation-vs-capture comparisons remain separate.
+No native runtime, hardware or release acceptance. Hosted CI pending.
