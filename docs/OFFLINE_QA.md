@@ -595,3 +595,16 @@ one-byte/count overflow. Existing Windows native C# checks cover count,
 UTF-8 and aggregate limits; they are not executed locally in this stage.
 3 Apple and 13 session importer tests PASS; source audit PASS. Native GUI,
 physical devices and release admission remain outside the scope.
+
+## Exact diagnostic session annotation tick chronology (candidate)
+
+The manifest reader compares original UTC annotation timestamps using the
+validated normalized datetime plus the seventh fractional digit. Adjacent
+100 ns ticks are distinct; equal instants with equivalent fractional or
+UTC spelling and reversed instants are rejected. Output retains the
+existing normalized microsecond added_utc field. Capture ordering and
+age comparisons still use normalized timestamps; this stage does not
+claim exact sub-microsecond capture ordering or freshness. Regression
+coverage includes rollover, invalid dates, non-UTC offsets, Unicode digits
+and excess precision. 42 targeted tests and source audit PASS. No native
+runtime, hardware or release acceptance. Hosted qualification pending.

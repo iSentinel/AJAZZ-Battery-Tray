@@ -3695,3 +3695,14 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Hosted qualification and dependent integration.
 - [ ] Review UTC precision and annotation chronology across platforms;
       preserve public normalized timestamp contracts unless separately reviewed.
+
+### ENG-14 session annotation tick chronology
+
+- [x] Verify #366–#370 hosted checks PASS; integration remains open.
+- [x] Compare original annotation timestamps at native 100 ns precision
+      without altering public normalized JSON fields.
+- [x] Test adjacent ticks, equivalent and reversed instants, rollover,
+      malformed timestamps and Apple compatibility; 42 targeted tests PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review capture timestamp ordering and reported-age comparisons
+      separately, including remaining microsecond ambiguity.

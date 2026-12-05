@@ -261,6 +261,51 @@ class SessionImportTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     load_session(path)
 
+    def test_native_annotation_tick_order(self) -> None:
+        """Accept consecutive .NET ticks without changing normalized JSON."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'test.zip'
+            texts, manifest = fixture()
+            first = '2026-11-25T07:05:43.1234561+00:00'
+            second = '2026-11-25T07:05:43.1234562+00:00'
+            manifest['entries'][0]['addedUtc'] = first
+            manifest['entries'][1]['addedUtc'] = second
+            write_zip(path, texts, manifest)
+            entries = load_session(path)
+            normalized = '2026-11-25T07:05:43.123456+00:00'
+            self.assertEqual([a['added_utc'] for _, a in entries], [normalized, normalized])
+            result = timeline([t for t, _ in entries], [a for _, a in entries])
+            self.assertEqual(len(result['transitions']), 1)
+            self.assertEqual(result['snapshots'][1]['owner_annotation'],
+                             {'marker': 'BluetoothSelected', 'added_utc': normalized})
+            for invalid in (first, '2026-11-25T07:05:43.1234560Z',
+                            '2026-11-25T07:05:43.1234561Z'):
+                manifest['entries'][1]['addedUtc'] = invalid
+                write_zip(path, texts, manifest)
+                with self.assertRaisesRegex(ValueError, 'invalid annotation chronology'):
+                    load_session(path)
+
+    def test_annotation_precision_and_utc_boundaries(self) -> None:
+        """Reject malformed ticks and equivalent instants; accept second rollover."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'test.zip'
+            texts, manifest = fixture()
+            first, second = manifest['entries']
+            first['addedUtc'] = '2026-11-25T07:05:43.9999999Z'
+            second['addedUtc'] = '2026-11-25T07:05:44+00:00'
+            write_zip(path, texts, manifest)
+            self.assertEqual(len(load_session(path)), 2)
+            first['addedUtc'] = '2026-11-25T07:05:43.1Z'
+            for invalid in ('2026-11-25T07:05:43.1000000+00:00',
+                            '2026-11-25T07:05:44.12345678Z',
+                            '2026-11-25T07:05:44.123456\u0661Z',
+                            '2026-11-25T07:05:44+01:00', 'never',
+                            '2026-02-30T07:05:44Z'):
+                second['addedUtc'] = invalid
+                write_zip(path, texts, manifest)
+                with self.assertRaises(ValueError):
+                    load_session(path)
+
     def test_invalid_annotation_time_and_corrupt_zip(self) -> None:
         """Fail without partial JSON or echoing untrusted filenames."""
         texts, manifest = fixture()

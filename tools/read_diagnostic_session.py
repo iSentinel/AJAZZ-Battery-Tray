@@ -3,6 +3,7 @@
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+import re
 import stat
 import zipfile
 
@@ -64,6 +65,20 @@ def read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
     return data
 
 
+def annotation_time(value: str) -> tuple[str, tuple[datetime, int]]:
+    """Compare native 100 ns ticks while retaining the existing JSON precision."""
+    match = re.fullmatch(
+        r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+        r'(?:\.([0-9]{1,7}))?(?:Z|\+00:00)', value)
+    if match is None:
+        raise ValueError('invalid annotation UTC timestamp')
+    normalized = windows_utc(value)
+    if normalized is None:
+        raise ValueError('invalid annotation UTC timestamp')
+    fraction = (match[1] or '').ljust(7, '0')
+    return normalized, (datetime.fromisoformat(normalized), int(fraction[6]))
+
+
 def parse_manifest(raw: bytes, members: dict) -> list[dict]:
     """Verify the exact emitter schema and explicit owner annotation semantics."""
     if len(raw) > MAX_MANIFEST:
@@ -88,9 +103,8 @@ def parse_manifest(raw: bytes, members: dict) -> list[dict]:
                 or entry['bytes'] != members[name].file_size
                 or not isinstance(entry['addedUtc'], str)):
             raise ValueError('invalid manifest entry')
-        utc = windows_utc(entry['addedUtc'])
-        stamp = datetime.fromisoformat(utc) if utc else None
-        if stamp is None or (previous is not None and stamp <= previous):
+        utc, stamp = annotation_time(entry['addedUtc'])
+        if previous is not None and stamp <= previous:
             raise ValueError('invalid annotation chronology')
         previous = stamp
         result.append({'marker': entry['marker'], 'added_utc': utc})
