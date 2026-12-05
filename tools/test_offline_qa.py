@@ -16,7 +16,7 @@ from qa_unittest import execute
 from run_offline_qa import (REQUIRED, create_run, junit_counts, read_evidence,
                             verify_inventory, verify_manifest, write_json,
                             file_identity, check_directory, publish_manifest,
-                            private_directory, parse_evidence_json)
+                            private_directory, parse_evidence_json, run_qa)
 
 
 INTERRUPTED_PUBLISHER = """
@@ -314,6 +314,25 @@ class OfflineQaTests(unittest.TestCase):
                        side_effect=replace_after_read):
                 with self.assertRaisesRegex(ValueError, "inventory changed"):
                     verify_manifest(root)
+
+    def test_qa_rejects_ambiguous_audit_result(self) -> None:
+        """A duplicate status cannot produce an overall PASS even with green steps."""
+        for raw, expected in ((b'{"status":"PASS"}', 0),
+                              (b'{"status":"FAIL","status":"PASS"}', 1),
+                              (b'{"status":"PASS","ignored":NaN}', 1)):
+            with tempfile.TemporaryDirectory() as temp:
+                directory = create_run(Path(temp))
+                (directory / 'code-audit.json').write_bytes(raw)
+                (directory / 'python-results.xml').write_bytes(b'fixture')
+                source = {'dirty': False, 'commit': 'a' * 40, 'tree': 'b' * 40}
+                counts = {'tests': 1, 'failures': 0, 'errors': 0, 'skipped': 0}
+                with patch('run_offline_qa.source_context', return_value=source), patch(
+                        'run_offline_qa.CLI', []), patch('run_offline_qa.run_step',
+                        return_value={'status': 'PASS', 'command': ['fixture']}), patch(
+                        'run_offline_qa.junit_counts', return_value=counts):
+                    self.assertEqual(run_qa(directory), expected)
+                summary = json.loads((directory / 'summary.json').read_bytes())
+                self.assertEqual(summary['status'], 'PASS' if expected == 0 else 'FAIL')
 
     def test_strict_evidence_json(self) -> None:
         """Reject repeated decoded names, nonstandard constants and nonobjects."""

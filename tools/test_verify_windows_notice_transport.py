@@ -36,6 +36,21 @@ class NoticeTransportTests(unittest.TestCase):
             with self.assertRaises(BundleError):
                 archive_files(raw + b'x')
 
+    def test_strict_pinned_manifest(self) -> None:
+        """A matching synthetic pin does not permit ambiguous JSON."""
+        files = fixture()
+        raw = files['manifest.json']
+        for invalid in (b'{"extra":NaN,' + raw[1:],
+                        b'{"release_admission":"PASS",' + raw[1:],
+                        b'{"extra":' + b'[' * 64 + b']' * 64 + b',' + raw[1:]):
+            files['manifest.json'] = invalid
+            with patch('verify_windows_notice_transport.MANIFEST_SHA', digest(invalid)):
+                with self.assertRaises(BundleError):
+                    verify_files(files)
+        files['manifest.json'] = b'\xef\xbb\xbf' + raw
+        with patch('verify_windows_notice_transport.MANIFEST_SHA', digest(files['manifest.json'])):
+            self.assertEqual(verify_files(files)['notice_transport'], 'MATCH')
+
     def test_changed_or_missing(self) -> None:
         """Reject missing files, case aliases, or changed payloads."""
         files = fixture()
