@@ -1,3 +1,18 @@
+# Resume — shared bounded subprocess capture
+
+#390 hosted checks 6/6 PASS; #389 9/9 PASS; #366 remains open after
+prior integration block. No merge claimed.
+Extract the direct-child bounded capture helper and preserve the Apple
+worker interface. Inno local compiler uses a 2 MiB combined stdout/stderr
+ceiling and existing 300-second timeout, requires exactly one reviewed
+6.7.4 banner. Darwin getconf uses a 4096-byte ceiling, five-second
+deadline and absolute single-path validation. Native self-test and lease
+probe stdin closed. Four new regression methods, 55 targeted tests and
+source audit PASS after fixing mock scope in the Darwin path test.
+Next: review QA output persistence bounds, Git/toolchain capture and
+release readiness. Direct-child scope, not a process-tree supervisor.
+No actual compiler, live lease/HID, native package or release action.
+
 # Resume — bounded direct Apple worker subprocess capture
 
 #389 hosted checks 9/9 PASS; #388 7/7 PASS; #366 remains open after

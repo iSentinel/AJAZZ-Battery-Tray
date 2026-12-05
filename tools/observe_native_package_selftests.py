@@ -77,7 +77,7 @@ def run_case(exe: Path, case: tuple, env: dict) -> dict:
     else:
         command = [str(exe), mode]
     result = subprocess.run(command, cwd=exe.parent, env=env, timeout=timeout + 10,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             check=False)
     print(f'CASE: {mode}; exit={result.returncode}; expected={expected}', flush=True)
     return check_result(mode, result.returncode, expected, time.monotonic() - start)
