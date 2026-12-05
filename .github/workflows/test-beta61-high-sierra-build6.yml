@@ -1,0 +1,124 @@
+name: Build exact beta.61 High Sierra candidate 6
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/test-beta61-high-sierra-build6.yml'
+      - 'tools/test_beta61_high_sierra_build6.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  finalization-high-sierra:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 6d2226ddbe079a94f08ab3e0c0d72c1784bace9d
+          persist-credentials: false
+      - name: Verify exact application source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 6d2226ddbe079a94f08ab3e0c0d72c1784bace9d
+          test "$(git rev-parse 'HEAD^{tree}')" = 5171ca0a8b2075f78db74884d79b80ac9d1cecf9
+      - name: Record selected Apple toolchain versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swiftc --version
+          clang --version | sed -n '1p'
+          xcrun --sdk macosx --show-sdk-version
+      - name: Build native Intel app and run parser tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          capture="$RUNNER_TEMP/ajazz-high-sierra-build.txt"
+          review="$RUNNER_TEMP/ajazz-high-sierra-group-review.json"
+          test ! -e "$capture"
+          test ! -e "$review"
+          AJAZZ_HIGHSIERRA_BUILD_NUMBER=6 bash macos/high-sierra/build.sh | tee "$capture"
+          python3 tools/verify_apple_group_catalog.py --edition high-sierra --capture "$capture" --output "$review"
+      - name: Retain scoped native Apple group review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: true
+          name: beta61-high-sierra6-native-group-review
+          path: ${{ runner.temp }}/ajazz-high-sierra-group-review.json
+          if-no-files-found: error
+      - name: Verify shared vendor I/O gate without HID
+        run: |
+          python3 tools/check_apple_io_lease.py --exe "dist/high-sierra/AJAZZ Battery Tray High Sierra.app/Contents/MacOS/AJAZZBatteryTrayHighSierra"
+      - name: Measure synthetic worker startup without HID
+        run: |
+          python3 tools/measure_apple_worker.py --dry-run
+          python3 tools/measure_apple_worker.py --exe "dist/high-sierra/AJAZZ Battery Tray High Sierra.app/Contents/MacOS/AJAZZBatteryTrayHighSierra" --output "$RUNNER_TEMP/macos-high-sierra-intel-worker.csv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: true
+          name: beta61-high-sierra6-worker-startup-baseline
+          path: ${{ runner.temp }}/macos-high-sierra-intel-worker.csv
+          if-no-files-found: error
+      - name: Validate hardware acceptance helper without USB traffic
+        run: |
+          bash -n macos/high-sierra/acceptance.sh
+          bash macos/high-sierra/acceptance.sh --help
+          bash macos/high-sierra/acceptance.sh --dry-run --trace
+          bash macos/high-sierra/acceptance.sh --dry-run --app \
+            "dist/high-sierra/AJAZZ Battery Tray High Sierra.app"
+      - name: Watchdog, unbuffered report, and private log safety
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXE="dist/high-sierra/AJAZZ Battery Tray High Sierra.app/Contents/MacOS/AJAZZBatteryTrayHighSierra"
+          REPORT="$RUNNER_TEMP/ajazz-watchdog-test.txt"
+          set +e
+          "$EXE" --self-test-watchdog --output "$REPORT"
+          code=$?
+          set -e
+          test "$code" -eq 124
+          grep -q 'BEGIN: diagnostic=' "$REPORT"
+          grep -q 'TEST: worker started' "$REPORT"
+          grep -q 'TIMEOUT: worker exceeded' "$REPORT"
+          CHILD_PID="$(sed -n 's/^TEST: worker started; pid=\([0-9][0-9]*\);.*/\1/p' "$REPORT")"
+          test -n "$CHILD_PID"
+          if kill -0 "$CHILD_PID" 2>/dev/null; then
+            echo "FAIL: timed-out worker still exists"
+            exit 1
+          fi
+          echo "PASS: timed-out worker exited before return"
+          test "$(stat -f %Lp "$REPORT")" = 600
+          ln -s "$REPORT" "$REPORT.symlink"
+          if "$EXE" --self-test-watchdog --output "$REPORT.symlink"; then
+            echo "FAIL: followed diagnostic log symlink"
+            exit 1
+          fi
+          if "$EXE" --trace-hid --timeout invalid; then
+            echo "FAIL: invalid timeout accepted"
+            exit 1
+          fi
+          echo "PASS: 1s worker timeout, diagnostic log and symlink guard"
+      - name: Check package target, architecture, and SHA256
+        run: |
+          set -euo pipefail
+          APP="dist/high-sierra/AJAZZ Battery Tray High Sierra.app"
+          EXE="$APP/Contents/MacOS/AJAZZBatteryTrayHighSierra"
+          test "$(plutil -extract LSMinimumSystemVersion raw -o - "$APP/Contents/Info.plist")" = 10.13
+          test "$(plutil -extract CFBundleVersion raw -o - "$APP/Contents/Info.plist")" = 6
+          lipo -info "$EXE" | grep -q x86_64
+          codesign --verify --strict --verbose "$APP"
+          if otool -L "$EXE" | grep -iq libswift; then exit 1; fi
+          (cd dist && shasum -a 256 -c AJAZZBatteryTray-macOS-HighSierra-Intel.sha256)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          archive: true
+          name: AJAZZBatteryTray-HighSierra-Intel-build6
+          path: |
+            dist/AJAZZBatteryTray-macOS-HighSierra-Intel.zip
+            dist/AJAZZBatteryTray-macOS-HighSierra-Intel.sha256
+          if-no-files-found: error
