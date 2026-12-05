@@ -11,7 +11,7 @@ import zipfile
 import zlib
 import struct
 
-from run_offline_qa import write_json
+from run_offline_qa import file_identity, regular_evidence, write_json
 from verify_installer_candidate import verify, MAX_SETUP
 from verify_windowsdesktop_provenance import read_local
 
@@ -21,16 +21,14 @@ MAX_ICON = 1024 * 1024
 
 
 def file_digest(path: Path, limit: int) -> str:
-    """Hash a bounded regular file, refusing final-component symlinks."""
+    """Hash a bounded single-link file in chunks and verify observed identity."""
     before = path.lstat()
-    if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= limit:
+    if not regular_evidence(before) or not 0 < before.st_size <= limit:
         raise ValueError('invalid payload file')
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
     with os.fdopen(os.open(path, flags | getattr(os, 'O_BINARY', 0)), 'rb') as stream:
         opened = os.fstat(stream.fileno())
-        if not stat.S_ISREG(opened.st_mode) or (
-                opened.st_dev, opened.st_ino, opened.st_size) != (
-                    before.st_dev, before.st_ino, before.st_size):
+        if not regular_evidence(opened) or file_identity(opened, True) != file_identity(before, True):
             raise ValueError('payload file changed')
         digest = hashlib.sha256()
         size = 0
@@ -40,8 +38,10 @@ def file_digest(path: Path, limit: int) -> str:
                 raise ValueError('payload file too large')
             digest.update(chunk)
         after = os.fstat(stream.fileno())
-        if size != before.st_size or after.st_mtime_ns != opened.st_mtime_ns:
+        if size != before.st_size or file_identity(after) != file_identity(opened):
             raise ValueError('payload file changed during read')
+    if file_identity(path.lstat()) != file_identity(before):
+        raise ValueError('payload path changed during read')
     return digest.hexdigest()
 
 

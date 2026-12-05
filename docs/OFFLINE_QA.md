@@ -743,3 +743,15 @@ same-size path replacement, reduced per-file budget and ambiguous backup
 manifest. Windows timestamp tests now exercise shared implementation.
 52 targeted tests and audit PASS. No live profile, hardware or release
 acceptance. Hosted qualification pending.
+
+## Notice transport and streaming digest identity (candidate)
+
+Notice tree and ZIP use shared bounded identity checks with the existing
+1 MiB total budget, nonempty requirement and BundleError validation
+contract. Installer/compiler file_digest preserves streaming SHA-256
+in 1 MiB chunks, validates regular single-link identity before opening,
+compares Windows-compatible cross-API metadata and checks descriptor
+and path identity after hashing. Four new regression methods cover
+hardlinks, ZIP extent and nonempty inputs, multi-chunk hash equality and
+same-size pathname replacement. 60 targeted tests and audit PASS.
+No binary execution, hardware or release acceptance. Hosted CI pending.
