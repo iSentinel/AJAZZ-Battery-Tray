@@ -94,6 +94,18 @@ class ISSigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 public_key(path, 'f' * 64)
 
+    def test_crypto_discards_unused_process_output(self) -> None:
+        """Keep the exit-code and timeout contract without buffering diagnostics."""
+        with patch('verify_inno_issig.subprocess.run') as run:
+            run.return_value = subprocess.CompletedProcess([], 0)
+            verify_crypto('openssl', b'key', b'message', b'sig')
+            self.assertEqual(run.call_args.kwargs, {
+                'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL,
+                'stderr': subprocess.DEVNULL, 'timeout': 10, 'check': False})
+            run.return_value = subprocess.CompletedProcess([], 1)
+            with self.assertRaisesRegex(ValueError, 'signature verification failed'):
+                verify_crypto('openssl', b'key', b'message', b'sig')
+
     def test_signed_size_uses_stream_observation(self) -> None:
         """Bind signed metadata to the observed count before crypto verification."""
         with tempfile.TemporaryDirectory() as directory:

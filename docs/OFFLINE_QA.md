@@ -828,3 +828,17 @@ post-capture ceiling. This does not limit live subprocess capture memory;
 that remains a separate follow-up. Four regression methods, 48 targeted
 tests and audit PASS. Hosted qualification pending. No native hardware,
 physical acceptance or release admission inferred.
+
+## Bounded direct Apple worker subprocess capture (candidate)
+
+Concurrent unbuffered pipe readers retain at most 4097 stdout bytes and
+one stderr byte. Accept at most 4096 stdout bytes and empty stderr, use
+one deadline for reads and process wait, close stdin, kill/reap direct
+child on refusal or timeout. Real inert Python children test exact cap,
+overflow, stderr, nonzero exit, timeout and closed pipes. OpenSSL verifier
+no longer buffers unused diagnostics; existing real ECDSA test remains.
+Three new regression methods, 44 targeted tests and source audit PASS.
+Reader setup is part of startup timing; compare measurements only with
+matching collector revisions. This is not a general process-tree
+supervisor. Hosted qualification pending; no physical acceptance or
+release admission inferred.
