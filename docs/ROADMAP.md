@@ -4010,3 +4010,18 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Obtain exact matching Setup bytes privately; no executable upload
       authorized by this workflow. New acceptance and release decisions.
 - [ ] Resolve dependent integration; no bypass of existing release guard.
+
+
+### ENG-10 High Sierra release number alignment
+
+- [x] #400 hosted 6/6 PASS; exact Setup hash da6847a6 observed and 14
+      JSON documents retained and reconciled locally. Setup bytes missing.
+- [x] Check latest legacy release .5 and current retained bundle build 1;
+      reject relabeling that archive as .6. Confirm proposed .6 tag absent.
+- [x] Separate pinned-source CI workflow builds candidate 6 and checks
+      actual plist, target, architecture, strict codesign and checksum.
+- [x] Two targeted source tests, YAML/Bash syntax and source audit PASS.
+- [ ] Full QA and native CI; retain new exact artifact and fresh proposal
+      and blank hardware form, without modifying historical records.
+- [ ] Resolve Setup retention, integration, package selection, acceptance,
+      signing, distribution and publication approval. Existing guards stay.

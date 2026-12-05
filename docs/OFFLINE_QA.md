@@ -960,3 +960,18 @@ acceptance, production migration or release operation. Historical workflow
 and release hold unchanged. Three new source contract methods and six
 historical workflow tests PASS; embedded Python syntax, YAML parse and
 source audit PASS. Hosted Windows execution pending.
+
+## Exact High Sierra build 6 candidate (candidate)
+
+The current public legacy tag is v0.3.0-highsierra.5; the retained
+6d2226dd dispatch app reports CFBundleVersion 1. Do not relabel it as
+.6. A separate workflow checks out the exact same source/tree, sets
+AJAZZ_HIGHSIERRA_BUILD_NUMBER=6 using the existing build entrypoint,
+retains the original synthetic test and worker checks, checks the exact
+bundle version, minimum macOS 10.13 and Intel architecture, performs
+strict codesign integrity and verifies the package checksum. Uploads
+CI build artifacts only; no tags, release commands or signing trust
+claim. Two source contract tests, YAML and embedded Bash syntax and
+source audit PASS. Hosted native execution pending. Previous archive
+and qualification remain unchanged; fresh artifact identities and
+acceptance forms required. No actual macOS 10.13 launch inferred.
