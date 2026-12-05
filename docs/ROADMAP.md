@@ -3854,3 +3854,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Three regression methods, 50 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Audit remaining strict document parsing and CLI refusal contracts.
+
+### ENG-14 strict release document parsing
+
+- [x] Confirm #386 hosted checks PASS; integration remains open.
+- [x] Consolidate four release document parsers with caller-specific
+      BOM policy and preserved size ceilings and byte identity.
+- [x] Three new regression methods, 47 targeted tests and audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect remaining dependency, compiler and native catalog parsers.

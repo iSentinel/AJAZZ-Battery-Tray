@@ -789,3 +789,16 @@ empty-file refusal and consumer checks without a following stat. The
 ISSig metadata isolation test mocks crypto only; the existing native
 OpenSSL verification test remains enabled. 50 targeted tests and audit
 PASS. No publisher trust, hardware or release admission. Hosted CI pending.
+
+## Strict release document parsing (candidate)
+
+Scoped SBOM documents, product notice lifecycle, installer candidate and
+uninstaller manifests share the existing strict evidence JSON decoder.
+Optional UTF-8 BOM is explicit for these callers; default evidence JSON
+policy remains unchanged. Raw SHA-256 identities and exact manifest
+schema checks remain unchanged. SBOM direct parsing enforces 2 MiB;
+lifecycle and installer/uninstaller manifest parsing enforce 64 KiB
+including BOM. Three regression methods cover valid BOM, exact bounds,
+duplicate decoded keys, nonstandard constants and excessive depth.
+47 targeted tests and source audit PASS. Hosted qualification pending;
+no publisher trust, hardware or release admission inferred.

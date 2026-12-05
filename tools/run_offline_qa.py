@@ -354,12 +354,12 @@ def check_json_depth(text: str) -> None:
     # The JSON decoder validates balance and grammar.
 
 
-def parse_evidence_json(raw: bytes) -> dict:
+def parse_evidence_json(raw: bytes, *, allow_bom: bool = False) -> dict:
     """Decode bounded evidence as an unambiguous JSON object."""
     if len(raw) > MAX_EVIDENCE:
         raise ValueError("Evidence JSON exceeds limit")
     try:
-        text = raw.decode('utf-8')
+        text = raw.decode('utf-8-sig' if allow_bom else 'utf-8')
         check_json_depth(text)
         value = json.loads(text, object_pairs_hook=unique_json_object,
                            parse_constant=reject_json_constant)

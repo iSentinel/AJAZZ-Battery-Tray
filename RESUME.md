@@ -1,3 +1,17 @@
+# Resume — strict release document parsing
+
+#386 and #385 hosted checks 5/5 PASS; #366 remains open after prior
+integration block. No merge claimed.
+Reuse strict evidence JSON parsing for scoped SBOM documents, product
+notice lifecycle, installer candidate and uninstaller manifests. Retain
+optional UTF-8 BOM for these consumers without changing default parser
+policy; preserve original byte hashes and 64 KiB manifest/lifecycle caps.
+SBOM direct parser now enforces the existing 2 MiB evidence budget.
+Three new regression methods cover exact byte limits, ambiguous keys,
+nonstandard constants and depth. 47 targeted tests and source audit PASS.
+Next: inspect .NET dependency inventories, Inno compiler inventory and
+native assertion catalogs for strict JSON compatibility. No release action.
+
 # Resume — streaming digest and byte-count pairing
 
 #385 and #384 hosted checks 5/5 PASS; #366 remains open after prior

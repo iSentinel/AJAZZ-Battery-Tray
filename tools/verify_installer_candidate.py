@@ -4,7 +4,6 @@
 import argparse
 import hashlib
 from io import BytesIO
-import json
 from pathlib import Path
 import re
 import stat
@@ -13,8 +12,7 @@ import sys
 import zipfile
 import zlib
 
-from read_diagnostic_session import unique_object
-from run_offline_qa import write_json
+from run_offline_qa import parse_evidence_json, write_json
 from verify_windowsdesktop_provenance import read_local
 
 SETUP = 'AJAZZBatteryTray-Setup-win-x64.exe'
@@ -31,8 +29,10 @@ def digest(raw: bytes) -> str:
 
 def manifest(raw: bytes, source: str) -> dict:
     """Require the expected checkout revision and non-probe schema."""
-    data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_object)
-    if not isinstance(data, dict) or set(data) != KEYS:
+    if not 0 < len(raw) <= MAX_MANIFEST:
+        raise ValueError('invalid manifest extent')
+    data = parse_evidence_json(raw, allow_bom=True)
+    if set(data) != KEYS:
         raise ValueError('invalid candidate manifest')
     if (not re.fullmatch(r'[0-9a-f]{40}', source)
             or data['source_sha'] != source or data['version'] != '0.3.0-beta.61'

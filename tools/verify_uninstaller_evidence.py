@@ -2,7 +2,6 @@
 """Bind a retained uninstaller to an exact unpublished installer artifact."""
 import argparse
 from io import BytesIO
-import json
 from pathlib import Path
 import re
 import stat
@@ -11,8 +10,7 @@ import sys
 import zipfile
 import zlib
 
-from read_diagnostic_session import unique_object
-from run_offline_qa import write_json
+from run_offline_qa import parse_evidence_json, write_json
 from verify_installer_candidate import digest, pe_observation, read_member, verify
 from verify_windowsdesktop_provenance import read_local
 
@@ -42,8 +40,10 @@ def members(archive: zipfile.ZipFile) -> dict:
 
 def validate_manifest(raw: bytes, candidate: dict) -> dict:
     """Require exact source and binary binding, never promote smoke to trust."""
-    data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=unique_object)
-    if not isinstance(data, dict) or set(data) != KEYS:
+    if not 0 < len(raw) <= 65536:
+        raise ValueError('invalid manifest extent')
+    data = parse_evidence_json(raw, allow_bom=True)
+    if set(data) != KEYS:
         raise ValueError('invalid uninstaller manifest')
     for key in ('source_sha', 'version', 'setup_sha256', 'app_sha256'):
         if data[key] != candidate[key]:
