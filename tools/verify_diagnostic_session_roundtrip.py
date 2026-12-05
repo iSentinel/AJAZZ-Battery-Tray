@@ -13,7 +13,7 @@ from read_diagnostic_session import load_session
 
 def verify(path: Path) -> None:
     """Check the exact synthetic marker, state, and source expectations."""
-    entries = load_session(path)
+    entries = load_session(path, native=True)
     result = timeline([text for text, _ in entries], [entry for _, entry in entries])
     first, second = result['snapshots']
     if (result['identity_binding'] != 'NOT_VERIFIED'

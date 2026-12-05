@@ -306,6 +306,31 @@ class SessionImportTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_session(path)
 
+    def test_native_annotation_capture_chronology_cli(self) -> None:
+        """Use original ticks for ZIP CLI validation and redact them on output."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'test.zip'
+            texts, manifest = fixture()
+            texts['snapshot-01.txt'] = field_report(93, '07:03:42.1234567')
+            first = manifest['entries'][0]
+            first['bytes'] = len(texts['snapshot-01.txt'].encode('utf-8'))
+            for tick, expected in ((6, 2), (7, 0), (8, 0)):
+                first['addedUtc'] = f'2026-11-25T07:03:42.123456{tick}Z'
+                write_zip(path, texts, manifest)
+                legacy = load_session(path)[0][1]
+                exact = load_session(path, native=True)[0][1]
+                self.assertEqual(legacy['added_utc'], '2026-11-25T07:03:42.123456+00:00')
+                self.assertEqual(exact['added_utc'], first['addedUtc'])
+                out, err = StringIO(), StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    self.assertEqual(main(['--session', str(path)]), expected)
+                if expected == 2:
+                    self.assertEqual(out.getvalue(), '')
+                    self.assertNotIn(str(path), err.getvalue())
+                else:
+                    result = json.loads(out.getvalue())
+                    self.assertEqual(result['snapshots'][0]['owner_annotation'], legacy)
+
     def test_invalid_annotation_time_and_corrupt_zip(self) -> None:
         """Fail without partial JSON or echoing untrusted filenames."""
         texts, manifest = fixture()

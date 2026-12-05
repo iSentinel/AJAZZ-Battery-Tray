@@ -3716,3 +3716,15 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       52 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Review capture ordering and annotation-vs-capture timing separately.
+
+### ENG-14 exact diagnostic timeline capture chronology
+
+- [x] Confirm #366–#372 hosted checks PASS; integration remains open.
+- [x] Order captures at native 100 ns precision and refuse exact duplicates.
+- [x] Carry original manifest timestamps into CLI and native roundtrip
+      verification; reject annotation one tick before capture.
+- [x] Preserve normalized JSON and default loader compatibility;
+      45 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Audit remaining timeline sample timestamp relations and AULA age
+      comparisons, then remaining CLI contracts.

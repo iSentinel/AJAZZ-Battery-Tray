@@ -91,7 +91,7 @@ class AppleSessionArchiveTests(unittest.TestCase):
                            check=True, timeout=20)
             subprocess.run([str(binary), str(archive)], check=True, timeout=10)
             self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
-            entries = load_session(archive)
+            entries = load_session(archive, native=True)
             result = timeline([t for t, _ in entries], [a for _, a in entries])
             self.assertEqual([r['edition'] for r in result['snapshots']],
                              ['universal', 'high-sierra'])
@@ -111,7 +111,7 @@ class AppleSessionArchiveTests(unittest.TestCase):
                             '-I', str(ROOT / 'macos'), str(source), '-o', str(binary)],
                            check=True, timeout=20)
             subprocess.run([str(binary), str(archive)], check=True, timeout=10)
-            entries = load_session(archive)
+            entries = load_session(archive, native=True)
             self.assertEqual(len(entries), 32)
             self.assertEqual(sum(len(t.encode('utf-8')) for t, _ in entries), 2 * 1024 * 1024)
             self.assertTrue(all(len(t.encode('utf-8')) == 65536 for t, _ in entries))

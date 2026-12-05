@@ -11,10 +11,11 @@ import sys
 import zipfile
 import zlib
 
+from analyze_apple_diagnostics import field
 from analyze_aula_sleep import parse_summary
 from compare_apex_reports import read_report
 from compare_ready_clear import disagreement, parse_matrix
-from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, normalize
+from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, WINDOWS, native_utc, normalize
 from read_diagnostic_session import load_session
 
 MAX_REPORTS = 32
@@ -199,22 +200,37 @@ def change(before: dict, after: dict) -> dict:
             'active_outcome_after': after['active_capture']['outcome']}
 
 
+def capture_order(text: str, row: dict) -> tuple[datetime, int]:
+    """Read original capture precision from the already validated passive header."""
+    text = text.replace('\r\n', '\n').rstrip('\n')
+    if row['edition'] == 'windows':
+        lines = text.splitlines()
+        start = lines.index(WINDOWS)
+        stop = lines.index(MATRIX) if MATRIX in lines else len(lines)
+        normalized, stamp = native_utc(field(lines[start:stop], 'Report UTC: '))
+        if normalized != row['snapshot_utc']:
+            raise ValueError('capture timestamp mismatch')
+        return stamp
+    return datetime.fromisoformat(row['snapshot_utc']), 0
+
+
 def timeline(reports: list[str], annotations: list[dict] | None = None) -> dict:
-    """Order distinct capture times and describe adjacent observations."""
+    """Order original capture ticks; preserve normalized public JSON fields."""
     if not 2 <= len(reports) <= MAX_REPORTS:
         raise ValueError('expected two to 32 reports')
     rows = [snapshot(text) for text in reports]
+    stamps = [capture_order(text, row) for text, row in zip(reports, rows)]
     if annotations is not None:
         if len(annotations) != len(rows):
             raise ValueError('annotation count mismatch')
-        for row, annotation in zip(rows, annotations):
-            if datetime.fromisoformat(annotation['added_utc']) < datetime.fromisoformat(row['snapshot_utc']):
+        for row, stamp, annotation in zip(rows, stamps, annotations):
+            normalized, added = native_utc(annotation['added_utc'])
+            if added < stamp:
                 raise ValueError('annotation predates report')
-            row['owner_annotation'] = annotation
-    rows.sort(key=lambda row: datetime.fromisoformat(row['snapshot_utc']))
-    stamps = [datetime.fromisoformat(row['snapshot_utc']) for row in rows]
+            row['owner_annotation'] = {**annotation, 'added_utc': normalized}
     if len(set(stamps)) != len(stamps):
         raise ValueError('duplicate capture timestamp')
+    rows = [row for _, row in sorted(zip(stamps, rows), key=lambda pair: pair[0])]
     return {'format': 'device-diagnostic-timeline-v1',
             'identity_binding': 'NOT_VERIFIED', 'snapshots': rows,
             'transitions': [change(a, b) for a, b in zip(rows, rows[1:])]}
@@ -230,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.session is not None:
             if args.reports:
                 raise ValueError('choose archive or individual reports')
-            entries = load_session(args.session)
+            entries = load_session(args.session, native=True)
             result = timeline([text for text, _ in entries], [entry for _, entry in entries])
         else:
             if not 2 <= len(args.reports) <= MAX_REPORTS:

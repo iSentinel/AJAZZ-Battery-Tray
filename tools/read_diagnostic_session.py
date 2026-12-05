@@ -69,7 +69,7 @@ def annotation_time(value: str) -> tuple[str, tuple[datetime, int]]:
     return native_utc(value)
 
 
-def parse_manifest(raw: bytes, members: dict) -> list[dict]:
+def parse_manifest(raw: bytes, members: dict, *, native: bool = False) -> list[dict]:
     """Verify the exact emitter schema and explicit owner annotation semantics."""
     if len(raw) > MAX_MANIFEST:
         raise ValueError('manifest size exceeded')
@@ -97,14 +97,16 @@ def parse_manifest(raw: bytes, members: dict) -> list[dict]:
         if previous is not None and stamp <= previous:
             raise ValueError('invalid annotation chronology')
         previous = stamp
-        result.append({'marker': entry['marker'], 'added_utc': utc})
+        result.append({'marker': entry['marker'],
+                       'added_utc': entry['addedUtc'] if native else utc})
     return result
 
 
-def load_session(path: Path) -> list[tuple[str, dict]]:
-    """Return report text and validated annotations, without filesystem extraction."""
+def load_session(path: Path, *, native: bool = False) -> list[tuple[str, dict]]:
+    """Return reports and validated annotations; native mode retains original UTC."""
     with zipfile.ZipFile(BytesIO(read_archive(path))) as archive:
         members = validate_members(archive)
-        annotations = parse_manifest(read_member(archive, members['manifest.json']), members)
+        annotations = parse_manifest(read_member(archive, members['manifest.json']),
+                                     members, native=native)
         return [(read_member(archive, members[f'snapshot-{i:02d}.txt']).decode('utf-8'),
                  entry) for i, entry in enumerate(annotations, 1)]

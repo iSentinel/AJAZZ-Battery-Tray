@@ -91,6 +91,18 @@ class DiagnosticTimelineTests(unittest.TestCase):
         self.assertNotIn('RX buffer', json.dumps(result))
         self.assertEqual(result['identity_binding'], 'NOT_VERIFIED')
 
+    def test_native_capture_tick_order(self) -> None:
+        """Sort adjacent .NET ticks even when normalized JSON times coincide."""
+        first = field_report(93, '07:05:43.1234561')
+        second = field_report(94, '07:05:43.1234562')
+        result = timeline([second, first])
+        rows = result['snapshots']
+        self.assertEqual([r['ready_clear_unverified']['matrix_field'] for r in rows], [93, 94])
+        self.assertEqual(rows[0]['snapshot_utc'], rows[1]['snapshot_utc'])
+        self.assertEqual(result['transitions'][0]['unverified_field_change'], 'CHANGED')
+        with self.assertRaisesRegex(ValueError, 'duplicate capture timestamp'):
+            timeline([first, first.replace('1234561+00:00', '1234561Z')])
+
     def test_cache_and_fresh_separate(self) -> None:
         """Preserve last-good AULA while explicitly marking a missing reply."""
         first = field_report(93, '07:03:42')
