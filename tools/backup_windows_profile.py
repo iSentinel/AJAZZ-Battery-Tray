@@ -9,8 +9,7 @@ import re
 import stat
 import sys
 
-from run_offline_qa import write_json
-from validate_scoped_sbom_schema import document
+from run_offline_qa import parse_evidence_json, read_bounded_file, read_evidence, write_json
 from verify_windows_notice_transport import safe_stat
 
 LIMIT = 8 * 1024 * 1024
@@ -26,40 +25,9 @@ def allowed(name: str) -> bool:
     return name in FIXED or re.fullmatch(r'ajazz-[0-9A-F]{64}-history\.csv', name) is not None
 
 
-def fingerprint(info: os.stat_result) -> tuple:
-    """Identify the observed file and detect ordinary concurrent changes."""
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
-            info.st_ctime_ns, info.st_nlink)
-
-
-def cross_fingerprint(info: os.stat_result) -> tuple:
-    """Compare path and descriptor using compatible timestamp semantics."""
-    # Windows path stat may expose creation time as ctime while fstat
-    # exposes change time (CPython #157671). Compare birthtime there.
-    stamp = getattr(info, 'st_birthtime_ns', None) if os.name == 'nt' else info.st_ctime_ns
-    if stamp is None:
-        raise ValueError('missing compatible file timestamp')
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
-            stamp, info.st_nlink)
-
-
 def read_file(path: Path) -> bytes:
-    """Read a bounded single-link regular file and detect observed mutation."""
-    before = safe_stat(path)
-    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
-            or not 0 <= before.st_size <= LIMIT):
-        raise ValueError('unsupported profile file')
-    with path.open('rb') as stream:
-        opened = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(opened.st_mode)
-                or cross_fingerprint(opened) != cross_fingerprint(before)):
-            raise ValueError('profile path and descriptor differ')
-        data = stream.read(LIMIT + 1)
-        if fingerprint(os.fstat(stream.fileno())) != fingerprint(opened):
-            raise ValueError('profile file changed')
-    if len(data) != before.st_size or fingerprint(safe_stat(path)) != fingerprint(before):
-        raise ValueError('profile file changed')
-    return data
+    """Read a bounded profile file with shared descriptor identity checks."""
+    return read_bounded_file(path, LIMIT)
 
 
 def inventory(root: Path, strict: bool = False) -> list[str]:
@@ -110,7 +78,7 @@ def verify(root: Path) -> dict:
     """Require the exact backup inventory and the original recorded bytes."""
     files = collect(root, strict=True)
     expected = manifest(files)
-    row = document(read_file(root / MANIFEST))
+    row = parse_evidence_json(read_evidence(root / MANIFEST))
     if row != expected or any(type(item['bytes']) is not int for item in row['files']):
         raise ValueError('backup identity differs')
     return expected

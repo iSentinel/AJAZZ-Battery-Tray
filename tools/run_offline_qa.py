@@ -176,7 +176,9 @@ def run_step(arguments: list[str], timeout: int,
 def file_identity(info: os.stat_result, cross_api: bool = False,
                   windows: bool = os.name == "nt") -> tuple[int, int, int, int, int, int]:
     """Compare creation time across Windows stat APIs, change time within one API."""
-    timestamp = info.st_birthtime_ns if windows and cross_api else info.st_ctime_ns
+    timestamp = getattr(info, "st_birthtime_ns", None) if windows and cross_api else info.st_ctime_ns
+    if timestamp is None:
+        raise ValueError("Missing compatible file timestamp")
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
             timestamp, info.st_nlink)
 

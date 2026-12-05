@@ -730,3 +730,16 @@ checks; linked staged files cannot produce a completion manifest.
 Four new regression tests cover these refusal paths; 48 targeted tests
 and source audit PASS. No executable launch, hardware or release action.
 Hosted qualification pending.
+
+## Windows profile backup reader identity (candidate)
+
+Profile backup uses shared bounded descriptor identity checks, with its
+existing 8 MiB per-file and 64 MiB aggregate limits. Profile allowlist,
+repeat reads, directory limits and isolated restore rehearsal are retained.
+Backup manifest uses strict 2 MiB JSON evidence validation (well above
+its bounded file inventory). Missing Windows cross-API creation timestamp
+is a controlled validation failure. Two new regression methods cover
+same-size path replacement, reduced per-file budget and ambiguous backup
+manifest. Windows timestamp tests now exercise shared implementation.
+52 targeted tests and audit PASS. No live profile, hardware or release
+acceptance. Hosted qualification pending.

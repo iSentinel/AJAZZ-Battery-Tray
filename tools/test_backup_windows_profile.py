@@ -1,12 +1,14 @@
 """Synthetic profile backup tests; no live profile or device data."""
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from backup_windows_profile import backup, collect, cross_fingerprint, fingerprint, main, rehearse, verify
+from backup_windows_profile import LIMIT, backup, collect, main, read_file, rehearse, verify
+from run_offline_qa import file_identity
 
 HISTORY = 'ajazz-' + 'A' * 64 + '-history.csv'
 
@@ -104,15 +106,61 @@ class ProfileBackupTests(unittest.TestCase):
                       st_nlink=1, st_birthtime_ns=5, st_ctime_ns=5)
         path = SimpleNamespace(**fields)
         fd = SimpleNamespace(**{**fields, 'st_ctime_ns': 6})
-        with patch('backup_windows_profile.os.name', 'nt'):
-            self.assertEqual(cross_fingerprint(path), cross_fingerprint(fd))
-            self.assertNotEqual(fingerprint(path), fingerprint(fd))
-            for name, value in (('st_ino', 9), ('st_mtime_ns', 9),
-                                ('st_nlink', 2), ('st_birthtime_ns', 9)):
-                other = SimpleNamespace(**{**vars(fd), name: value})
-                self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(other))
-        with patch('backup_windows_profile.os.name', 'posix'):
-            self.assertNotEqual(cross_fingerprint(path), cross_fingerprint(fd))
+        self.assertEqual(file_identity(path, True, True), file_identity(fd, True, True))
+        self.assertNotEqual(file_identity(path, False, True), file_identity(fd, False, True))
+        for name, value in (('st_ino', 9), ('st_mtime_ns', 9),
+                            ('st_nlink', 2), ('st_birthtime_ns', 9)):
+            other = SimpleNamespace(**{**vars(fd), name: value})
+            self.assertNotEqual(file_identity(path, True, True), file_identity(other, True, True))
+        self.assertNotEqual(file_identity(path, True, False), file_identity(fd, True, False))
+        del fd.st_birthtime_ns
+        with self.assertRaisesRegex(ValueError, 'Missing compatible'):
+            file_identity(fd, True, True)
+
+    def test_reader_replacement_and_budget(self) -> None:
+        """Preserve per-file limits and refuse a replaced profile pathname."""
+        path = self.source / 'settings.json'
+        replacement = self.root / 'replacement.json'
+        path.write_bytes(b'first')
+        replacement.write_bytes(b'other')
+        self.assertEqual(LIMIT, 8 * 1024 * 1024)
+        with patch('backup_windows_profile.LIMIT', 5):
+            self.assertEqual(read_file(path), b'first')
+            with path.open('ab') as stream:
+                stream.write(b'x')
+            with self.assertRaises(ValueError):
+                read_file(path)
+        path.write_bytes(b'first')
+        original, calls = Path.lstat, 0
+
+        def observed(target: Path) -> os.stat_result:
+            """Replace only at the final check, after reading the descriptor."""
+            nonlocal calls
+            if target == path:
+                calls += 1
+                if calls == 2:
+                    path.rename(self.root / 'previous.json')
+                    replacement.rename(path)
+            return original(target)
+
+        with patch.object(Path, 'lstat', observed), self.assertRaisesRegex(
+                ValueError, 'Evidence changed during read'):
+            read_file(path)
+        self.assertEqual(calls, 2)
+
+    def test_manifest_ambiguous_json(self) -> None:
+        """Refuse ambiguous backup identity without touching the live profile."""
+        original = collect(self.source)
+        backup(self.source, self.target)
+        path = self.target / 'backup.json'
+        raw = path.read_bytes()
+        for invalid in (b'{"schema":"wrong",' + raw.lstrip()[1:],
+                        b'{"schema":NaN}', b'[' * 70 + b']' * 70):
+            path.write_bytes(invalid)
+            self.assertEqual(main(['--verify', str(self.target)]), 2)
+        path.write_bytes(raw)
+        self.assertEqual(verify(self.target)['restore'], 'NOT_RUN')
+        self.assertEqual(collect(self.source), original)
 
     def test_rehearsal_exact_bytes(self) -> None:
         """Restore a verified copy only to a fresh dedicated sibling."""
