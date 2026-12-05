@@ -12,6 +12,7 @@ import zipfile
 from inventory_dotnet_bundle import BundleError
 from inventory_dotnet_pack_licenses import PACKS
 from stage_dotnet_notices import collect
+from run_offline_qa import read_bounded_file
 from verify_windowsdesktop_provenance import read_local
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,7 +75,7 @@ def stage(packs: dict, output: Path, root: Path = ROOT) -> dict:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with path.open('xb') as stream:
             stream.write(data)
-        if path.read_bytes() != data:
+        if read_bounded_file(path, max(1, len(data))) != data:
             raise BundleError('Staged notice bytes differ')
         rows.append({'path': name, 'bytes': len(data),
                      'sha256': hashlib.sha256(data).hexdigest()})

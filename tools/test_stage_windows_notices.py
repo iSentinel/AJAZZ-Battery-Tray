@@ -1,12 +1,14 @@
 """Check reviewed notice staging without requiring real NuGet inputs."""
 
 import tempfile
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 from inventory_dotnet_bundle import BundleError
 from inventory_dotnet_pack_licenses import PACKS
+from run_offline_qa import read_bounded_file
 from stage_windows_notices import PACKAGE_NOTICES, ROOT, repository_notices, stage
 
 
@@ -38,6 +40,23 @@ class WindowsNoticeTests(unittest.TestCase):
             self.assertEqual(result['distribution_compliance'], 'NOT_VERIFIED')
             with self.assertRaises(BundleError):
                 stage(packs, output)
+
+    def test_linked_staged_notice_rejected(self) -> None:
+        """Do not publish a manifest when a staged notice gains a hardlink."""
+        with tempfile.TemporaryDirectory() as temp, patch(
+                'stage_windows_notices.collect', side_effect=fake_collect):
+            output = Path(temp) / 'notices'
+            alias = Path(temp) / 'alias'
+
+            def linked(path: Path, limit: int) -> bytes:
+                """Introduce a second link just before rereading the notice."""
+                os.link(path, alias)
+                return read_bounded_file(path, limit)
+
+            with patch('stage_windows_notices.read_bounded_file', side_effect=linked):
+                with self.assertRaises(ValueError):
+                    stage(dict.fromkeys(PACKS, b'exact notice'), output)
+            self.assertFalse((output / 'manifest.json').exists())
 
     def test_invalid_before_output(self) -> None:
         """Missing packages and altered repository bytes cannot produce a manifest."""

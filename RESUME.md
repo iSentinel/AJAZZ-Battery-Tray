@@ -1,3 +1,17 @@
+# Resume — audit, pin and staged notice reader hardening
+
+#380 hosted checks 5/5 PASS; #366 remains open after prior integration
+block. No merge claimed. Gateway concurrency slot recovered.
+Code audit source/baseline uses identity-checked reads, retains 1 MiB cap
+and uses strict evidence JSON parsing for baseline. Inno 6.7.4 component
+pins use the bounded 2 MiB evidence reader and strict JSON parsing.
+Staged Windows notice rereads use an exact expected-byte budget and
+identity checks; no manifest on detected mutation or linked notice.
+48 targeted tests and source audit PASS. Next: inspect remaining
+specialized Windows profile backup reader and residual direct input paths;
+retain its explicit profile allowlist and Windows stat semantics.
+No hardware, executable launch or release action.
+
 # Resume — direct artifact reader consolidation
 
 #379 and #378 each 5/5 hosted checks PASS; #366 remains open after

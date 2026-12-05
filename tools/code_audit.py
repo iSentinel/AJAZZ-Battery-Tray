@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 import sys
 
+from run_offline_qa import parse_evidence_json, read_evidence
+
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 1024 * 1024
 
@@ -91,14 +93,8 @@ def audit_text(path: str, source: str) -> list[Finding]:
 
 
 def read_bounded(path: Path) -> str:
-    """Read a regular, non-symlink file within the audit size limit."""
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("Expected regular source or baseline file")
-    with path.open("rb") as source:
-        data = source.read(LIMIT + 1)
-    if len(data) > LIMIT:
-        raise ValueError("Audit file exceeds one MiB")
-    return data.decode("utf-8-sig")
+    """Read a bounded source or baseline with stable file identity."""
+    return read_evidence(path, LIMIT).decode("utf-8-sig")
 
 
 def scan(root: Path) -> list[Finding]:
@@ -162,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         code = 0
         if args.baseline:
             new, resolved = compare(findings, baseline_keys(
-                json.loads(read_bounded(args.baseline))))
+                parse_evidence_json(read_bounded(args.baseline).encode("utf-8"))))
             result.update(status="FAIL" if new or resolved else "PASS",
                           new=list(new.elements()), resolved=list(resolved.elements()))
             code = int(bool(new or resolved))

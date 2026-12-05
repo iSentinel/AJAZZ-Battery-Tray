@@ -3797,3 +3797,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
       43 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Audit remaining direct local readers and CLI exception handling.
+
+### ENG-14 audit, pin and staged notice reader hardening
+
+- [x] Confirm #380 hosted checks PASS; integration remains open.
+- [x] Harden Code Audit source/baseline and Inno pin JSON reads.
+- [x] Bound staged notice verification and refuse linked output files.
+- [x] 48 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Review specialized Windows profile backup reader and residual direct
+      input paths without changing profile allowlists.
