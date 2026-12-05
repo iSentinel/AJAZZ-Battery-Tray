@@ -738,3 +738,27 @@ No new build, GUI launch, hardware observation, installation, signature
 trust, release selection or distribution approval. The qualification
 checkout was d1e19e16107e623fc8ab710e2614fac946a57d17 (#394 6/6 hosted PASS).
 The public release remains beta.60; exact beta.61 admission BLOCKED.
+
+
+### Local recovery rehearsal — 2026-11-30
+
+At qualification checkout ae7cfc141e9682b90ab6ca5d404117dccca564eb,
+all eleven retained original ZIPs (113131187 bytes) were copied into
+an isolated private temporary directory. Each source and copy matched
+the retained SHA-256 and exact byte count; sources were checked again
+following the rehearsal. The normalized six-form blank kit was recreated
+from restored copies and the combined review matched the earlier report
+exactly, including the immutable subject and 57 hardware plus six
+interactive NOT_RUN cases. Replay of both original self-test evidence
+archives matched the earlier review with twelve scoped observations.
+Temporary copies were removed and the original files retained; a private
+JSON rehearsal result records the scope and successful cleanup.
+
+This is a same-disk recovery rehearsal, not an independent backup or a
+restore from a backup system. The inspected host has one physical NVMe;
+local and local-lvm share it. Gateway Backups is disabled. Independent
+backup redundancy remains NOT_VERIFIED; no new storage, external transfer
+or backup configuration was created. Preserve the exact originals until
+an authorized independent destination can be verified. Neither the
+rehearsal nor hosted CI changes the normalized Setup availability,
+physical/interactive acceptance, signing, selection or release hold.
