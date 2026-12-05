@@ -9,7 +9,7 @@ import sys
 
 from inventory_dotnet_bundle import LIMIT, inventory, BundleError, relative_name
 from inventory_nuget_assets import unique_pairs, mapping, token, NAME, VERSION
-from run_offline_qa import write_json
+from run_offline_qa import read_bounded_file, write_json
 
 TARGET = re.compile(r"\.NETCoreApp,Version=v[0-9]+\.[0-9]+/win-x64")
 
@@ -96,10 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        if args.exe.is_symlink() or not args.exe.is_file():
-            raise BundleError("Expected a regular executable")
-        with args.exe.open("rb") as stream:
-            data = stream.read(LIMIT + 1)
+        data = read_bounded_file(args.exe, LIMIT)
         write_json(args.output, report(data))
     except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
         print(f"ERROR: dependency attribution ({type(error).__name__})",

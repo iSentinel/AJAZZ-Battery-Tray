@@ -11,6 +11,8 @@ import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from run_offline_qa import read_evidence
+
 FIELDS = ("utc", "version", "sha256", "mode", "elapsed_seconds",
           "job_cpu_seconds", "total_processes", "active_processes")
 Sample = tuple[float, float, int, int]
@@ -19,10 +21,7 @@ Run = tuple[str, str, float, float, int, str]
 
 def read_run(path: Path, mode: str) -> Run:
     """Validate schema, provenance and cumulative counters."""
-    with path.open("rb") as source:
-        raw = source.read(2 * 1024 * 1024 + 1)
-    if len(raw) > 2 * 1024 * 1024:
-        raise ValueError("CSV exceeds 2 MiB")
+    raw = read_evidence(path, 2 * 1024 * 1024)
     reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")), strict=True)
     if tuple(reader.fieldnames or ()) != FIELDS:
         raise ValueError("Unexpected CSV schema")
@@ -99,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         isolated = [read_run(p, "isolated") for p in args.isolated]
         old, new = compare(normal, isolated)
     except (OSError, ValueError, OverflowError, csv.Error) as error:
-        print(f"FAIL: {error}", file=sys.stderr)
+        print(f"FAIL: invalid comparison input ({type(error).__name__})", file=sys.stderr)
         return 1
     print(f"Normal median one-core CPU:   {old:.4f}%")
     print(f"Isolated median one-core CPU: {new:.4f}%")

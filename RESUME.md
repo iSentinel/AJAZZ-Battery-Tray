@@ -1,3 +1,17 @@
+# Resume — direct artifact reader consolidation
+
+#379 and #378 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Migrate two .NET inventory CLIs to read_bounded_file (256 MiB), two
+CSV readers and scoped SBOM documents to read_evidence (2 MiB).
+Keep SBOM nonempty input requirement and CLI exit contracts; redact
+CSV CLI exception details to avoid exposing paths or raw input values.
+43 targeted tests and source audit PASS. New subprocess tests cover
+valid inert bundle, linked inputs and malformed/missing CSV.
+Next: audit remaining direct local readers, configuration/document
+inputs and CLI exception handling; preserve their distinct contracts.
+No executable launch, hardware or release action.
+
 # Resume — shared artifact reader identity checks
 
 #378 and #377 each 5/5 hosted checks PASS; #366 remains open after

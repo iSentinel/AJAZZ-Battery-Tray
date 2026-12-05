@@ -707,3 +707,14 @@ at the final identity check. Reduced-budget fixture tests exact boundary
 without allocating a 256 MiB test buffer; assert the production limit.
 57 targeted tests and source audit PASS. No binary execution, hardware
 or release acceptance. Hosted qualification pending.
+
+## Direct artifact reader consolidation (candidate)
+
+.NET bundle and component inventories use the shared 256 MiB bounded
+reader. Job CPU and tray resource CSV readers and the SBOM schema input
+reader use the existing 2 MiB evidence budget; SBOM documents must remain
+nonempty. CSV command errors retain exit 1 but report exception type
+instead of potentially sensitive input or local paths. Three new tests
+exercise an inert valid bundle, hardlink refusal, exact SBOM size boundary
+and malformed/missing CSV CLI refusal. 43 targeted tests and audit PASS.
+No physical or release acceptance, no executable launch. Hosted CI pending.
