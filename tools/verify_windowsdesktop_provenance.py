@@ -13,7 +13,7 @@ import zipfile
 from inventory_dotnet_bundle import LIMIT, BundleError, relative_name
 from inventory_dotnet_components import report
 from inventory_nuget_assets import VERSION, token
-from run_offline_qa import write_json
+from run_offline_qa import read_bounded_file, write_json
 
 PACK = "Microsoft.WindowsDesktop.App.Runtime.win-x64"
 PREFIX = "runtimes/win-x64/lib/net11.0/"
@@ -26,13 +26,10 @@ MAX_MEMBER = 32 * 1024 * 1024
 
 def read_local(path: Path) -> bytes:
     """Read an immutable local artifact within the reviewed size budget."""
-    if path.is_symlink() or not path.is_file():
-        raise BundleError("Expected a regular local artifact")
-    with path.open("rb") as stream:
-        data = stream.read(LIMIT + 1)
-    if len(data) > LIMIT:
-        raise BundleError("Artifact exceeds size limit")
-    return data
+    try:
+        return read_bounded_file(path, LIMIT)
+    except ValueError as error:
+        raise BundleError(str(error)) from error
 
 
 def member_bytes(archive: zipfile.ZipFile, info: zipfile.ZipInfo,

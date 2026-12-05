@@ -2,11 +2,15 @@
 
 import hashlib
 import io
+import os
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from inventory_dotnet_bundle import BundleError
-from verify_windowsdesktop_provenance import CORE, SDK, PACK, PREFIX, compare
+from verify_windowsdesktop_provenance import CORE, SDK, PACK, PREFIX, LIMIT, compare, read_local
 
 
 def digest(data: bytes) -> str:
@@ -41,6 +45,62 @@ def attribution() -> dict:
 
 class ProvenanceTests(unittest.TestCase):
     """Require pinned bytes, exact ownership evidence and visible differences."""
+
+    def test_local_reader_budget_and_identity(self) -> None:
+        """Retain the artifact budget while refusing linked and nonregular files."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'artifact.bin'
+            path.write_bytes(b'fixture')
+            self.assertEqual(LIMIT, 256 * 1024 * 1024)
+            self.assertEqual(read_local(path), b'fixture')
+            with patch('verify_windowsdesktop_provenance.LIMIT', 7):
+                self.assertEqual(read_local(path), b'fixture')
+                path.write_bytes(b'fixture!')
+                with self.assertRaisesRegex(BundleError, 'exceeds limit'):
+                    read_local(path)
+            for invalid in (root, root / 'missing'):
+                with self.assertRaises(BundleError):
+                    read_local(invalid)
+            alias = root / 'alias.bin'
+            os.link(path, alias)
+            for linked in (path, alias):
+                with self.assertRaises(BundleError):
+                    read_local(linked)
+            alias.unlink()
+            try:
+                alias.symlink_to(path)
+            except OSError:
+                pass  # Windows may not grant symlink creation privileges.
+            else:
+                with self.assertRaises(BundleError):
+                    read_local(alias)
+            self.assertEqual(read_local(path), b'fixture!')
+
+    def test_local_reader_replacement_during_read(self) -> None:
+        """Reject a same-length path replacement at the final identity check."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, replacement = root / 'artifact.bin', root / 'replacement.bin'
+            path.write_bytes(b'first')
+            replacement.write_bytes(b'other')
+            original = Path.lstat
+            calls = 0
+
+            def observed(target: Path) -> os.stat_result:
+                """Swap the synthetic path after the opened descriptor was read."""
+                nonlocal calls
+                if target == path:
+                    calls += 1
+                    if calls == 2:
+                        path.rename(root / 'previous.bin')
+                        replacement.rename(path)
+                return original(target)
+
+            with patch.object(Path, 'lstat', observed), self.assertRaisesRegex(
+                    BundleError, 'Evidence changed during read'):
+                read_local(path)
+            self.assertEqual(calls, 2)
 
     def test_matches_and_notice(self) -> None:
         """Both claims are verified against actual package members."""

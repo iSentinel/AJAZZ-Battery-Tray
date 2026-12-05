@@ -696,3 +696,14 @@ tests PASS; source audit PASS. Positive pinned-package CLI comparisons
 were not exercised; no package pin was changed and no executable ran.
 Shared read_local hardlink acceptance reproduced for subsequent hardening.
 No hardware or release acceptance. Hosted qualification pending.
+
+## Shared artifact reader identity checks (candidate)
+
+The common read_local artifact reader uses read_bounded_file with its
+existing 256 MiB budget. Translate validation errors to BundleError;
+retain OS I/O error behavior. Reject hardlinks, symlinks where supported,
+nonregular or missing files, oversized inputs and same-size replacement
+at the final identity check. Reduced-budget fixture tests exact boundary
+without allocating a 256 MiB test buffer; assert the production limit.
+57 targeted tests and source audit PASS. No binary execution, hardware
+or release acceptance. Hosted qualification pending.

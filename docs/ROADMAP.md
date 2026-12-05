@@ -3778,3 +3778,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Harden shared artifact read_local identity checks; hardlink acceptance
       reproduced. Positive pinned PE review needs exact upstream bytes.
+
+### ENG-14 shared artifact reader identity checks
+
+- [x] Confirm #378 hosted checks PASS; integration remains open.
+- [x] Reuse bounded identity-checking helper for shared artifact reader.
+- [x] Preserve 256 MiB budget and BundleError; verify linked, missing,
+      nonregular, oversized and replaced files. 57 targeted tests PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Audit remaining direct artifact readers and CLI exception coverage.
