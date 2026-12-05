@@ -1,3 +1,16 @@
+# Resume — advisory CLI process qualification
+
+#384 hosted checks 5/5 PASS; #383 7/7 PASS; #366 remains open after
+prior integration block. No merge claimed.
+Three real subprocess regression methods cover NuGet snapshot audit,
+product SBOM advisory audit and OSV crosscheck: 12 local invocations,
+exit 0/2, positive observation retention, invalid-input refusal,
+existing report preservation and redacted errors. All fixture results
+retain NOT_VERIFIED authenticity, freshness and release admission.
+15 targeted unittest methods and source audit PASS. Next: inspect
+ISSig payload size/hash pairing and remaining non-mutating CLI contracts.
+No network advisory queries, hardware or release action.
+
 # Resume — advisory snapshot and ISSig record readers
 
 #383 and #382 hosted checks 7/7 PASS; #366 remains open after prior

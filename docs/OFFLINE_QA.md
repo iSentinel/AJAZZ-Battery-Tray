@@ -766,3 +766,14 @@ those same bytes before ASCII parsing. Existing OpenSSL ECDSA regression
 runs on synthetic inputs; no vendor signing or trust changes. Three new
 regression methods, 44 targeted tests and audit PASS. No snapshot freshness
 or authenticity, hardware or release admission. Hosted CI pending.
+
+## Advisory CLI process qualification (candidate)
+
+Three new test methods exercise 12 real CLI subprocesses against local
+synthetic NuGet base/update snapshots, scoped BOM binding fixtures and
+OSV query/response fixtures. Check exit 0 without matching observations,
+exit 2 with positive observations or invalid input, retained evidence,
+no output for invalid evidence, existing report byte preservation and
+redacted local paths. No network calls or authenticity, freshness or
+release admission inference. 15 targeted test methods and audit PASS.
+Hosted qualification pending.

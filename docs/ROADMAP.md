@@ -3836,3 +3836,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Qualify advisory/OSV real CLI outcomes and inspect ISSig payload
       size/hash pairing; no freshness or publisher trust inferred.
+
+### ENG-14 advisory CLI process qualification
+
+- [x] Confirm #384 hosted checks PASS; integration remains open.
+- [x] Qualify three advisory/OSV CLI commands with 12 real local processes.
+- [x] Preserve scoped positive observations, exit contracts, no-clobber
+      and invalid-input refusal; 15 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Inspect ISSig payload size/hash pairing and remaining CLI contracts.
