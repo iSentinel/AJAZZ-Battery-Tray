@@ -671,3 +671,16 @@ battery evidence is not promoted to a fresh reading. Timestamp syntax is
 validated even without a reported percentage. 88 targeted tests and
 source audit PASS. No runtime, hardware or release acceptance. Hosted
 qualification pending.
+
+## Release review CLI process qualification (candidate)
+
+Real Python subprocess tests use closed stdin and bounded execution. An
+inert synthetic installer archive exercises comparison exit 0 for match,
+1 for differing asset and 2 for invalid evidence or occupied output. Catalog
+export exercises 0/2 and discovery-only semantics. Pinned normalized package
+and beta admission reviews reject substituted evidence with exit 2, without
+creating review output or checksum directories. Check local path canary
+redaction and preserve existing reports. Three regression methods PASS;
+source audit PASS. Pinned positive review requires actual matching bytes;
+no executable was run, and no physical or release acceptance is inferred.
+Hosted qualification pending.

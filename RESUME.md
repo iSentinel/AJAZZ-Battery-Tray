@@ -1,3 +1,17 @@
+# Resume — release review CLI process qualification
+
+#376 and #375 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Add real bounded subprocess regression coverage for build comparison
+(exit 0/1/2), QA catalog export (0/2), and invalid pinned package/admission
+review (2). Synthetic inert installer headers only, no execution or release
+side effects. Check output non-overwrite, no partial output on invalid input,
+no local path canary leakage, and no hardware/acceptance inference.
+Three new tests and source audit PASS. Successful pinned review paths still
+require actual pinned bytes; existing mocked unit tests do not establish
+acceptance. Next: qualify remaining non-mutating CLI process contracts.
+No runtime, hardware or release action.
+
 # Resume — exact Windows USB timeline sample relations
 
 #375 and #374 each 5/5 hosted checks PASS; #366 remains open after
