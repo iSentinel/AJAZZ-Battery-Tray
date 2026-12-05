@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from analyze_aula_sleep import Summary, analyze, analyze_pair, parse_summary, read_file
+from analyze_aula_sleep import Summary, analyze, analyze_pair, check_awake, check_cached_pair, parse_summary, read_file
 
 
 START = "2026-11-23T08:00:00+00:00"
@@ -291,6 +291,35 @@ class AulaOfflineSummaryTests(unittest.TestCase):
         self.assertEqual(analyze(awake, changed, recovered)[0], "NOT OBSERVED")
         self.assertEqual(analyze(parse_summary(summary(failures=1)), asleep,
                                  recovered)[0], "FAIL")
+
+    def test_native_tick_awake_sleep_recovery(self) -> None:
+        """Preserve exact equality, ordering and explicit offset equivalence."""
+        first = '2026-11-23T08:00:00.1234561Z'
+        second = '2026-11-23T08:00:00.1234562Z'
+        third = '2026-11-23T08:00:00.1234563Z'
+        awake = parse_summary(summary(now=first, last_good=first))
+        sleep = parse_summary(summary(now=second, percent=None, last_good=first,
+                                      failures=1, cached=True))
+        wake = parse_summary(summary(now=third, last_good=third))
+        self.assertEqual(analyze(awake, sleep, wake)[0], 'PASS')
+        self.assertEqual(analyze_pair(sleep, wake)[0], 'NOT OBSERVED')
+        self.assertEqual(check_awake(parse_summary(summary(now=first, last_good=second)))[0], 'FAIL')
+        equivalent = first.replace('08:00', '09:00').replace('Z', '+01:00')
+        self.assertEqual(check_awake(parse_summary(summary(now=first, last_good=equivalent)))[0], 'PASS')
+        self.assertEqual(analyze(awake, sleep, parse_summary(summary(now=second, last_good=second)))[0], 'FAIL')
+
+    def test_native_tick_cache_expiry_and_malformed_time(self) -> None:
+        """Apply the 24-hour cache cutoff without losing a single tick."""
+        now = '2026-11-24T08:00:00.1234567Z'
+        for tick, expected in ((8, 'PASS'), (7, 'FAIL'), (6, 'FAIL')):
+            good = f'2026-11-23T08:00:00.123456{tick}Z'
+            value = parse_summary(summary(now=now, last_good=good, percent=None,
+                                          failures=1, cached=True))
+            self.assertEqual(check_cached_pair(value)[0], expected)
+        for bad in ('2026-11-23T08:00:00.12345678Z', '2026-11-23T08:00:00',
+                    '2026-11-23T08:00:00+00:99', '2026-02-30T08:00:00Z'):
+            with self.assertRaises(ValueError):
+                parse_summary(summary(now=bad))
 
     def test_missing_version_is_not_comparable(self) -> None:
         """Missing application identity must not count as a matching version."""

@@ -3738,3 +3738,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Audit standalone AULA sleep/cache analyzer and Windows USB sample
       relations separately, then remaining CLI contracts.
+
+### ENG-14 standalone AULA sleep native tick chronology
+
+- [x] Confirm #374 hosted checks PASS; integration remains open.
+- [x] Preserve native tick remainders for AULA standalone checkpoints.
+- [x] Share exact elapsed tick calculation and test cache expiry boundary,
+      equivalent offsets and malformed timestamps; 83 targeted tests PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Correct Windows USB sample timestamp relations in timeline, then
+      remaining CLI qualification.

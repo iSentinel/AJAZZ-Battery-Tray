@@ -1,3 +1,16 @@
+# Resume — standalone AULA sleep analyzer native ticks
+
+#374 and #373 each 5/5 hosted checks PASS; #366 remains open after
+prior integration block. No merge claimed.
+Preserve the datetime fields of Summary and retain native 100 ns remainders
+for awake/sleep/recovery equality, ordering and exact cache duration.
+Require bounded ISO timestamps with explicit offsets; preserve equivalent
+nonzero offset instants. Share integer elapsed_ticks with Windows sample
+age and AULA timeline. Preserve existing CLI outcome semantics.
+35 AULA sleep, 14 timeline, 14 normalization, 16 session and 4 legacy
+field tests PASS; audit PASS. Next: Windows USB sample relations in
+Timeline, then remaining CLI qualification. No runtime/hardware/release action.
+
 # Resume — exact AULA timeline sample chronology
 
 #373 and #372 each 5/5 hosted checks PASS; #366 remains open after

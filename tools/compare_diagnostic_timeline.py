@@ -16,7 +16,7 @@ from analyze_apple_diagnostics import field
 from analyze_aula_sleep import clipboard_fields, extended_summary, parse_summary
 from compare_apex_reports import read_report
 from compare_ready_clear import disagreement, parse_matrix
-from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, WINDOWS, native_utc, normalize
+from normalize_device_diagnostics import FULL, MATRIX, ORDINARY, TRACE, WINDOWS, elapsed_ticks, native_utc, normalize
 from read_diagnostic_session import load_session
 
 MAX_REPORTS = 32
@@ -28,12 +28,6 @@ def aula_native_times(text: str) -> tuple[str | None, str | None, Decimal]:
     read, good = fields['Last read UTC'], cache['time']
     return (None if read == 'never' else read, None if good == 'never' else good,
             Decimal(cache['lifetime']))
-
-
-def elapsed_ticks(first: tuple[datetime, int], second: tuple[datetime, int]) -> int:
-    """Return an exact signed 100 ns duration without float rounding."""
-    delta = second[0] - first[0]
-    return ((delta.days * 86400 + delta.seconds) * 1000000 + delta.microseconds) * 10 + second[1] - first[1]
 
 
 def aula_observation(text: str, stamp: tuple[datetime, int]) -> dict | None:
