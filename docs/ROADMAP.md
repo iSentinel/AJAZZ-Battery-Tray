@@ -3769,3 +3769,12 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Qualify remaining non-mutating CLI process contracts; positive pinned
       review remains dependent on exact local artifacts, not synthetic approval.
+
+### ENG-14 pinned .NET PE CLI refusal qualification
+
+- [x] Confirm #377 hosted checks PASS; integration remains open.
+- [x] Exercise five actual PE review CLI refusal paths (20 subprocesses).
+- [x] Confirm 28 existing PE unit tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Harden shared artifact read_local identity checks; hardlink acceptance
+      reproduced. Positive pinned PE review needs exact upstream bytes.
