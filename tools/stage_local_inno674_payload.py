@@ -9,7 +9,8 @@ import subprocess
 import sys
 import zipfile
 
-from run_offline_qa import ROOT, regular_evidence
+from owned_staging import remove_created
+from run_offline_qa import ROOT
 from verify_hardware_acceptance import ICONS, candidate, members
 from verify_installer_payload import file_digest_size
 from verify_windows_notice_transport import safe_stat
@@ -53,22 +54,6 @@ def stage(raw: bytes, sha: str, source_sha: str, source: Path) -> dict:
             raise ValueError('portable icon differs from source')
     stage_payload(source / 'dist', files[EXE], identity['app_sha256'])
     return identity
-
-
-def remove_created(path: Path, identity: os.stat_result, *, directory_entry: bool) -> None:
-    """Remove only an unchanged owned entry, never recurse or follow a link."""
-    try:
-        current = safe_stat(path)
-        if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
-            return
-        if not current.st_ino:
-            return
-        if directory_entry and stat.S_ISDIR(current.st_mode):
-            path.rmdir()
-        elif not directory_entry and regular_evidence(current):
-            path.unlink()
-    except (OSError, ValueError, RuntimeError):
-        pass
 
 
 def stage_payload(dist: Path, raw: bytes, expected: str) -> None:

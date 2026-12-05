@@ -926,3 +926,23 @@ clean f939fea temporary checkout produced 149626979 bytes with SHA-256
 repeat refused without clobber. Temporary EXE and checkout removed.
 No local compiler or application execution; no crash recovery, hostile
 concurrency or release admission claim. Hosted qualification pending.
+
+## Windows notice staging completion (candidate)
+
+Precompute the original LF manifest and enforce the existing aggregate
+1 MiB notice transport ceiling before creating output. Exclusive staging
+flushes each file and checks the exact directory entries and all nine
+notice bytes before publishing the completion marker through a same-folder
+no-replace hardlink. Verify the final manifest after removing its staging
+name. Ordinary failures clean matching owned entries only, with no
+recursive deletion or clobber. The prior portable payload cleanup helper
+is shared unchanged. Unsupported hardlink publication fails closed;
+this is not a crash-atomic multi-file transaction or hostile-concurrency
+protection. Three new regression methods cover write failure, publication
+failure/conflict and extra-entry refusal. 30 targeted tests and source
+audit PASS. Replay from the exact retained notice-bearing portable ZIP
+uses verified retained package notice bytes in place of NuGet collection;
+all nine files and manifest are byte-for-byte identical, including pinned
+manifest b151b2a7ed4f40ef0859b2f846c87b4211290751b8092eba0aac69bdaac0649c.
+Temporary replay removed. Fresh NuGet extraction and hosted qualification
+are not yet claimed; no release admission inferred.
