@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from compare_inno_compiler import NAMES, LIMIT
-from run_offline_qa import write_json
+from run_offline_qa import read_bounded_file, write_json
 from verify_installer_payload import file_digest
 
 HEX = r'[0-9a-f]{64}'
@@ -27,13 +27,9 @@ OFFICIAL = 'innosetup-6.7.1.exe'
 
 def lines(path: Path, count: int, expected_sha: str | None = None) -> list[str]:
     """Read bounded ASCII records with exact line count and final newline."""
-    digest = file_digest(path, 4096)
-    if expected_sha is not None and digest != expected_sha:
+    raw = read_bounded_file(path, 4096)
+    if expected_sha is not None and hashlib.sha256(raw).hexdigest() != expected_sha:
         raise ValueError('record digest differs')
-    with path.open('rb') as stream:
-        raw = stream.read(4097)
-    if len(raw) > 4096 or hashlib.sha256(raw).hexdigest() != digest:
-        raise ValueError('record changed')
     text = raw.decode('ascii').replace('\r\n', '\n')
     if '\r' in text or not text.endswith('\n'):
         raise ValueError('invalid line endings')

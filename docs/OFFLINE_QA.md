@@ -755,3 +755,14 @@ and path identity after hashing. Four new regression methods cover
 hardlinks, ZIP extent and nonempty inputs, multi-chunk hash equality and
 same-size pathname replacement. 60 targeted tests and audit PASS.
 No binary execution, hardware or release acceptance. Hosted CI pending.
+
+## Advisory snapshot and ISSig record readers (candidate)
+
+NuGet snapshots use the 16 MiB identity-checked reader, UTF-8 with optional
+BOM, raw byte SHA-256, bounded structural depth, duplicate member rejection
+and refusal of NaN/Infinity. ISSig records use a single identity-checked
+read under the original 4096-byte limit, checking any expected pin against
+those same bytes before ASCII parsing. Existing OpenSSL ECDSA regression
+runs on synthetic inputs; no vendor signing or trust changes. Three new
+regression methods, 44 targeted tests and audit PASS. No snapshot freshness
+or authenticity, hardware or release admission. Hosted CI pending.

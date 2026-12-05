@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from verify_inno_issig import (
-    ORDER, SPKI, der_integer, public_key, signature, verify_crypto, verify_one,
+    ORDER, SPKI, der_integer, lines, public_key, signature, verify_crypto, verify_one,
 )
 
 OPENSSL = shutil.which('openssl')
@@ -42,6 +42,26 @@ class ISSigTests(unittest.TestCase):
         for value in (0, -1, ORDER, ORDER + 1):
             with self.assertRaises(ValueError):
                 der_integer(value)
+
+    def test_record_reader_identity_and_extent(self) -> None:
+        """Read one pinned byte snapshot and reject links or excess size."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, alias = root / 'record', root / 'alias'
+            raw = b'x' * 4095 + b'\n'
+            path.write_bytes(raw)
+            self.assertEqual(lines(path, 1, hashlib.sha256(raw).hexdigest()), ['x' * 4095])
+            with self.assertRaises(ValueError):
+                lines(path, 1, '0' * 64)
+            path.write_bytes(raw + b'\n')
+            with self.assertRaises(ValueError):
+                lines(path, 2)
+            path.write_bytes(b'first\r\nsecond\r\n')
+            self.assertEqual(lines(path, 2), ['first', 'second'])
+            alias.hardlink_to(path)
+            for linked in (path, alias):
+                with self.assertRaises(ValueError):
+                    lines(linked, 2)
 
     def test_metadata_and_format(self) -> None:
         """Reject changed metadata, duplicate records and unsupported versions."""

@@ -12,7 +12,7 @@ import sys
 from inventory_dotnet_bundle import BundleError
 from inventory_dotnet_pack_licenses import PACKS
 from inventory_nuget_assets import unique_pairs
-from run_offline_qa import write_json
+from run_offline_qa import check_json_depth, read_bounded_file, reject_json_constant, write_json
 
 VERSION = re.compile(r"([0-9]{1,10}(?:\.[0-9]{1,10}){1,3})(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?")
 PAGE = re.compile(r"https://api\.nuget\.org/v3-vulnerabilities/[0-9.]+(?:/[0-9.]+)?/vulnerability\.(base|update)\.json")
@@ -54,14 +54,18 @@ def affected(version: str, interval: str) -> bool:
 
 
 def read_json(path: Path) -> tuple[object, str]:
-    """Read bounded immutable local evidence; reject duplicate JSON keys."""
-    if path.is_symlink() or not path.is_file():
-        raise BundleError("Expected regular snapshot file")
-    with path.open('rb') as stream:
-        raw = stream.read(LIMIT + 1)
-    if not raw or len(raw) > LIMIT:
-        raise BundleError("Snapshot exceeds budget")
-    return json.loads(raw, object_pairs_hook=unique_pairs), hashlib.sha256(raw).hexdigest()
+    """Read bounded stable JSON with exact byte hashes and strict syntax."""
+    try:
+        raw = read_bounded_file(path, LIMIT)
+        if not raw:
+            raise ValueError("Empty snapshot")
+        text = raw.decode('utf-8-sig')
+        check_json_depth(text)
+        value = json.loads(text, object_pairs_hook=unique_pairs,
+                           parse_constant=reject_json_constant)
+    except (ValueError, RecursionError) as error:
+        raise BundleError("Invalid or changing snapshot file") from error
+    return value, hashlib.sha256(raw).hexdigest()
 
 
 def load_snapshot(root: Path) -> tuple[list, list]:

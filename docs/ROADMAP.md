@@ -3826,3 +3826,13 @@ matching e0ee3b9. Repeat qualification against integrated base required.
 - [x] Four regression methods, 60 targeted tests and source audit PASS.
 - [ ] Full candidate and hosted qualification; dependent integration.
 - [ ] Audit remaining CLI contracts and release readiness gaps.
+
+### ENG-14 advisory snapshot and ISSig record readers
+
+- [x] Confirm #383 hosted checks PASS; integration remains open.
+- [x] Harden local NuGet snapshot and ISSig record reads; preserve budgets,
+      raw byte hashes, pinned keys and existing cryptographic verification.
+- [x] Three regression methods, 44 targeted tests and source audit PASS.
+- [ ] Full candidate and hosted qualification; dependent integration.
+- [ ] Qualify advisory/OSV real CLI outcomes and inspect ISSig payload
+      size/hash pairing; no freshness or publisher trust inferred.
