@@ -41,7 +41,7 @@ command followed only by zeros.
 | --- | --- | --- |
 | `0x8F` | identity (meaning unknown) | `8f db 06 00 00 06 00 70` |
 | `0x80` | firmware version | byte 2 major, byte 1 minor: `3.02` |
-| `0xD3` | mouse options | byte 9 polling rate code; byte 12 ultra-fast mode (`04` on, `00` off); bytes 40-47 four 16-bit sleep timers (20/5, unit unknown); byte 52 lift-off code (1 = 2 mm) |
+| `0xD3` | mouse options | byte 9 polling rate code; byte 12 `00`/`04` switch (ultra-fast mode or double click, unconfirmed); bytes 40-47 four 16-bit sleep timers (20/5, unit unknown); byte 52 lift-off code (1 = 2 mm) |
 | `0xD4` | DPI table | byte 2 active stage (0-based), byte 3 stage count, bytes 8-23 DPI values (16-bit, low byte first): 400, 800, 1200, 1600, 2400, 3200 |
 
 Polling rate codes: `01` 1000 Hz, `02` 500 Hz, `04` 250 Hz, `08` 125 Hz,

@@ -78,7 +78,8 @@ class InfoAnswerTests(unittest.TestCase):
     def test_captured_mouse_options(self):
         text = device_info.parse_info_reply(0xD3, captured(CAPTURED_D3)).text
         self.assertEqual(
-            text, "polling rate 1000 Hz; ultra-fast mode off; sleep timers "
+            text, "polling rate 1000 Hz; ultra-fast mode off (unconfirmed); "
+                  "sleep timers "
                   "2.4 GHz 20/5, BT 20/5 (unit unconfirmed); lift-off 2 mm")
 
     def test_ultra_fast_mode_on(self):
