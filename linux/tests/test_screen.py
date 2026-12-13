@@ -13,6 +13,12 @@ class PictureMessageTests(unittest.TestCase):
         pixels = b"\xff\xff" * (51 * 55)
         self.messages = screen.build_messages(28, 34, 51, 55, pixels)
 
+    def test_full_screen_matches_capture(self):
+        pixels = bytes(128 * 128 * 2)
+        header = screen.build_messages(0, 0, 128, 128, pixels)[0]
+        self.assertEqual(header[1:13], bytes.fromhex(
+            "a5 00 01 00 00 80 00 d9 00 00 80 80"))
+
     def test_header_matches_capture(self):
         expected = bytes.fromhex("a5 00 01 00 ea 15 00 5a 1c 22 53 55")
         self.assertEqual(self.messages[0][1:13], expected)
@@ -40,8 +46,22 @@ class PictureMessageTests(unittest.TestCase):
             self.assertFalse(protocol.is_approved_request(bytes(report)))
 
     def test_rectangle_off_screen_is_refused(self):
-        header = screen.build_messages(230, 0, 50, 20, b"\0\0" * 1000)[0]
+        header = screen.build_messages(120, 0, 50, 20, b"\0\0" * 1000)[0]
         self.assertFalse(protocol.is_approved_request(header))
+
+
+class ClearTests(unittest.TestCase):
+    """The erase upload matches the official program."""
+
+    def test_clear_matches_capture(self):
+        messages = screen.build_clear_messages()
+        self.assertEqual(messages[0][1:13], bytes.fromhex(
+            "a5 00 01 00 00 80 00 d9 00 00 00 00"))
+        self.assertEqual(len(messages), 1 + 586)
+        self.assertEqual(messages[-1][1:9],
+                         bytes.fromhex("25 00 01 00 49 02 08 86"))
+        self.assertTrue(all(protocol.is_approved_request(message)
+                            for message in messages))
 
 
 class DrawingTests(unittest.TestCase):

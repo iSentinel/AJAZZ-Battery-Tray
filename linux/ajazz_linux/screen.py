@@ -73,13 +73,27 @@ def render_text(text: str, scale: int, color: str,
     return width, FONT_HEIGHT * scale, b"".join(rows)
 
 
+def build_clear_messages() -> list[bytes]:
+    """Return the "erase" upload: black screen, all-zero rectangle.
+
+    Same as the "erase" button of the official program.
+    """
+    return _build(bytes(4), bytes(protocol.CLEAR_SIZE))
+
+
 def build_messages(top: int, left: int, width: int, height: int,
                    pixels: bytes) -> list[bytes]:
     """Return the header and data frames for one rectangle upload."""
+    rectangle = bytes((top, left, top + height, left + width))
+    return _build(rectangle, pixels)
+
+
+def _build(rectangle: bytes, pixels: bytes) -> list[bytes]:
+    """Build the header with ``rectangle`` and the data frames."""
     report = bytearray(protocol.MIN_REPORT_LENGTH)
     report[1:5] = bytes((protocol.PICTURE_HEADER_COMMAND, 0, 1, 0))
     report[5:7] = len(pixels).to_bytes(2, "little")
-    report[9:13] = bytes((top, left, top + height, left + width))
+    report[9:13] = rectangle
     report[8] = protocol.info_checksum(report)
     messages = [bytes(report)]
     for index in range(0, len(pixels), protocol.PICTURE_CHUNK):

@@ -113,8 +113,11 @@ square added in the lower right corner):
 3. Pixels row by row, left to right, 2 bytes each: RGB565 with the high
    byte first. White `ff ff`, black `00 00`, red `e8 a2` (about #EF1410).
 
-Still unknown: the full screen size (at least 126 x 123) and how to
-return to the dock's own screen afterwards. Not used by our tools yet.
+The screen is 128 x 128: a full-screen upload uses `00 00 80 80` and
+32768 bytes. "Erase" in the program sends the full-screen size with an
+all-zero rectangle (`a5 00 01 00 00 80 00 d9 00 00 00 00`) and 586
+zero data frames. No separate "back to the clock" command was seen.
+Our `ajazz-linux screen` command builds the same messages.
 
 ## Battery
 

@@ -68,8 +68,11 @@ PICTURE_HEADER_COMMAND = 0xA5
 PICTURE_DATA_COMMAND = 0x25
 # Data bytes carried by one picture data frame.
 PICTURE_CHUNK = 56
-# Largest rectangle edge accepted (the screen is at least 126 x 123).
-MAX_PICTURE_EDGE = 240
+# The dock screen is 128 x 128 pixels (full-screen upload in a capture).
+MAX_PICTURE_EDGE = 128
+# "Erase" in the official program: full-screen size with an all-zero
+# rectangle, followed by zero data frames.
+CLEAR_SIZE = MAX_PICTURE_EDGE * MAX_PICTURE_EDGE * 2
 
 # Position of the check byte inside the 64-byte message (see
 # :func:`info_checksum`). Buffer index is one more (report ID first).
@@ -263,7 +266,9 @@ def _is_valid_picture_header(report: bytes) -> bool:
     size = body[4] | (body[5] << 8)
     if bytes(body[1:4]) != b"\x00\x01\x00" or body[6] != 0:
         return False
-    if size == 0 or size != _picture_size(*body[8:12]):
+    rectangle = body[8:12]
+    expected = CLEAR_SIZE if not any(rectangle) else _picture_size(*rectangle)
+    if size == 0 or size != expected:
         return False
     if not _all_zero(body[12:]):
         return False

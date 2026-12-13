@@ -29,6 +29,7 @@ examples:
   ajazz-linux info --raw               firmware, options, DPI (read only)
   ajazz-linux screen --fill            test: colored rectangle on the dock
   ajazz-linux screen --text "90%"      show text on the dock screen
+  ajazz-linux screen --clear           erase the dock screen picture
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
 """
@@ -84,6 +85,9 @@ def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
     what.add_argument("--text", help="digits, spaces and %% to draw")
     what.add_argument("--fill", action="store_true",
                       help="draw a solid rectangle (simple test)")
+    what.add_argument("--clear", action="store_true",
+                      help="erase the screen (same as the official "
+                           "program's erase)")
     for name, default, text in (
             ("--top", 28, "first screen row"),
             ("--left", 34, "first screen column"),
@@ -204,6 +208,14 @@ def _picture(args: argparse.Namespace) -> tuple[int, int, bytes]:
                               args.background)
 
 
+def _screen_messages(args: argparse.Namespace) -> list[bytes]:
+    """Return the upload messages for the ``screen`` options."""
+    if args.clear:
+        return screen.build_clear_messages()
+    width, height, pixels = _picture(args)
+    return screen.build_messages(args.top, args.left, width, height, pixels)
+
+
 def cmd_screen(args: argparse.Namespace) -> int:
     """Send a picture to every dock found."""
     docks = [device for device in hidraw.find_docks()
@@ -211,9 +223,7 @@ def cmd_screen(args: argparse.Namespace) -> int:
     if not docks:
         return _no_dock_message()
     try:
-        width, height, pixels = _picture(args)
-        messages = screen.build_messages(args.top, args.left, width,
-                                         height, pixels)
+        messages = _screen_messages(args)
     except ValueError as error:
         logger.error("Cannot draw this: {}", error)
         return 1

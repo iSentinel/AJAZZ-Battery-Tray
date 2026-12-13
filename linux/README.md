@@ -90,7 +90,9 @@ refuses every other message. The AJ159 answers on a USB cable; the
 
 `screen` draws on the 8K dock screen (this changes what the dock
 shows): `--fill` draws a solid rectangle as a simple test, `--text
-"90%"` draws digits with a built-in dot font. Position and colors are
+"90%"` draws digits with a built-in dot font, and `--clear` erases the
+picture (a black screen, like "erase" in the official program). The
+screen is 128 x 128 pixels. Position and colors are
 options; see `ajazz-linux screen --help`. The message format is the one
 the official AJAZZ program uses (see `docs/AJ159_PROTOCOL.md`).
 
