@@ -9,7 +9,9 @@ import sys
 
 from loguru import logger
 
-from ajazz_linux import bluetooth, daemon, dock, hidraw
+from ajazz_linux import (
+    bluetooth, daemon, device_info, dock, hidraw, protocol,
+)
 
 DESCRIPTION = """\
 Battery monitor and clock sync for AJAZZ mice with the 8K dock
@@ -23,6 +25,7 @@ examples:
   ajazz-linux battery                  read battery through the dock
   ajazz-linux battery --bluetooth AJ   also show Bluetooth devices named *AJ*
   ajazz-linux sync-time                set the dock screen clock now
+  ajazz-linux info --raw               firmware, polling rate, DPI (read only)
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
 """
@@ -52,6 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
     battery = commands.add_parser("battery", help="read battery level once")
     _add_bluetooth_option(battery)
     commands.add_parser("sync-time", help="set the dock clock to local time")
+    info = commands.add_parser(
+        "info", help="read firmware, profile, polling rate, sleep "
+                     "timers and DPI (read only, changes nothing)")
+    info.add_argument("--raw", action="store_true",
+                      help="also print every answer as hex bytes")
     _add_loop_options(commands.add_parser(
         "daemon", help="check battery and sync the clock periodically"))
     _add_loop_options(commands.add_parser(
@@ -131,6 +139,21 @@ def cmd_sync_time(_args: argparse.Namespace) -> int:
     return 0 if all(results) else 1
 
 
+def cmd_info(args: argparse.Namespace) -> int:
+    """Print the read-only device information of every dock found."""
+    docks = hidraw.find_docks()
+    if not docks:
+        return _no_dock_message()
+    for device in docks:
+        print(f"{device.node}:")
+        for answer in device_info.read_info(device):
+            name = protocol.INFO_COMMANDS[answer.command]
+            print(f"  {name}: {answer.text or answer.reason}")
+            if args.raw:
+                print(f"    {answer.raw.hex(' ')}")
+    return 0
+
+
 def cmd_daemon(args: argparse.Namespace) -> int:
     """Start the background loop with the options given."""
     daemon.run(_loop_settings(args))
@@ -152,6 +175,7 @@ COMMANDS = {
     "list": cmd_list,
     "battery": cmd_battery,
     "sync-time": cmd_sync_time,
+    "info": cmd_info,
     "daemon": cmd_daemon,
     "tray": cmd_tray,
 }

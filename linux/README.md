@@ -60,11 +60,19 @@ ajazz-linux battery              # read battery once through the dock
 ajazz-linux battery --bluetooth  # also show Bluetooth batteries
 ajazz-linux tray --bluetooth     # tray icon (see below)
 ajazz-linux sync-time            # set the dock clock to local time
+ajazz-linux info --raw           # firmware, polling rate, DPI (read only)
 ajazz-linux -v battery           # same, with detailed messages
 ```
 
 `--bluetooth NAME` keeps only Bluetooth devices whose name contains
 `NAME`, for example `--bluetooth AJ159`.
+
+`info` only asks questions (firmware version, active profile,
+polling rate, sleep timers, DPI table); it never changes a setting.
+The safety check in `protocol.py` refuses every other message. It is
+not yet confirmed that the dock passes these questions to the mouse;
+when it does not, the line says "no answer". `--raw` prints the bytes
+so they can be studied.
 
 ## Tray icon (KDE and other desktops)
 
@@ -130,6 +138,7 @@ Code layout:
 - `ajazz_linux/protocol.py`: message layouts and the safety check.
 - `ajazz_linux/hidraw.py`: finding the dock and Linux `hidraw` access.
 - `ajazz_linux/dock.py`: battery and clock actions.
+- `ajazz_linux/device_info.py`: read-only device information.
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
 - `ajazz_linux/daemon.py`: one polling round and the background loop.
 - `ajazz_linux/tray.py`: tray icon (PyQt6).

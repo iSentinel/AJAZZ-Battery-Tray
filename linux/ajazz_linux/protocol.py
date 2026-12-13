@@ -6,11 +6,13 @@ device, so every rule here can be tested without hardware.
 Buffer layout is the same as on Windows and in Linux ``hidraw``:
 byte 0 is the HID report ID, the message itself starts at byte 1.
 
-Only two outgoing messages exist, both copied from the Windows and
-macOS versions of AJAZZ Battery Tray:
+Outgoing messages that may be sent:
 
 * ``0xF7`` - "please prepare battery status" (all other bytes zero).
 * ``0x28`` - "set the clock on the dock screen" (date and time).
+* Read-only questions about the mouse (firmware version, profile,
+  polling rate, sleep timers, DPI table); see ``INFO_COMMANDS``.
+  They only ask; none of them changes a setting.
 
 Any other outgoing buffer is refused by :func:`is_approved_request`.
 """
@@ -37,6 +39,22 @@ BATTERY_COMMAND = 0xF7
 CLOCK_COMMAND = 0x28
 # Fixed marker byte that the dock expects inside the clock message.
 CLOCK_MARKER = 0xD7
+
+# Read-only "get" questions of the AJ-series mouse protocol, with a
+# short description each. Source: the AJ-series opcode table of the
+# open-source ajazz-control-center project (vendor web driver study).
+# A "get" code is the matching "set" code plus 0x80; only "get" codes
+# are listed here, so no setting can be changed through this list.
+INFO_COMMANDS = {
+    0x80: "firmware version",
+    0x85: "active profile",
+    0x84: "polling rate",
+    0xD3: "mouse options (sleep timers, lift-off distance)",
+    0xD4: "DPI table",
+}
+# Questions that need the profile number (0..7) in message byte 2.
+PROFILE_COMMANDS = (0x84, 0xD4)
+MAX_PROFILE = 7
 
 # Allowed buffer sizes (report ID byte + message body).
 # 65 = 1 report ID byte + the dock's 64-byte feature report.
@@ -134,6 +152,44 @@ def build_clock_request(
     return bytes(report)
 
 
+def info_checksum(report: bytes) -> int:
+    """Return the check byte of a 64-byte AJ-series message.
+
+    The message body starts at buffer byte 1 (byte 0 is the report
+    ID). The check byte is the sum of body bytes 1..62 (buffer bytes
+    2..63) with only the low 7 bits kept. It goes into body byte 63
+    (buffer byte 64).
+    """
+    return sum(report[2:64]) & 0x7F
+
+
+def build_info_request(
+    command: int, profile: int = 0, length: int = MIN_REPORT_LENGTH
+) -> bytes:
+    """Return a read-only question message (see ``INFO_COMMANDS``).
+
+    Layout (buffer byte index: meaning)::
+
+        1: command   2: profile number (only for PROFILE_COMMANDS)
+        64: check byte (see :func:`info_checksum`)
+
+    Raises:
+        ValueError: For an unknown command, a profile outside 0..7
+            or a length that is not allowed.
+    """
+    _check_length(length)
+    if command not in INFO_COMMANDS:
+        raise ValueError(f"0x{command:02X} is not a read-only question")
+    if not 0 <= profile <= MAX_PROFILE:
+        raise ValueError(f"profile must be 0..{MAX_PROFILE}, got {profile}")
+    report = bytearray(length)
+    report[1] = command
+    if command in PROFILE_COMMANDS:
+        report[2] = profile
+    report[64] = info_checksum(report)
+    return bytes(report)
+
+
 def _all_zero(data: bytes) -> bool:
     """Return ``True`` when every byte in ``data`` is zero."""
     return not any(data)
@@ -154,12 +210,30 @@ def _is_valid_clock(report: bytes) -> bool:
     return MIN_CLOCK_YEAR <= year <= MAX_CLOCK_YEAR
 
 
+def _is_valid_info(report: bytes) -> bool:
+    """Check that a read-only question has the exact expected shape.
+
+    Allowed: the command, a profile number 0..7 for commands that
+    take one, zeros everywhere else, and a correct check byte.
+    """
+    command, argument = report[1], report[2]
+    if command in PROFILE_COMMANDS:
+        if argument > MAX_PROFILE:
+            return False
+    elif argument != 0:
+        return False
+    if not (_all_zero(report[3:64]) and _all_zero(report[65:])):
+        return False
+    return report[64] == info_checksum(report)
+
+
 def is_approved_request(report: bytes) -> bool:
     """Final safety check before anything is sent to the dock.
 
-    Only a zero-filled battery request or a well-formed clock message
-    passes. Everything else is refused, so a bug elsewhere cannot send
-    a random command (which could change device settings).
+    Only a zero-filled battery request, a well-formed clock message
+    or a well-formed read-only question passes. Everything else is
+    refused, so a bug elsewhere cannot send a random command (which
+    could change device settings).
     """
     if not MIN_REPORT_LENGTH <= len(report) <= MAX_REPORT_LENGTH:
         return False
@@ -169,6 +243,8 @@ def is_approved_request(report: bytes) -> bool:
         return _all_zero(report[2:])
     if report[1] == CLOCK_COMMAND:
         return _is_valid_clock(report)
+    if report[1] in INFO_COMMANDS:
+        return _is_valid_info(report)
     return False
 
 
