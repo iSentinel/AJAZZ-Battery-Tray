@@ -1,16 +1,16 @@
-"""Read-only device information: firmware, profile, polling rate, DPI.
+"""Read-only device information: identity, firmware, options, DPI.
 
 Each question from :data:`protocol.INFO_COMMANDS` is sent once and its
 answer is decoded here. None of these questions changes a setting.
 
 Answer layout (buffer byte 0 is the report ID, the 64-byte message
 starts at byte 1). A real answer repeats the question code in message
-byte 0. If it does not, the dock answered something else (for example
-its battery status), and the answer is reported as "no answer".
+byte 0. If it does not, the device answered something else (the 8K
+dock returns its battery status), and the answer is "no answer".
 
-Whether the 8K dock passes these questions to the mouse over the
-radio is not yet confirmed; the raw bytes are always kept so they can
-be studied.
+Field positions come from a USB capture of the official AJAZZ web
+driver talking to the AJ159 on a cable (2026-12-13). Fields marked
+"unconfirmed" still need a capture that changes only that setting.
 """
 
 import struct
@@ -23,13 +23,12 @@ from ajazz_linux import protocol
 from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 
 # Pause before each read of the answer, and how many reads to try.
-# The question itself is sent only once. First test on the AJ159 dock
-# (2026-12-13): one read after 50 ms returned the battery status, so
-# the answer may need more time to come back from the mouse.
+# The question itself is sent only once. The web driver reads the
+# answer right after asking; the extra reads cover a slow device.
 INFO_REPLY_DELAY = 0.08
 INFO_READ_ATTEMPTS = 5
 
-# Polling-rate codes used by the AJ-series mouse protocol.
+# Polling-rate codes of the AJ-series protocol (vendor table).
 RATE_CODES = {
     0x08: 125, 0x04: 250, 0x02: 500, 0x01: 1000,
     0x84: 2000, 0x82: 4000, 0x81: 8000,
@@ -62,31 +61,26 @@ def _word(body: bytes, offset: int) -> int:
     return struct.unpack_from("<H", body, offset)[0]
 
 
+def _identity(body: bytes) -> str:
+    """Identity answer: meaning not known yet, so show bytes 1..6."""
+    return f"bytes {body[1:7].hex(' ')}"
+
+
 def _firmware(body: bytes) -> str:
-    """Firmware version: 2-byte number at message byte 1."""
-    value = _word(body, 1)
-    return f"0x{value:04X} ({value})"
-
-
-def _profile(body: bytes) -> str:
-    """Active profile number at message byte 1 (shown counting from 1)."""
-    return f"profile {body[1] + 1}"
-
-
-def _polling_rate(body: bytes) -> str:
-    """Polling rate code at message byte 2."""
-    hertz = RATE_CODES.get(body[2])
-    return f"{hertz} Hz" if hertz else f"unknown code 0x{body[2]:02X}"
+    """Firmware version: major in byte 2, minor in byte 1 (3.02)."""
+    return f"{body[2]}.{body[1]:02X}"
 
 
 def _mouse_options(body: bytes) -> str:
-    """Sleep timers (bytes 40..47, seconds) and lift-off (byte 52)."""
+    """Polling rate (byte 9), sleep timers (40..47), lift-off (52)."""
+    hertz = RATE_CODES.get(body[9])
+    rate = f"{hertz} Hz" if hertz else f"code 0x{body[9]:02X}"
     bt_idle, bt_deep, radio_idle, radio_deep = struct.unpack_from(
         "<4H", body, 40)
     lift = LIFT_OFF_MM.get(body[52], f"code {body[52]}")
-    return (f"sleep after {radio_idle} s (2.4 GHz) / {bt_idle} s (BT), "
-            f"deep sleep after {radio_deep} s / {bt_deep} s, "
-            f"lift-off {lift} mm")
+    return (f"polling rate {rate} (unconfirmed); sleep timers "
+            f"2.4 GHz {radio_idle}/{radio_deep}, BT {bt_idle}/{bt_deep} "
+            f"(unit unconfirmed); lift-off {lift} mm")
 
 
 def _dpi_table(body: bytes) -> str:
@@ -98,9 +92,8 @@ def _dpi_table(body: bytes) -> str:
 
 
 DECODERS = {
+    0x8F: _identity,
     0x80: _firmware,
-    0x85: _profile,
-    0x84: _polling_rate,
     0xD3: _mouse_options,
     0xD4: _dpi_table,
 }
@@ -131,13 +124,13 @@ def parse_info_reply(command: int, reply: bytes) -> InfoAnswer:
     return InfoAnswer(command, reply, DECODERS[command](body))
 
 
-def _ask(channel: FeatureChannel, command: int, profile: int) -> InfoAnswer:
+def _ask(channel: FeatureChannel, command: int) -> InfoAnswer:
     """Send one question once, then read until its answer appears.
 
     Reads up to ``INFO_READ_ATTEMPTS`` times; returns the first
     decoded answer, or the last "no answer" result.
     """
-    channel.send(protocol.build_info_request(command, profile))
+    channel.send(protocol.build_info_request(command))
     for attempt in range(1, INFO_READ_ATTEMPTS + 1):
         time.sleep(INFO_REPLY_DELAY)
         reply = channel.read(protocol.build_battery_read_buffer())
@@ -149,24 +142,17 @@ def _ask(channel: FeatureChannel, command: int, profile: int) -> InfoAnswer:
 
 
 def read_info(device: HidrawDevice) -> list[InfoAnswer]:
-    """Ask every read-only question once, in a fixed order.
-
-    The active profile is asked first, so the polling rate and DPI
-    table are read for that profile (profile 1 if it is unknown).
+    """Ask every read-only question once, in the web driver's order.
 
     Returns:
         Answers in the order asked. Stops early (returning what was
         read) if the device stops responding.
     """
     answers: list[InfoAnswer] = []
-    profile = 0
     try:
         with FeatureChannel(device.node) as channel:
-            for command in (0x80, 0x85, 0x84, 0xD3, 0xD4):
-                answer = _ask(channel, command, profile)
-                if command == 0x85 and answer.text is not None:
-                    profile = min(answer.raw[2], protocol.MAX_PROFILE)
-                answers.append(answer)
+            for command in protocol.INFO_COMMANDS:
+                answers.append(_ask(channel, command))
     except OSError as error:
         logger.warning("{}: device info read failed: {}", device.node, error)
     return answers

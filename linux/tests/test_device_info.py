@@ -1,6 +1,5 @@
 """Tests for the read-only device information questions and answers."""
 
-import struct
 import unittest
 from unittest import mock
 
@@ -16,37 +15,53 @@ def answer(command: int, fields: dict[int, int]) -> bytes:
     return bytes(data)
 
 
+# Real answers of the AJ159 on a cable, from the web driver capture
+# (message bytes after the report ID; the rest of the 64 bytes is 0).
+CAPTURED_D3 = bytes.fromhex(
+    "d3 00 00 00 00 00 00 2c 00 01 02 00 00 00 0c 01"
+    "01 00 00 00 00 00 00 00 03 03 04 00 ff ff ff 00"
+    "01 00 00 00 ff ff ff 00 14 00 05 00 14 00 05 00"
+    "00 00 64 64 01 00")
+CAPTURED_D4 = bytes.fromhex(
+    "d4 00 00 06 00 00 00 2b 90 01 20 03 b0 04 40 06"
+    "60 09 80 0c 00 00 00 00 90 01 20 03 b0 04 40 06"
+    "60 09 80 0c 00 00 00 00")
+
+
+def captured(body: bytes) -> bytes:
+    """Turn captured message bytes into a 65-byte Linux buffer."""
+    return (b"\x00" + body).ljust(65, b"\x00")
+
+
 class InfoRequestTests(unittest.TestCase):
     """Outgoing questions and the safety check."""
 
-    def test_every_question_is_approved(self):
-        for command in protocol.INFO_COMMANDS:
-            request = protocol.build_info_request(command, profile=2)
+    def test_questions_match_web_driver(self):
+        # Requests seen in the capture: code, six zeros, check byte.
+        expected = {0x80: 0x7F, 0xD3: 0x2C, 0xD4: 0x2B, 0x8F: 0x70}
+        for command, check in expected.items():
+            request = protocol.build_info_request(command)
+            self.assertEqual(request[1:9], bytes((command,)) + bytes(6)
+                             + bytes((check,)))
+            self.assertFalse(any(request[9:]))
             self.assertTrue(protocol.is_approved_request(request))
-
-    def test_profile_only_in_profile_questions(self):
-        rate = protocol.build_info_request(0x84, profile=3)
-        firmware = protocol.build_info_request(0x80, profile=3)
-        self.assertEqual((rate[2], rate[64]), (3, 3))
-        self.assertEqual((firmware[2], firmware[64]), (0, 0))
 
     def test_damaged_questions_are_refused(self):
         extra = bytearray(protocol.build_info_request(0x80))
         extra[10] = 1
-        bad_sum = bytearray(protocol.build_info_request(0x84, profile=1))
-        bad_sum[64] = 0
-        stray = bytearray(protocol.build_info_request(0x85))
+        bad_sum = bytearray(protocol.build_info_request(0xD4))
+        bad_sum[8] = 0
+        stray = bytearray(protocol.build_info_request(0xD3))
         stray[2] = 1
         for report in (extra, bad_sum, stray):
             self.assertFalse(protocol.is_approved_request(bytes(report)))
 
     def test_set_codes_cannot_be_built(self):
-        # 0x04 "set polling rate" and 0x54 "set DPI" change settings.
-        for command in (0x04, 0x54, 0x02):
+        # 0x53 "set mouse options" (seen in the capture), 0x54 "set
+        # DPI" and 0x04 "set polling rate" change settings.
+        for command in (0x53, 0x54, 0x04, 0x02):
             with self.assertRaises(ValueError):
                 protocol.build_info_request(command)
-        with self.assertRaises(ValueError):
-            protocol.build_info_request(0x84, profile=8)
 
 
 class InfoAnswerTests(unittest.TestCase):
@@ -57,36 +72,29 @@ class InfoAnswerTests(unittest.TestCase):
         return device_info.parse_info_reply(
             command, answer(command, fields)).text
 
-    def test_simple_values(self):
-        self.assertEqual(self.parse(0x80, {1: 0x05, 2: 0x01}),
-                         "0x0105 (261)")
-        self.assertEqual(self.parse(0x85, {1: 1}), "profile 2")
-        self.assertEqual(self.parse(0x84, {2: 0x81}), "8000 Hz")
-        self.assertEqual(self.parse(0x84, {2: 0x33}), "unknown code 0x33")
+    def test_firmware(self):
+        self.assertEqual(self.parse(0x80, {1: 0x02, 2: 0x03}), "3.02")
 
-    def test_mouse_options(self):
-        fields = dict(enumerate(struct.pack("<4H", 60, 600, 30, 300), 40))
-        fields[52] = 1
+    def test_captured_mouse_options(self):
+        text = device_info.parse_info_reply(0xD3, captured(CAPTURED_D3)).text
         self.assertEqual(
-            self.parse(0xD3, fields),
-            "sleep after 30 s (2.4 GHz) / 60 s (BT), deep sleep after "
-            "300 s / 600 s, lift-off 2 mm")
+            text, "polling rate 1000 Hz (unconfirmed); sleep timers "
+                  "2.4 GHz 20/5, BT 20/5 (unit unconfirmed); lift-off 2 mm")
 
-    def test_dpi_table(self):
-        fields = dict(enumerate(struct.pack("<3H", 400, 800, 1600), 8))
-        fields.update({2: 1, 3: 3})
-        self.assertEqual(self.parse(0xD4, fields),
-                         "stage 2 of 3: 400, 800, 1600")
+    def test_captured_dpi_table(self):
+        text = device_info.parse_info_reply(0xD4, captured(CAPTURED_D4)).text
+        self.assertEqual(text, "stage 1 of 6: 400, 800, 1200, 1600, "
+                               "2400, 3200")
 
     def test_other_answer_is_not_decoded(self):
-        # The dock may return its battery status instead of an answer.
-        status = bytes.fromhex("00 00 00 5a 01 00 01 02") + bytes(57)
+        # The dock returns its battery status instead of an answer.
+        status = bytes.fromhex("00 00 00 5a 01 00 01 02 00 00") + bytes(55)
         result = device_info.parse_info_reply(0x80, status)
         self.assertIsNone(result.text)
         self.assertEqual(result.reason, "no answer (got code 0x00)")
 
     def test_empty_echo_is_not_a_value(self):
-        result = device_info.parse_info_reply(0x85, answer(0x85, {}))
+        result = device_info.parse_info_reply(0xD3, answer(0xD3, {}))
         self.assertIsNone(result.text)
         self.assertEqual(result.reason,
                          "empty answer (code repeated, no data)")
@@ -118,16 +126,16 @@ class AskTests(unittest.TestCase):
 
     def test_answer_on_second_read(self, _sleep):
         status = answer(0x00, {})
-        echo = answer(0x85, {})
-        channel = FakeChannel([status, echo, answer(0x85, {1: 2})])
-        result = device_info._ask(channel, 0x85, 0)
-        self.assertEqual(result.text, "profile 3")
+        echo = answer(0x80, {})
+        channel = FakeChannel([status, echo, answer(0x80, {1: 2, 2: 3})])
+        result = device_info._ask(channel, 0x80)
+        self.assertEqual(result.text, "3.02")
         self.assertEqual(len(channel.sent), 1)
 
     def test_gives_up_after_all_reads(self, _sleep):
         attempts = device_info.INFO_READ_ATTEMPTS
         channel = FakeChannel([answer(0x00, {})] * attempts)
-        result = device_info._ask(channel, 0x80, 0)
+        result = device_info._ask(channel, 0x80)
         self.assertIsNone(result.text)
         self.assertEqual(len(channel.sent), 1)
         self.assertFalse(channel.replies)

@@ -10,8 +10,8 @@ Outgoing messages that may be sent:
 
 * ``0xF7`` - "please prepare battery status" (all other bytes zero).
 * ``0x28`` - "set the clock on the dock screen" (date and time).
-* Read-only questions about the mouse (firmware version, profile,
-  polling rate, sleep timers, DPI table); see ``INFO_COMMANDS``.
+* Read-only questions about the mouse (identity, firmware version,
+  mouse options, DPI table); see ``INFO_COMMANDS``.
   They only ask; none of them changes a setting.
 
 Any other outgoing buffer is refused by :func:`is_approved_request`.
@@ -46,21 +46,19 @@ CLOCK_COMMAND = 0x28
 # Fixed marker byte that the dock expects inside the clock message.
 CLOCK_MARKER = 0xD7
 
-# Read-only "get" questions of the AJ-series mouse protocol, with a
-# short description each. Source: the AJ-series opcode table of the
-# open-source ajazz-control-center project (vendor web driver study).
-# A "get" code is the matching "set" code plus 0x80; only "get" codes
-# are listed here, so no setting can be changed through this list.
+# Read-only "get" questions, exactly as the official AJAZZ web driver
+# sends them to the AJ159 (USB capture on Linux, 2026-12-13). A "get"
+# code is the matching "set" code plus 0x80; only "get" codes are
+# listed here, so no setting can be changed through this list.
 INFO_COMMANDS = {
+    0x8F: "device identity",
     0x80: "firmware version",
-    0x85: "active profile",
-    0x84: "polling rate",
-    0xD3: "mouse options (sleep timers, lift-off distance)",
+    0xD3: "mouse options",
     0xD4: "DPI table",
 }
-# Questions that need the profile number (0..7) in message byte 2.
-PROFILE_COMMANDS = (0x84, 0xD4)
-MAX_PROFILE = 7
+# Position of the check byte inside the 64-byte message (see
+# :func:`info_checksum`). Buffer index is one more (report ID first).
+INFO_CHECK_INDEX = 7
 
 # Allowed buffer sizes (report ID byte + message body).
 # 65 = 1 report ID byte + the dock's 64-byte feature report.
@@ -159,40 +157,35 @@ def build_clock_request(
 
 
 def info_checksum(report: bytes) -> int:
-    """Return the check byte of a 64-byte AJ-series message.
+    """Return the check byte of a question message.
 
-    The message body starts at buffer byte 1 (byte 0 is the report
-    ID). The check byte is the sum of body bytes 1..62 (buffer bytes
-    2..63) with only the low 7 bits kept. It goes into body byte 63
-    (buffer byte 64).
+    The message starts at buffer byte 1 (byte 0 is the report ID).
+    The check byte is 0xFF minus the sum of message bytes 0..6, low
+    8 bits only, and goes into message byte 7. Example: question 0x80
+    gives ``80 00 00 00 00 00 00 7F``. Rule taken from the web driver
+    capture and checked on every question in it.
     """
-    return sum(report[2:64]) & 0x7F
+    return (0xFF - sum(report[1:1 + INFO_CHECK_INDEX])) & 0xFF
 
 
-def build_info_request(
-    command: int, profile: int = 0, length: int = MIN_REPORT_LENGTH
-) -> bytes:
+def build_info_request(command: int,
+                       length: int = MIN_REPORT_LENGTH) -> bytes:
     """Return a read-only question message (see ``INFO_COMMANDS``).
 
     Layout (buffer byte index: meaning)::
 
-        1: command   2: profile number (only for PROFILE_COMMANDS)
-        64: check byte (see :func:`info_checksum`)
+        1: command   2-7: zero   8: check byte   9 and later: zero
 
     Raises:
-        ValueError: For an unknown command, a profile outside 0..7
-            or a length that is not allowed.
+        ValueError: For an unknown command or a length that is not
+            allowed.
     """
     _check_length(length)
     if command not in INFO_COMMANDS:
         raise ValueError(f"0x{command:02X} is not a read-only question")
-    if not 0 <= profile <= MAX_PROFILE:
-        raise ValueError(f"profile must be 0..{MAX_PROFILE}, got {profile}")
     report = bytearray(length)
     report[1] = command
-    if command in PROFILE_COMMANDS:
-        report[2] = profile
-    report[64] = info_checksum(report)
+    report[1 + INFO_CHECK_INDEX] = info_checksum(report)
     return bytes(report)
 
 
@@ -219,18 +212,13 @@ def _is_valid_clock(report: bytes) -> bool:
 def _is_valid_info(report: bytes) -> bool:
     """Check that a read-only question has the exact expected shape.
 
-    Allowed: the command, a profile number 0..7 for commands that
-    take one, zeros everywhere else, and a correct check byte.
+    Allowed: the command, zeros everywhere else, and a correct check
+    byte at message byte 7.
     """
-    command, argument = report[1], report[2]
-    if command in PROFILE_COMMANDS:
-        if argument > MAX_PROFILE:
-            return False
-    elif argument != 0:
+    check = 1 + INFO_CHECK_INDEX
+    if not (_all_zero(report[2:check]) and _all_zero(report[check + 1:])):
         return False
-    if not (_all_zero(report[3:64]) and _all_zero(report[65:])):
-        return False
-    return report[64] == info_checksum(report)
+    return report[check] == info_checksum(report)
 
 
 def is_approved_request(report: bytes) -> bool:

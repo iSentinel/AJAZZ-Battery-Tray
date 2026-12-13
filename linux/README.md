@@ -74,19 +74,19 @@ ajazz-linux battery --bluetooth  # also show Bluetooth batteries
 ajazz-linux battery --json       # values as JSON for scripts/status bars
 ajazz-linux tray --bluetooth     # tray icon (see below)
 ajazz-linux sync-time            # set the dock clock to local time
-ajazz-linux info --raw           # firmware, polling rate, DPI (read only)
+ajazz-linux info --raw           # firmware, options, DPI (read only)
 ajazz-linux -v battery           # same, with detailed messages
 ```
 
 `--bluetooth NAME` keeps only Bluetooth devices whose name contains
 `NAME`, for example `--bluetooth AJ159`.
 
-`info` only asks questions (firmware version, active profile,
-polling rate, sleep timers, DPI table); it never changes a setting.
-The safety check in `protocol.py` refuses every other message. It is
-not yet confirmed that the dock passes these questions to the mouse;
-when it does not, the line says "no answer". `--raw` prints the bytes
-so they can be studied.
+`info` only asks questions (identity, firmware version, mouse
+options, DPI table), in the same form as the official AJAZZ web
+driver; it never changes a setting. The safety check in `protocol.py`
+refuses every other message. The AJ159 answers on a USB cable; the
+8K dock does not pass these questions on and the line says
+"no answer". `--raw` prints the bytes so they can be studied.
 
 ## Tray icon (KDE and other desktops)
 

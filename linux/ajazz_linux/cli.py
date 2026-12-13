@@ -26,7 +26,7 @@ examples:
   ajazz-linux battery --bluetooth AJ   also show Bluetooth devices named *AJ*
   ajazz-linux battery --json           the same values as JSON
   ajazz-linux sync-time                set the dock screen clock now
-  ajazz-linux info --raw               firmware, polling rate, DPI (read only)
+  ajazz-linux info --raw               firmware, options, DPI (read only)
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
 """
@@ -61,8 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
              "detail, last_known) for scripts and status bars")
     commands.add_parser("sync-time", help="set the dock clock to local time")
     info = commands.add_parser(
-        "info", help="read firmware, profile, polling rate, sleep "
-                     "timers and DPI (read only, changes nothing)")
+        "info", help="read identity, firmware, mouse options and DPI "
+                     "(read only, changes nothing)")
     info.add_argument("--raw", action="store_true",
                       help="also print every answer as hex bytes")
     _add_loop_options(commands.add_parser(
