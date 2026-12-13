@@ -95,6 +95,25 @@ capture this also changed other fields (likely lighting colors and
 mode). Any future write support must read `0xD3` first and change
 only the needed byte.
 
+## Dock screen picture (official Windows program, 2026-12-14)
+
+The program sends a drawing to the dock as a region upload, all on
+interface 2 as 64-byte SET_FEATURE messages with the usual check byte:
+
+1. Header `a5 00 01 00 <size LE16> 00 <check> <a> <b> <c> <d> 00 ...`,
+   e.g. `a5 00 01 00 ea 15 00 5a 1c 22 53 55`: size 5610 bytes; bytes
+   8-11 look like the screen rectangle (28, 34, 83, 85; which pair is
+   rows and which is columns is not confirmed). The dock answers
+   `a5 01 00 00 00 00 00 00 1c 22 53 55` (byte 1 = 1, accepted).
+2. Data frames `25 00 01 00 <index LE16> <length> <check> <data>`,
+   56 data bytes per frame (the last one shorter), about 10 ms apart,
+   no status polling in between. 100 x 56 + 10 = 5610.
+3. Pixels: 2 bytes each (white `ff ff`, black `00 00`), most likely
+   RGB565; 2805 pixels = a 51 x 55 rectangle. Colour order and
+   coordinate order still need a coloured test drawing.
+
+Not used by our tools yet.
+
 ## Battery
 
 - 2.4 GHz dock: `0xF7` request, answer `00 00 00 <charge> 01 <sleep> 01 02`;
