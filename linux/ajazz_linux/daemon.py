@@ -6,7 +6,8 @@ Every polling interval the loop:
 2. sets the dock clock when the dock has just appeared, and again
    after each clock interval (5 minutes by default);
 3. reads the mouse battery through the dock and over Bluetooth,
-   and writes the results to the log;
+   writes the results to the log and saves charge changes to the
+   history file (see :mod:`history`);
 4. logs a warning for low battery or a lost connection
    (see :mod:`alerts`).
 
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from ajazz_linux import alerts, bluetooth, dock, hidraw
+from ajazz_linux import alerts, bluetooth, dock, hidraw, history
 
 
 @dataclass
@@ -130,6 +131,13 @@ def log_readings(readings: list[Reading]) -> None:
             logger.info("{}: battery {}%", item.label, item.percent)
 
 
+def finish_round(readings: list[Reading],
+                 saved: history.BatteryHistory) -> None:
+    """Log one round and save charge changes (daemon and tray)."""
+    log_readings(readings)
+    saved.record(readings)
+
+
 def run(settings: DaemonSettings) -> None:
     """Repeat the checks forever; stop with Ctrl+C or ``systemctl stop``."""
     # systemd stops services with SIGTERM; treat it like Ctrl+C so the
@@ -137,11 +145,12 @@ def run(settings: DaemonSettings) -> None:
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     schedule = ClockSchedule(settings.clock_interval)
     tracker = alerts.AlertTracker()
+    saved = history.BatteryHistory()
     logger.info("Started: battery every {}s", settings.poll_interval)
     try:
         while True:
             readings = poll_once(settings, schedule)
-            log_readings(readings)
+            finish_round(readings, saved)
             for message in tracker.check(readings):
                 logger.warning(message)
             time.sleep(settings.poll_interval)

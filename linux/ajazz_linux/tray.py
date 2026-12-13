@@ -14,13 +14,14 @@ Install PyQt6 first, e.g. ``sudo apt install python3-pyqt6``.
 """
 
 import threading
+from datetime import datetime
 
 from loguru import logger
 from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from ajazz_linux import alerts, daemon, dock, hidraw
+from ajazz_linux import alerts, daemon, dock, hidraw, history
 
 ICON_SIZE = 64
 GREEN, AMBER, RED, GRAY = "#2e9e44", "#e0a000", "#d03030", "#808080"
@@ -84,6 +85,8 @@ class TrayApp(QObject):
         self._schedule = daemon.ClockSchedule(settings.clock_interval)
         self._busy = threading.Lock()
         self._alerts = alerts.AlertTracker()
+        self._history = history.BatteryHistory()
+        self._updated: datetime | None = None  # time of the last reading
         self._icon = QSystemTrayIcon(draw_icon("…", GRAY))
         self._menu = QMenu()
         self._icon.setContextMenu(self._menu)
@@ -105,12 +108,13 @@ class TrayApp(QObject):
         """Background thread: read all values and hand them to the UI."""
         try:
             readings = daemon.poll_once(self._settings, self._schedule)
-            daemon.log_readings(readings)
+            daemon.finish_round(readings, self._history)
         except Exception:  # keep the tray alive whatever happens
             logger.exception("Battery reading failed")
             readings = []
         finally:
             self._busy.release()
+        self._updated = datetime.now()
         self.readings_ready.emit(readings)
 
     def _show(self, readings: list) -> None:
@@ -123,6 +127,8 @@ class TrayApp(QObject):
             text = "?" if shown is None else str(shown)
             self._icon.setIcon(draw_icon(text, badge_color(main.percent)))
         lines = [describe(item) for item in readings] or ["No device found"]
+        if self._updated is not None:
+            lines.append(f"Updated {self._updated:%H:%M:%S}")
         self._icon.setToolTip("AJAZZ battery\n" + "\n".join(lines))
         self._rebuild_menu(lines)
         self._notify(readings)
