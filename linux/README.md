@@ -6,8 +6,10 @@ There is no official AJAZZ software for Linux; this tool talks to the
 dock with the same two messages as the Windows and macOS versions of
 AJAZZ Battery Tray.
 
-Status: **first version, not yet tested on real hardware.**
-Target device for the first test: AJ159 APEX on KDE.
+Status: **first version.** Tested on 2026-12-13 with an AJ159 APEX and
+its 8K dock on Debian 13 (kernel 6.12): battery over 2.4 GHz read
+correctly (89-100%), dock clock set correctly. Bluetooth, AJ179 and
+AULA L99 are not tested yet.
 
 ## What it does
 
@@ -21,10 +23,9 @@ Nothing else is ever sent. A built-in check refuses any other message,
 so the tool cannot change mouse settings or firmware.
 
 Known limits:
-- The battery value of the AJ159 through the shared dock has so far
-  read as zero on Windows; the tool then shows "unknown" instead of
-  guessing a number.
-- The clock message has not yet been confirmed on a physical dock.
+- When the mouse sleeps or loses the radio link, the dock reports
+  "mouse offline" and the tool shows "unknown" instead of an old value.
+  Move the mouse to wake it.
 - Over Bluetooth the dock is not involved, so the clock is set only
   while the dock is plugged in by USB.
 
