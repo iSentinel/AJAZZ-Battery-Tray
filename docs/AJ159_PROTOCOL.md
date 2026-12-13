@@ -72,8 +72,8 @@ Proxmox host while it ran in a Windows VM):
 
 - `0xD0` with a page number 0..7 in byte 1 (button map, read page by
   page); all pages answered `01 00 f0 00 01 00 f1 00 01 00 f2 00 ...`.
-- `0x02` (no data, check byte `fd`) is followed by a full re-read and
-  factory settings: most likely "reset to defaults". Never send it.
+- `0x02` (no data, check byte `fd`) is "reset to defaults" (confirmed:
+  the owner pressed Reset in the program). Never send it.
 - The angle setting sent nothing to the mouse in two captures (web
   driver on Linux and the Windows program); still unknown.
 
