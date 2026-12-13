@@ -90,10 +90,15 @@ class ParserTests(unittest.TestCase):
 
     def test_mouse_status_flags_block_value(self):
         offline = reply(5, 1, 0, 77, 0, 1, 1, 2, 0, 0)
-        not_ready = reply(5, 0, 0, 77, 0, 0, 1, 2, 0, 0)
+        cannot_send = reply(5, 1, 0, 77, 0, 0, 0, 2, 0, 0)
         booting = reply(5, 1, 0, 77, 0, 0, 1, 2, 0, 1)
-        for answer in (offline, not_ready, booting):
+        for answer in (offline, cannot_send, booting):
             self.assertIsNone(protocol.parse_battery_reply(answer).percent)
+
+    def test_owner_aj159_linux_answer(self):
+        # Real answer from the owner's AJ159 dock on Linux (2026-12-13).
+        answer = reply(0, 0, 0, 0x5A, 1, 0, 1, 2)
+        self.assertEqual(protocol.parse_battery_reply(answer).percent, 90)
 
     def test_owner_aj159_zero_answer(self):
         # Prefix seen on the owner's AJ159: 05 00 00 00 01 00 01 02.
