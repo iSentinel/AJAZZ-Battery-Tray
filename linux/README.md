@@ -58,12 +58,34 @@ ajazz-linux --help               # all commands and options
 ajazz-linux list                 # show the dock interfaces found
 ajazz-linux battery              # read battery once through the dock
 ajazz-linux battery --bluetooth  # also show Bluetooth batteries
+ajazz-linux tray --bluetooth     # tray icon (see below)
 ajazz-linux sync-time            # set the dock clock to local time
 ajazz-linux -v battery           # same, with detailed messages
 ```
 
 `--bluetooth NAME` keeps only Bluetooth devices whose name contains
 `NAME`, for example `--bluetooth AJ159`.
+
+## Tray icon (KDE and other desktops)
+
+```sh
+sudo apt install python3-pyqt6        # or: pip install --user ".[tray]"
+ajazz-linux tray --bluetooth AJ159
+```
+
+The icon shows the charge on a colored badge: green above 20%, amber
+11-20%, red 10% or less, gray when there is no fresh value (then the
+number is the last charge the dock remembers, or "?"). Hover for all
+values; right-click for "Refresh now", "Sync dock clock now" and "Quit".
+The tray also sets the dock clock like the `daemon` command and accepts
+the same options. Do not run `tray` and the `daemon` service together.
+
+Start it automatically after login:
+
+```sh
+mkdir -p ~/.config/autostart
+cp desktop/ajazz-linux-tray.desktop ~/.config/autostart/
+```
 
 ## Run in the background
 
@@ -109,5 +131,6 @@ Code layout:
 - `ajazz_linux/hidraw.py`: finding the dock and Linux `hidraw` access.
 - `ajazz_linux/dock.py`: battery and clock actions.
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
-- `ajazz_linux/daemon.py`: background loop.
+- `ajazz_linux/daemon.py`: one polling round and the background loop.
+- `ajazz_linux/tray.py`: tray icon (PyQt6).
 - `ajazz_linux/cli.py`: command line options and help.

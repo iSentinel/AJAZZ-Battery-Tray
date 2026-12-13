@@ -56,10 +56,13 @@ class BatteryResult:
         percent: Charge level 1..100, or ``None`` when the answer
             does not contain a trustworthy value.
         reason: Short human-readable explanation, used in logs.
+        last_known: While the mouse sleeps, the last charge 1..100 the
+            dock remembers (may be out of date); otherwise ``None``.
     """
 
     percent: int | None
     reason: str
+    last_known: int | None = None
 
 
 def _check_length(length: int) -> None:
@@ -203,9 +206,10 @@ def _decode_mouse_status(reply: bytes) -> BatteryResult:
     if reply[5] != 0:
         # Seen on the AJ159: byte 5 is 1 while the mouse sleeps, and
         # byte 3 keeps the last charge the dock received.
+        last = reply[3] if 1 <= reply[3] <= 100 else None
         return BatteryResult(
             None, f"mouse status: mouse asleep or offline "
-                  f"(last known {reply[3]}%)")
+                  f"(last known {reply[3]}%)", last)
     checks = (
         (reply[6] != 1, "mouse status: mouse cannot send"),
         (reply[9] != 0, "mouse status: radio still starting"),

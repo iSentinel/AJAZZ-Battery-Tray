@@ -105,6 +105,7 @@ class ParserTests(unittest.TestCase):
         result = protocol.parse_battery_reply(reply(0, 0, 0, 0x64, 1, 1, 1, 2))
         self.assertIsNone(result.percent)
         self.assertIn("last known 100%", result.reason)
+        self.assertEqual(result.last_known, 100)
 
     def test_owner_aj159_zero_answer(self):
         # Prefix seen on the owner's AJ159: 05 00 00 00 01 00 01 02.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AJAZZ Battery Tray
+Comment=Mouse battery and dock clock for AJAZZ 8K dock mice
+Exec=ajazz-linux tray --bluetooth AJ
+Icon=input-mouse
+Terminal=false
+Categories=Utility;
+X-KDE-autostart-after=panel

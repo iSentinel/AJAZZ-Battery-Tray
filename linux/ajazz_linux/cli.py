@@ -24,6 +24,7 @@ examples:
   ajazz-linux battery --bluetooth AJ   also show Bluetooth devices named *AJ*
   ajazz-linux sync-time                set the dock screen clock now
   ajazz-linux daemon --interval 60     keep checking in the background
+  ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
 """
 
 
@@ -51,18 +52,32 @@ def build_parser() -> argparse.ArgumentParser:
     battery = commands.add_parser("battery", help="read battery level once")
     _add_bluetooth_option(battery)
     commands.add_parser("sync-time", help="set the dock clock to local time")
-    background = commands.add_parser(
-        "daemon", help="check battery and sync the clock periodically")
-    background.add_argument("--interval", type=float, default=60.0,
-                            help="seconds between battery checks "
-                                 "(default: 60)")
-    background.add_argument("--clock-interval", type=float, default=300.0,
-                            help="seconds between clock updates "
-                                 "(default: 300)")
-    background.add_argument("--no-clock", action="store_true",
-                            help="never change the dock clock")
-    _add_bluetooth_option(background)
+    _add_loop_options(commands.add_parser(
+        "daemon", help="check battery and sync the clock periodically"))
+    _add_loop_options(commands.add_parser(
+        "tray", help="show the battery as a tray icon (needs PyQt6)"))
     return parser
+
+
+def _add_loop_options(parser: argparse.ArgumentParser) -> None:
+    """Add options shared by the ``daemon`` and ``tray`` commands."""
+    parser.add_argument("--interval", type=float, default=60.0,
+                        help="seconds between battery checks (default: 60)")
+    parser.add_argument("--clock-interval", type=float, default=300.0,
+                        help="seconds between clock updates (default: 300)")
+    parser.add_argument("--no-clock", action="store_true",
+                        help="never change the dock clock")
+    _add_bluetooth_option(parser)
+
+
+def _loop_settings(args: argparse.Namespace) -> daemon.DaemonSettings:
+    """Turn ``daemon``/``tray`` options into settings for the loop."""
+    return daemon.DaemonSettings(
+        poll_interval=args.interval,
+        clock_interval=args.clock_interval,
+        sync_clock=not args.no_clock,
+        bluetooth_name=args.bluetooth,
+    )
 
 
 def setup_logging(verbose: bool, log_file: str | None) -> None:
@@ -116,13 +131,19 @@ def cmd_sync_time(_args: argparse.Namespace) -> int:
 
 def cmd_daemon(args: argparse.Namespace) -> int:
     """Start the background loop with the options given."""
-    daemon.run(daemon.DaemonSettings(
-        poll_interval=args.interval,
-        clock_interval=args.clock_interval,
-        sync_clock=not args.no_clock,
-        bluetooth_name=args.bluetooth,
-    ))
+    daemon.run(_loop_settings(args))
     return 0
+
+
+def cmd_tray(args: argparse.Namespace) -> int:
+    """Start the tray icon (PyQt6 is loaded only for this command)."""
+    try:
+        from ajazz_linux import tray
+    except ImportError as error:
+        logger.error("Tray needs PyQt6 ({}). Install it with "
+                     "'sudo apt install python3-pyqt6'.", error)
+        return 1
+    return tray.run(_loop_settings(args))
 
 
 COMMANDS = {
@@ -130,6 +151,7 @@ COMMANDS = {
     "battery": cmd_battery,
     "sync-time": cmd_sync_time,
     "daemon": cmd_daemon,
+    "tray": cmd_tray,
 }
 
 

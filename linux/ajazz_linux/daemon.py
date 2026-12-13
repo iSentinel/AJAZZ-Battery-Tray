@@ -7,6 +7,8 @@ Every polling interval the loop:
    after each clock interval (5 minutes by default);
 3. reads the mouse battery through the dock and over Bluetooth,
    and writes the results to the log.
+
+:func:`poll_once` does one such round and is also used by the tray icon.
 """
 
 import signal
@@ -63,28 +65,66 @@ class ClockSchedule:
             del self._last_sync[node]
 
 
-def _check_docks(settings: DaemonSettings, schedule: ClockSchedule) -> None:
-    """Run one round of clock sync and battery reading for every dock."""
+@dataclass(frozen=True)
+class Reading:
+    """One battery value prepared for display (log line or tray menu).
+
+    Attributes:
+        label: Where the value comes from, e.g. "2.4 GHz /dev/hidraw3"
+            or "Bluetooth AJ159 APEX".
+        percent: Fresh charge level, or ``None`` when unknown.
+        detail: Short explanation (why the value is unknown, etc.).
+        last_known: Older charge remembered by the dock while the mouse
+            sleeps, or ``None``.
+    """
+
+    label: str
+    percent: int | None
+    detail: str = ""
+    last_known: int | None = None
+
+
+def _read_docks(settings: DaemonSettings,
+                schedule: ClockSchedule) -> list[Reading]:
+    """Sync the clock when due and read the battery of every dock."""
     docks = hidraw.find_docks()
     schedule.forget_missing({str(d.node) for d in docks})
-    if not docks:
-        logger.info("Dock not found")
+    readings = []
     for device in docks:
         now = time.time()
         if settings.sync_clock and schedule.is_due(str(device.node), now):
             dock.sync_clock(device)
             schedule.mark_done(str(device.node), now)
         result = dock.read_battery(device)
-        if result.percent is None:
-            logger.info("{}: battery unknown ({})", device.node, result.reason)
+        readings.append(Reading(f"2.4 GHz {device.node}", result.percent,
+                                result.reason, result.last_known))
+    return readings
+
+
+def poll_once(settings: DaemonSettings,
+              schedule: ClockSchedule) -> list[Reading]:
+    """Collect every battery value once (dock first, then Bluetooth).
+
+    Used by both the background loop and the tray icon, so the two
+    always behave the same way.
+    """
+    readings = _read_docks(settings, schedule)
+    if settings.bluetooth_name is not None:
+        for item in bluetooth.read_batteries(settings.bluetooth_name):
+            readings.append(Reading(f"Bluetooth {item.name}", item.percent,
+                                    "BlueZ"))
+    return readings
+
+
+def log_readings(readings: list[Reading]) -> None:
+    """Write one log line per reading, or a note when nothing is found."""
+    if not readings:
+        logger.info("No dock or Bluetooth device found")
+    for item in readings:
+        if item.percent is None:
+            logger.info("{}: battery unknown ({})", item.label, item.detail)
         else:
-            logger.info("{}: battery {}%", device.node, result.percent)
-
-
-def _check_bluetooth(name_filter: str) -> None:
-    """Log battery levels of matching Bluetooth devices."""
-    for item in bluetooth.read_batteries(name_filter):
-        logger.info("Bluetooth {}: battery {}%", item.name, item.percent)
+            logger.info("{}: battery {}%", item.label, item.percent)
 
 
 def run(settings: DaemonSettings) -> None:
@@ -96,9 +136,7 @@ def run(settings: DaemonSettings) -> None:
     logger.info("Started: battery every {}s", settings.poll_interval)
     try:
         while True:
-            _check_docks(settings, schedule)
-            if settings.bluetooth_name is not None:
-                _check_bluetooth(settings.bluetooth_name)
+            log_readings(poll_once(settings, schedule))
             time.sleep(settings.poll_interval)
     except KeyboardInterrupt:
         logger.info("Stopped")
