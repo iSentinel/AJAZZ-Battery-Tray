@@ -119,6 +119,12 @@ all-zero rectangle (`a5 00 01 00 00 80 00 d9 00 00 00 00`) and 586
 zero data frames. No separate "back to the clock" command was seen.
 Our `ajazz-linux screen` command builds the same messages.
 
+Behaviour seen on the dock (2026-12-14, picture sent from Linux with
+`ajazz-linux screen --fill`): the uploaded picture is shown only while
+the mouse is active over 2.4 GHz. While the mouse sleeps the dock shows
+its own standard screen, and while the mouse is on the cable the dock
+shows only its connection screen. So no "restore" command is needed.
+
 ## Battery
 
 - 2.4 GHz dock: `0xF7` request, answer `00 00 00 <charge> 01 <sleep> 01 02`;
