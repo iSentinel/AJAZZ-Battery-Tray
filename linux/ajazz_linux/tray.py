@@ -22,6 +22,7 @@ from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from ajazz_linux import alerts, daemon, dock, hidraw, history
+from ajazz_linux.i18n import tr
 
 ICON_SIZE = 64
 GREEN, AMBER, RED, GRAY = "#2e9e44", "#e0a000", "#d03030", "#808080"
@@ -49,8 +50,8 @@ def describe(item: daemon.Reading) -> str:
     if item.percent is not None:
         return f"{item.label}: {item.percent}%"
     if item.last_known is not None:
-        return f"{item.label}: asleep, last {item.last_known}%"
-    return f"{item.label}: {item.detail or 'unknown'}"
+        return f"{item.label}: {tr('asleep', percent=item.last_known)}"
+    return f"{item.label}: {tr(item.detail or 'unknown')}"
 
 
 def draw_icon(text: str, color: str) -> QIcon:
@@ -126,9 +127,9 @@ class TrayApp(QObject):
             shown = main.percent or main.last_known
             text = "?" if shown is None else str(shown)
             self._icon.setIcon(draw_icon(text, badge_color(main.percent)))
-        lines = [describe(item) for item in readings] or ["No device found"]
+        lines = [describe(item) for item in readings] or [tr("no device")]
         if self._updated is not None:
-            lines.append(f"Updated {self._updated:%H:%M:%S}")
+            lines.append(tr("updated", time=f"{self._updated:%H:%M:%S}"))
         self._icon.setToolTip("AJAZZ battery\n" + "\n".join(lines))
         self._rebuild_menu(lines)
         self._notify(readings)
@@ -147,9 +148,9 @@ class TrayApp(QObject):
         for line in lines:
             self._menu.addAction(line).setEnabled(False)
         self._menu.addSeparator()
-        self._add_action("Refresh now", self.refresh)
-        self._add_action("Sync dock clock now", self._sync_clock)
-        self._add_action("Quit", QApplication.quit)
+        self._add_action(tr("refresh"), self.refresh)
+        self._add_action(tr("sync clock"), self._sync_clock)
+        self._add_action(tr("quit"), QApplication.quit)
 
     def _add_action(self, title: str, handler) -> None:
         """Add one clickable menu entry."""

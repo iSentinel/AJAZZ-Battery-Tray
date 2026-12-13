@@ -94,6 +94,10 @@ Warnings: a pop-up appears once when the charge drops to 50%, 25% and
 sleeping mouse is not reported as lost. After charging the warnings
 start over. The `daemon` writes the same warnings to its log.
 
+Language: the tray menu and pop-ups follow the desktop language
+(English, Russian or Ukrainian; others fall back to English). To force
+one, start it with e.g. `LANGUAGE=ru ajazz-linux tray`.
+
 History: every change of the charge is added to
 `~/.local/state/ajazz-linux/history.csv` (columns `time`, `device`,
 `percent`), both by the tray and by the `daemon`. The menu shows the
@@ -153,6 +157,7 @@ Code layout:
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
 - `ajazz_linux/alerts.py`: when to warn about low battery or a lost device.
 - `ajazz_linux/history.py`: battery history CSV file.
+- `ajazz_linux/i18n.py`: tray texts in English, Russian, Ukrainian.
 - `ajazz_linux/daemon.py`: one polling round and the background loop.
 - `ajazz_linux/tray.py`: tray icon (PyQt6).
 - `ajazz_linux/cli.py`: command line options and help.

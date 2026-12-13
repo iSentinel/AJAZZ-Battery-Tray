@@ -3,7 +3,11 @@
 import unittest
 
 from ajazz_linux.alerts import AlertTracker
+from ajazz_linux import i18n
 from ajazz_linux.daemon import Reading
+
+# Expected texts below are English, whatever the system language.
+i18n.set_language("en")
 
 MOUSE = "2.4 GHz /dev/hidraw3"
 

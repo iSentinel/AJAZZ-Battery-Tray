@@ -12,7 +12,11 @@ try:
 except ImportError:  # PyQt6 is optional
     tray = None
 
+from ajazz_linux import i18n  # noqa: E402
 from ajazz_linux.daemon import Reading  # noqa: E402
+
+# Expected texts below are English, whatever the system language.
+i18n.set_language("en")
 
 DOCK_ASLEEP = Reading("2.4 GHz /dev/hidraw3", None, "asleep", 99)
 BT_FRESH = Reading("Bluetooth AJ159 APEX", 100, "BlueZ")

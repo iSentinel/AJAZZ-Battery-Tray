@@ -19,6 +19,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ajazz_linux.i18n import tr
+
 if TYPE_CHECKING:  # only for type hints; avoids a circular import
     from ajazz_linux.daemon import Reading
 
@@ -49,7 +51,7 @@ class AlertTracker:
                     if (text := self._low_battery(item))]
         online = {item.label for item in readings if _is_online(item)}
         for label in sorted(self._online - online):
-            messages.append(f"{label}: connection lost")
+            messages.append(tr("connection lost", label=label))
         self._online = online
         return messages
 
@@ -67,7 +69,8 @@ class AlertTracker:
         if band is None or (warned is not None and band >= warned):
             return None
         self._warned[item.label] = band
-        return f"{item.label}: battery low ({item.percent}%)"
+        return tr("battery low", label=item.label,
+                  percent=item.percent)
 
     def _remember(self, label: str, band: int | None) -> None:
         """Store the level already warned for ``label`` (or forget it)."""
