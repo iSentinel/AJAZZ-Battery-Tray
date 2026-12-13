@@ -33,6 +33,19 @@ Known limits:
 
 Requires Python 3.10+ and `systemd` (for `busctl`).
 
+Easiest on Debian/Ubuntu: build and install the package. It also
+installs the udev rule, the menu entry for the tray and the user
+service file, so the manual steps below are not needed.
+
+```sh
+cd linux
+sh packaging/build_deb.sh            # creates dist/ajazz-linux_<version>_all.deb
+sudo apt install ./dist/ajazz-linux_*_all.deb
+```
+
+The same package is built by CI (artifact `ajazz-linux-deb`).
+Without the package:
+
 ```sh
 cd linux
 pip install --user .
