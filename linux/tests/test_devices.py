@@ -10,7 +10,8 @@ from pathlib import Path
 from ajazz_linux import bluetooth, cli, hidraw
 from ajazz_linux.daemon import ClockSchedule
 
-VENDOR_DESCRIPTOR = bytes.fromhex("06FFFF0902A101")
+# Real descriptor of the AJ159 dock command interface (interface 2).
+VENDOR_DESCRIPTOR = bytes.fromhex("06ffff0902a10109021580257f95407508b102c0")
 KEYBOARD_DESCRIPTOR = bytes.fromhex("05010906A101")
 
 

@@ -25,18 +25,23 @@ PRODUCT_ID = 0x5007
 # the battery and clock messages.
 INTERFACE_NUMBER = 2
 
-# Report ID used to read the battery answer back.
-BATTERY_REPLY_REPORT_ID = 0x05
+# The dock's command interface has a single 64-byte feature report
+# without a report ID (seen in the AJ159 dock descriptor on Linux).
+# On Linux we read it with report number 0: the kernel then keeps
+# byte 0 as 0x00 and puts the 64 data bytes at positions 1..64.
+# The Windows app asks for report 0x05 and gets 0x05 back in byte 0;
+# the data positions are the same, so both values are accepted.
+LINUX_READ_REPORT_ID = 0x00
+REPLY_REPORT_IDS = (0x00, 0x05)
 BATTERY_COMMAND = 0xF7
 CLOCK_COMMAND = 0x28
 # Fixed marker byte that the dock expects inside the clock message.
 CLOCK_MARKER = 0xD7
 
 # Allowed buffer sizes (report ID byte + message body).
+# 65 = 1 report ID byte + the dock's 64-byte feature report.
 MIN_REPORT_LENGTH = 65
 MAX_REPORT_LENGTH = 256
-# Buffer sizes tried by the Windows version, in the same order.
-BATTERY_REPORT_LENGTHS = (65, 67)
 
 # Years accepted in a clock message; anything else is a mistake.
 MIN_CLOCK_YEAR = 2020
@@ -84,11 +89,12 @@ def build_battery_request(length: int = MIN_REPORT_LENGTH) -> bytes:
 def build_battery_read_buffer(length: int = MIN_REPORT_LENGTH) -> bytearray:
     """Return an empty buffer for reading the battery answer.
 
-    The first byte tells the kernel which report to fetch (``0x05``).
+    The first byte tells the kernel which report to fetch; see
+    ``LINUX_READ_REPORT_ID`` for why it is zero.
     """
     _check_length(length)
     buffer = bytearray(length)
-    buffer[0] = BATTERY_REPLY_REPORT_ID
+    buffer[0] = LINUX_READ_REPORT_ID
     return buffer
 
 
@@ -206,12 +212,14 @@ def _range_check(value: int, source: str) -> BatteryResult:
 
 
 def parse_battery_reply(reply: bytes) -> BatteryResult:
-    """Decode the answer read with report ID ``0x05``.
+    """Decode the answer to the battery request.
 
     Two answer formats are known:
 
     * Mouse status (shared receivers): see :func:`_is_mouse_status_reply`.
-    * Short format: ``05 00 00 <percent> ...``.
+    * Short format: ``<id> 00 00 <percent> ...``.
+
+    Byte 0 is the report ID: ``00`` on Linux, ``05`` on Windows.
 
     Returns:
         A :class:`BatteryResult`; ``percent`` is ``None`` when the
@@ -219,7 +227,7 @@ def parse_battery_reply(reply: bytes) -> BatteryResult:
     """
     if len(reply) < 4:
         return BatteryResult(None, "answer too short")
-    if reply[0] != BATTERY_REPLY_REPORT_ID:
+    if reply[0] not in REPLY_REPORT_IDS:
         return BatteryResult(None, "unexpected report ID")
     if _is_mouse_status_reply(reply):
         return _decode_mouse_status(reply)

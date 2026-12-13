@@ -37,7 +37,12 @@ cd linux
 pip install --user .
 ```
 
-Allow your user to access the dock without `sudo`, then re-plug it:
+On Debian/Ubuntu the only dependency can also come from the system:
+`sudo apt install python3-loguru`.
+
+Allow your user to access the dock without `sudo`, then re-plug it.
+The rule gives access to the logged-in desktop user and to members
+of the `plugdev` group:
 
 ```sh
 sudo cp udev/70-ajazz-dock.rules /etc/udev/rules.d/

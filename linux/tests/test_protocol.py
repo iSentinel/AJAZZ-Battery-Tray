@@ -74,6 +74,13 @@ class ParserTests(unittest.TestCase):
         self.assertIsNone(percent_of(5, 0, 0, 0))
         self.assertIsNone(percent_of(5, 0, 0, 101))
 
+    def test_linux_report_id_zero(self):
+        self.assertEqual(percent_of(0, 0, 0, 55), 55)
+
+    def test_read_buffer_asks_for_report_zero(self):
+        buffer = protocol.build_battery_read_buffer()
+        self.assertEqual(bytes(buffer), bytes(65))
+
     def test_wrong_report_id(self):
         self.assertIsNone(percent_of(4, 0, 0, 50))
 

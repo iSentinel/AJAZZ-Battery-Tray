@@ -18,44 +18,31 @@ from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 BATTERY_REPLY_DELAY = 0.03
 
 
-def _query_once(
-    channel: FeatureChannel, length: int
-) -> protocol.BatteryResult:
-    """Send one battery request of ``length`` bytes and decode the answer."""
-    channel.send(protocol.build_battery_request(length))
+def _query_once(channel: FeatureChannel) -> protocol.BatteryResult:
+    """Send one battery request and decode the answer."""
+    channel.send(protocol.build_battery_request())
     time.sleep(BATTERY_REPLY_DELAY)
-    reply = channel.read(protocol.build_battery_read_buffer(length))
-    logger.debug("Battery answer ({} bytes): {}", length, reply[:12].hex(" "))
+    reply = channel.read(protocol.build_battery_read_buffer())
+    logger.debug("Battery answer: {}", reply[:12].hex(" "))
     return protocol.parse_battery_reply(reply)
 
 
 def read_battery(device: HidrawDevice) -> protocol.BatteryResult:
     """Ask the dock for the mouse battery level.
 
-    Tries the same buffer sizes as the Windows version and stops at
-    the first trustworthy answer.
-
     Args:
         device: Dock interface returned by :func:`hidraw.find_docks`.
 
     Returns:
-        The first valid result, otherwise the last failure reason.
+        The decoded result; ``percent`` is ``None`` with a reason when
+        the device could not be reached or the answer is not usable.
     """
-    result = protocol.BatteryResult(None, "no attempt made")
     try:
         with FeatureChannel(device.node) as channel:
-            for length in protocol.BATTERY_REPORT_LENGTHS:
-                try:
-                    result = _query_once(channel, length)
-                except OSError as error:
-                    result = protocol.BatteryResult(
-                        None, f"transfer failed ({length} bytes): {error}"
-                    )
-                logger.debug("{}: {}", device.node, result.reason)
-                if result.percent is not None:
-                    break
+            result = _query_once(channel)
     except OSError as error:
-        result = protocol.BatteryResult(None, f"cannot open device: {error}")
+        result = protocol.BatteryResult(None, f"transfer failed: {error}")
+    logger.debug("{}: {}", device.node, result.reason)
     return result
 
 
