@@ -47,7 +47,7 @@ class HidrawDevice:
 
     node: Path
     interface: int
-    product: int = 0x5007
+    product: int = protocol.DOCK_PRODUCT_ID
 
 
 def _ioctl_code(number: int, length: int) -> int:

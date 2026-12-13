@@ -128,14 +128,35 @@ class AskTests(unittest.TestCase):
         status = answer(0x00, {})
         echo = answer(0x80, {})
         channel = FakeChannel([status, echo, answer(0x80, {1: 2, 2: 3})])
-        result = device_info._ask(channel, 0x80)
+        result = device_info._ask(channel, 0x80, through_dock=False)
         self.assertEqual(result.text, "3.02")
         self.assertEqual(len(channel.sent), 1)
+
+    def test_through_dock_waits_for_ready_then_fetches(self, _sleep):
+        # Status replies from the capture: not ready, then ready.
+        not_ready = captured(bytes.fromhex("00 00 64 01 00 01 02"))
+        ready = captured(bytes.fromhex("01 00 64 01 00 01 02"))
+        reply = captured(bytes.fromhex("80 02 03 00 00 00 00 7f"))
+        channel = FakeChannel([not_ready, ready, reply])
+        result = device_info._ask(channel, 0x80, through_dock=True)
+        self.assertEqual(result.text, "3.02")
+        self.assertEqual([sent[1] for sent in channel.sent],
+                         [0x80, 0xF7, 0xF7, 0xFC])
+        self.assertTrue(all(protocol.is_approved_request(sent)
+                            for sent in channel.sent))
+
+    def test_through_dock_gives_up_without_ready(self, _sleep):
+        not_ready = captured(bytes.fromhex("00 00 64 01 01 01 02"))
+        attempts = device_info.DOCK_READY_ATTEMPTS
+        channel = FakeChannel([not_ready] * attempts)
+        result = device_info._ask(channel, 0xD4, through_dock=True)
+        self.assertIsNone(result.text)
+        self.assertNotIn(0xFC, [sent[1] for sent in channel.sent])
 
     def test_gives_up_after_all_reads(self, _sleep):
         attempts = device_info.INFO_READ_ATTEMPTS
         channel = FakeChannel([answer(0x00, {})] * attempts)
-        result = device_info._ask(channel, 0x80)
+        result = device_info._ask(channel, 0x80, through_dock=False)
         self.assertIsNone(result.text)
         self.assertEqual(len(channel.sent), 1)
         self.assertFalse(channel.replies)

@@ -25,8 +25,9 @@ VENDOR_ID = 0x3151
 # USB product IDs that use these messages, with a short connection
 # name. The AJ159 on a cable has the same command interface as the
 # dock (identical HID descriptors, checked 2026-12-13).
+DOCK_PRODUCT_ID = 0x5007
 PRODUCT_IDS = {
-    0x5007: "2.4 GHz",  # AJAZZ 2.4G 8K dock
+    DOCK_PRODUCT_ID: "2.4 GHz",  # AJAZZ 2.4G 8K dock
     0x4026: "USB cable",  # AJ159 APEX plugged in with a cable
 }
 # The dock has several USB interfaces; only number 2 understands
@@ -42,6 +43,11 @@ INTERFACE_NUMBER = 2
 LINUX_READ_REPORT_ID = 0x00
 REPLY_REPORT_IDS = (0x00, 0x05)
 BATTERY_COMMAND = 0xF7
+# "Hand me the mouse's answer": the 8K dock forwards a question to the
+# mouse over the radio; once its status shows "ready" (message byte 0,
+# buffer byte 1, becomes 1), this message makes the next read return
+# the mouse's answer. All other bytes are zero (web driver capture).
+FETCH_COMMAND = 0xFC
 CLOCK_COMMAND = 0x28
 # Fixed marker byte that the dock expects inside the clock message.
 CLOCK_MARKER = 0xD7
@@ -105,9 +111,22 @@ def build_battery_request(length: int = MIN_REPORT_LENGTH) -> bytes:
     Returns:
         ``00 F7 00 00 ...`` padded with zeros to ``length`` bytes.
     """
+    return _build_plain(BATTERY_COMMAND, length)
+
+
+def build_fetch_request(length: int = MIN_REPORT_LENGTH) -> bytes:
+    """Return the "hand me the mouse's answer" message.
+
+    Layout: ``00 FC 00 00 ...`` (see ``FETCH_COMMAND``).
+    """
+    return _build_plain(FETCH_COMMAND, length)
+
+
+def _build_plain(command: int, length: int) -> bytes:
+    """Return ``00 <command>`` padded with zeros to ``length``."""
     _check_length(length)
     report = bytearray(length)
-    report[1] = BATTERY_COMMAND
+    report[1] = command
     return bytes(report)
 
 
@@ -233,7 +252,7 @@ def is_approved_request(report: bytes) -> bool:
         return False
     if report[0] != 0:
         return False
-    if report[1] == BATTERY_COMMAND:
+    if report[1] in (BATTERY_COMMAND, FETCH_COMMAND):
         return _all_zero(report[2:])
     if report[1] == CLOCK_COMMAND:
         return _is_valid_clock(report)

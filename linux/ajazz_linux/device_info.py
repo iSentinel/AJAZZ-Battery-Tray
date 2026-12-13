@@ -5,8 +5,13 @@ answer is decoded here. None of these questions changes a setting.
 
 Answer layout (buffer byte 0 is the report ID, the 64-byte message
 starts at byte 1). A real answer repeats the question code in message
-byte 0. If it does not, the device answered something else (the 8K
-dock returns its battery status), and the answer is "no answer".
+byte 0. If it does not, the device answered something else, and
+the answer is "no answer".
+
+Through the 8K dock a question takes three steps (seen in the web
+driver capture): send the question, poll the dock status until it
+says "ready", then send ``protocol.FETCH_COMMAND`` and read the
+mouse's answer.
 
 Field positions come from a USB capture of the official AJAZZ web
 driver talking to the AJ159 on a cable (2026-12-13). Fields marked
@@ -27,6 +32,11 @@ from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 # answer right after asking; the extra reads cover a slow device.
 INFO_REPLY_DELAY = 0.08
 INFO_READ_ATTEMPTS = 5
+
+# Through the dock: how often and how many times to check whether the
+# mouse has answered over the radio (about one second in total).
+DOCK_READY_DELAY = 0.03
+DOCK_READY_ATTEMPTS = 30
 
 # Polling-rate codes of the AJ-series protocol (vendor table).
 RATE_CODES = {
@@ -132,13 +142,8 @@ def parse_info_reply(command: int, reply: bytes) -> InfoAnswer:
     return InfoAnswer(command, reply, DECODERS[command](body))
 
 
-def _ask(channel: FeatureChannel, command: int) -> InfoAnswer:
-    """Send one question once, then read until its answer appears.
-
-    Reads up to ``INFO_READ_ATTEMPTS`` times; returns the first
-    decoded answer, or the last "no answer" result.
-    """
-    channel.send(protocol.build_info_request(command))
+def _read_answer(channel: FeatureChannel, command: int) -> InfoAnswer:
+    """Read until the answer to ``command`` appears (or give up)."""
     for attempt in range(1, INFO_READ_ATTEMPTS + 1):
         time.sleep(INFO_REPLY_DELAY)
         reply = channel.read(protocol.build_battery_read_buffer())
@@ -149,6 +154,38 @@ def _ask(channel: FeatureChannel, command: int) -> InfoAnswer:
     return answer
 
 
+def _wait_dock_ready(channel: FeatureChannel) -> bool:
+    """Poll the dock status until it reports the mouse answer is ready.
+
+    The status (same message as the battery request) has 1 in buffer
+    byte 1 once the mouse has answered over the radio.
+    """
+    for _attempt in range(DOCK_READY_ATTEMPTS):
+        channel.send(protocol.build_battery_request())
+        time.sleep(DOCK_READY_DELAY)
+        status = channel.read(protocol.build_battery_read_buffer())
+        if status[1] == 1:
+            return True
+    return False
+
+
+def _ask(channel: FeatureChannel, command: int,
+         through_dock: bool) -> InfoAnswer:
+    """Send one question once and return its decoded answer.
+
+    On a cable the mouse answers directly. Through the 8K dock the web
+    driver waits for the dock's "ready" flag and then asks for the
+    mouse's answer with ``FETCH_COMMAND``; the same steps are used here.
+    """
+    channel.send(protocol.build_info_request(command))
+    if through_dock:
+        if not _wait_dock_ready(channel):
+            return InfoAnswer(command, b"", None,
+                              "no answer (mouse did not reply via dock)")
+        channel.send(protocol.build_fetch_request())
+    return _read_answer(channel, command)
+
+
 def read_info(device: HidrawDevice) -> list[InfoAnswer]:
     """Ask every read-only question once, in the web driver's order.
 
@@ -157,10 +194,11 @@ def read_info(device: HidrawDevice) -> list[InfoAnswer]:
         read) if the device stops responding.
     """
     answers: list[InfoAnswer] = []
+    through_dock = device.product == protocol.DOCK_PRODUCT_ID
     try:
         with FeatureChannel(device.node) as channel:
             for command in protocol.INFO_COMMANDS:
-                answers.append(_ask(channel, command))
+                answers.append(_ask(channel, command, through_dock))
     except OSError as error:
         logger.warning("{}: device info read failed: {}", device.node, error)
     return answers

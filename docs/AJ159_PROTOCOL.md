@@ -48,9 +48,24 @@ Polling rate codes: `01` 1000 Hz, `02` 500 Hz, `04` 250 Hz, `08` 125 Hz,
 `84` 2000 Hz, `82` 4000 Hz, `81` 8000 Hz (vendor table; byte 9 position
 confirmed by the owner switching the rate).
 
-The 8K dock does not answer these requests while the mouse is on the
-cable (it returns its battery status instead). Through the dock with
-the mouse on the radio: not yet tested.
+## Through the 8K dock (web driver capture with the dock)
+
+The dock forwards the same requests to the mouse over the radio, but
+the answer is not returned right away:
+
+1. SET the request (same format as on the cable).
+2. SET `F7` and GET the status, repeating until status byte 0 (the
+   "ready" flag) becomes `01`, e.g. `00 00 64 01 00 01 02` then
+   `01 00 64 01 00 01 02`.
+3. SET `FC` (all other bytes zero); the next GET returns the mouse's
+   answer, e.g. `80 02 03 00 00 00 00 7f` (firmware 3.02).
+
+Without steps 2 and 3 the dock only returns its battery status.
+
+Dock-only requests seen in the same capture (answered right away, not
+yet used by our tools): `F1` → `f1 df 06 00 00 00 00 0e`,
+`F0` → `f0 00 03 68 05 52 30 0f`, `FB` (looks like a pairing ID),
+`AD`, `F6`, `FE`; `D0` through `FC` looks like the button map.
 
 ## Messages the mouse sends by itself (interface 1, input report 05)
 
@@ -62,7 +77,10 @@ the mouse on the radio: not yet tested.
 ## Settings write seen (do not copy blindly)
 
 The web driver changes the polling rate with `0x53` (set mouse
-options) and sends the whole options block from its own state. In the
+options) and the DPI table with `0x54`, each time sending the whole
+block from its own state. In the dock capture the driver also wrote
+a DPI table with two extra stages (50 and 0) and set bit 7 of the
+polling rate byte (`0x81`). In the
 capture this also changed other fields (likely lighting colors and
 mode). Any future write support must read `0xD3` first and change
 only the needed byte.
