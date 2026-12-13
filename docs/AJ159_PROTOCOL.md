@@ -41,7 +41,7 @@ command followed only by zeros.
 | --- | --- | --- |
 | `0x8F` | identity (meaning unknown) | `8f db 06 00 00 06 00 70` |
 | `0x80` | firmware version | byte 2 major, byte 1 minor: `3.02` |
-| `0xD3` | mouse options | byte 9 polling rate code; bytes 40-47 four 16-bit sleep timers (20/5, unit unknown); byte 52 lift-off code (1 = 2 mm) |
+| `0xD3` | mouse options | byte 9 polling rate code; byte 12 ultra-fast mode (`04` on, `00` off); bytes 40-47 four 16-bit sleep timers (20/5, unit unknown); byte 52 lift-off code (1 = 2 mm) |
 | `0xD4` | DPI table | byte 2 active stage (0-based), byte 3 stage count, bytes 8-23 DPI values (16-bit, low byte first): 400, 800, 1200, 1600, 2400, 3200 |
 
 Polling rate codes: `01` 1000 Hz, `02` 500 Hz, `04` 250 Hz, `08` 125 Hz,
@@ -66,6 +66,16 @@ Dock-only requests seen in the same capture (answered right away, not
 yet used by our tools): `F1` → `f1 df 06 00 00 00 00 0e`,
 `F0` → `f0 00 03 68 05 52 30 0f`, `FB` (looks like a pairing ID),
 `AD`, `F6`, `FE`; `D0` through `FC` looks like the button map.
+
+Other requests seen with the official Windows program (capture on the
+Proxmox host while it ran in a Windows VM):
+
+- `0xD0` with a page number 0..7 in byte 1 (button map, read page by
+  page); all pages answered `01 00 f0 00 01 00 f1 00 01 00 f2 00 ...`.
+- `0x02` (no data, check byte `fd`) is followed by a full re-read and
+  factory settings: most likely "reset to defaults". Never send it.
+- The angle setting sent nothing to the mouse in two captures (web
+  driver on Linux and the Windows program); still unknown.
 
 ## Messages the mouse sends by itself (interface 1, input report 05)
 

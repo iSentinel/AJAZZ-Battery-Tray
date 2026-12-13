@@ -44,6 +44,9 @@ RATE_CODES = {
     0x84: 2000, 0x82: 4000, 0x81: 8000,
 }
 
+# Bit set in mouse options byte 12 while "ultra-fast mode" is on.
+ULTRA_FAST_FLAG = 0x04
+
 # Lift-off distance codes (mouse options, message byte 52).
 LIFT_OFF_MM = {0: 1, 1: 2, 2: 3}
 
@@ -82,17 +85,20 @@ def _firmware(body: bytes) -> str:
 
 
 def _mouse_options(body: bytes) -> str:
-    """Polling rate (byte 9), sleep timers (40..47), lift-off (52).
+    """Polling rate (9), ultra-fast mode (12), sleep (40..47), lift-off (52).
 
     Polling rate position confirmed: in the capture the owner switched
-    the rate and only byte 9 changed (01 -> 02 -> 08 -> 01).
+    the rate and only byte 9 changed (01 -> 02 -> 08 -> 01). Ultra-fast
+    mode confirmed with the official Windows program: byte 12 is 04
+    when on and 00 when off.
     """
     hertz = RATE_CODES.get(body[9])
     rate = f"{hertz} Hz" if hertz else f"code 0x{body[9]:02X}"
     bt_idle, bt_deep, radio_idle, radio_deep = struct.unpack_from(
         "<4H", body, 40)
     lift = LIFT_OFF_MM.get(body[52], f"code {body[52]}")
-    return (f"polling rate {rate}; sleep timers "
+    fast = "on" if body[12] & ULTRA_FAST_FLAG else "off"
+    return (f"polling rate {rate}; ultra-fast mode {fast}; sleep timers "
             f"2.4 GHz {radio_idle}/{radio_deep}, BT {bt_idle}/{bt_deep} "
             f"(unit unconfirmed); lift-off {lift} mm")
 
