@@ -9,6 +9,7 @@ Every polling interval the loop:
    and writes the results to the log.
 """
 
+import signal
 import time
 from dataclasses import dataclass, field
 
@@ -88,6 +89,9 @@ def _check_bluetooth(name_filter: str) -> None:
 
 def run(settings: DaemonSettings) -> None:
     """Repeat the checks forever; stop with Ctrl+C or ``systemctl stop``."""
+    # systemd stops services with SIGTERM; treat it like Ctrl+C so the
+    # loop ends cleanly and the last log lines are written.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     schedule = ClockSchedule(settings.clock_interval)
     logger.info("Started: battery every {}s", settings.poll_interval)
     try:
@@ -97,4 +101,4 @@ def run(settings: DaemonSettings) -> None:
                 _check_bluetooth(settings.bluetooth_name)
             time.sleep(settings.poll_interval)
     except KeyboardInterrupt:
-        logger.info("Stopped by user")
+        logger.info("Stopped")

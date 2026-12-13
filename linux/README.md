@@ -8,8 +8,8 @@ AJAZZ Battery Tray.
 
 Status: **first version.** Tested on 2026-12-13 with an AJ159 APEX and
 its 8K dock on Debian 13 (kernel 6.12): battery over 2.4 GHz read
-correctly (89-100%), dock clock set correctly. Bluetooth, AJ179 and
-AULA L99 are not tested yet.
+correctly (89-100%), dock clock set correctly, Bluetooth battery read
+through BlueZ (100%). AJ179 and AULA L99 are not tested yet.
 
 ## What it does
 
@@ -88,6 +88,10 @@ Edit `ExecStart` in the service file to change them.
   rule and re-plug the dock.
 - **Battery "unknown"**: wake the mouse (move it) and try again.
   Run with `-v` to see the raw answer and the reason.
+- **No Bluetooth line**: check that the mouse is paired and connected
+  (`bluetoothctl info`) and that "Battery Percentage" is listed there.
+  While the mouse is on Bluetooth, the 2.4 GHz line shows "unknown"
+  with the last charge the dock remembers.
 - **Permission denied**: the udev rule is missing or the dock was not
   re-plugged after installing it.
 
