@@ -11,7 +11,7 @@ import sys
 
 from loguru import logger
 
-from ajazz_linux import daemon, device_info, dock, hidraw, protocol
+from ajazz_linux import daemon, device_info, dock, hidraw, protocol, screen
 
 DESCRIPTION = """\
 Battery monitor and clock sync for AJAZZ mice with the 8K dock
@@ -27,6 +27,8 @@ examples:
   ajazz-linux battery --json           the same values as JSON
   ajazz-linux sync-time                set the dock screen clock now
   ajazz-linux info --raw               firmware, options, DPI (read only)
+  ajazz-linux screen --fill            test: colored rectangle on the dock
+  ajazz-linux screen --text "90%"      show text on the dock screen
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
 """
@@ -65,11 +67,35 @@ def build_parser() -> argparse.ArgumentParser:
                      "(read only, changes nothing)")
     info.add_argument("--raw", action="store_true",
                       help="also print every answer as hex bytes")
+    _add_screen_parser(commands)
     _add_loop_options(commands.add_parser(
         "daemon", help="check battery and sync the clock periodically"))
     _add_loop_options(commands.add_parser(
         "tray", help="show the battery as a tray icon (needs PyQt6)"))
     return parser
+
+
+def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
+    """Add the ``screen`` command and its options."""
+    parser = commands.add_parser(
+        "screen", help="draw a small picture on the dock screen "
+                       "(changes what the dock shows)")
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--text", help="digits, spaces and %% to draw")
+    what.add_argument("--fill", action="store_true",
+                      help="draw a solid rectangle (simple test)")
+    for name, default, text in (
+            ("--top", 28, "first screen row"),
+            ("--left", 34, "first screen column"),
+            ("--width", 51, "rectangle width for --fill"),
+            ("--height", 55, "rectangle height for --fill"),
+            ("--scale", 4, "size of one font dot in pixels for --text")):
+        parser.add_argument(name, type=int, default=default,
+                            help=f"{text} (default: {default})")
+    parser.add_argument("--color", default="00FF00",
+                        help="RRGGBB color (default: 00FF00)")
+    parser.add_argument("--background", default="000000",
+                        help="RRGGBB background (default: 000000)")
 
 
 def _add_loop_options(parser: argparse.ArgumentParser) -> None:
@@ -169,6 +195,35 @@ def cmd_info(args: argparse.Namespace) -> int:
     return 0
 
 
+def _picture(args: argparse.Namespace) -> tuple[int, int, bytes]:
+    """Build the picture asked for on the command line."""
+    if args.fill:
+        pixels = screen.rgb565(args.color) * (args.width * args.height)
+        return args.width, args.height, pixels
+    return screen.render_text(args.text, args.scale, args.color,
+                              args.background)
+
+
+def cmd_screen(args: argparse.Namespace) -> int:
+    """Send a picture to every dock found."""
+    docks = [device for device in hidraw.find_docks()
+             if device.product == protocol.DOCK_PRODUCT_ID]
+    if not docks:
+        return _no_dock_message()
+    try:
+        width, height, pixels = _picture(args)
+        messages = screen.build_messages(args.top, args.left, width,
+                                         height, pixels)
+    except ValueError as error:
+        logger.error("Cannot draw this: {}", error)
+        return 1
+    if not protocol.is_approved_request(messages[0]):
+        logger.error("Rectangle does not fit on the screen")
+        return 1
+    results = [screen.show(device, messages) for device in docks]
+    return 0 if all(results) else 1
+
+
 def cmd_daemon(args: argparse.Namespace) -> int:
     """Start the background loop with the options given."""
     daemon.run(_loop_settings(args))
@@ -191,6 +246,7 @@ COMMANDS = {
     "battery": cmd_battery,
     "sync-time": cmd_sync_time,
     "info": cmd_info,
+    "screen": cmd_screen,
     "daemon": cmd_daemon,
     "tray": cmd_tray,
 }

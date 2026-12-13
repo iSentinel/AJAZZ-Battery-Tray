@@ -62,6 +62,15 @@ INFO_COMMANDS = {
     0xD3: "mouse options",
     0xD4: "DPI table",
 }
+# Dock screen picture upload (official Windows program, USB capture):
+# a header with the size and the screen rectangle, then data frames.
+PICTURE_HEADER_COMMAND = 0xA5
+PICTURE_DATA_COMMAND = 0x25
+# Data bytes carried by one picture data frame.
+PICTURE_CHUNK = 56
+# Largest rectangle edge accepted (the screen is at least 126 x 123).
+MAX_PICTURE_EDGE = 240
+
 # Position of the check byte inside the 64-byte message (see
 # :func:`info_checksum`). Buffer index is one more (report ID first).
 INFO_CHECK_INDEX = 7
@@ -240,11 +249,46 @@ def _is_valid_info(report: bytes) -> bool:
     return report[check] == info_checksum(report)
 
 
+def _picture_size(top: int, left: int, bottom: int, right: int) -> int:
+    """Bytes in a picture rectangle (2 per pixel); 0 if it is invalid."""
+    if not (0 <= top < bottom <= MAX_PICTURE_EDGE
+            and 0 <= left < right <= MAX_PICTURE_EDGE):
+        return 0
+    return (bottom - top) * (right - left) * 2
+
+
+def _is_valid_picture_header(report: bytes) -> bool:
+    """Check a picture header: fixed bytes, size matching the rectangle."""
+    body = report[1:]
+    size = body[4] | (body[5] << 8)
+    if bytes(body[1:4]) != b"\x00\x01\x00" or body[6] != 0:
+        return False
+    if size == 0 or size != _picture_size(*body[8:12]):
+        return False
+    if not _all_zero(body[12:]):
+        return False
+    return body[INFO_CHECK_INDEX] == info_checksum(report)
+
+
+def _is_valid_picture_data(report: bytes) -> bool:
+    """Check a picture data frame: fixed bytes, length, zero padding."""
+    body = report[1:]
+    length = body[6]
+    if bytes(body[1:4]) != b"\x00\x01\x00":
+        return False
+    if not 1 <= length <= PICTURE_CHUNK:
+        return False
+    if not _all_zero(body[8 + length:]):
+        return False
+    return body[INFO_CHECK_INDEX] == info_checksum(report)
+
+
 def is_approved_request(report: bytes) -> bool:
     """Final safety check before anything is sent to the dock.
 
-    Only a zero-filled battery request, a well-formed clock message
-    or a well-formed read-only question passes. Everything else is
+    Only a zero-filled battery request, a well-formed clock message,
+    a well-formed read-only question or a well-formed dock screen
+    picture message passes. Everything else is
     refused, so a bug elsewhere cannot send a random command (which
     could change device settings).
     """
@@ -258,6 +302,10 @@ def is_approved_request(report: bytes) -> bool:
         return _is_valid_clock(report)
     if report[1] in INFO_COMMANDS:
         return _is_valid_info(report)
+    if report[1] == PICTURE_HEADER_COMMAND:
+        return _is_valid_picture_header(report)
+    if report[1] == PICTURE_DATA_COMMAND:
+        return _is_valid_picture_data(report)
     return False
 
 

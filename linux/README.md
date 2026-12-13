@@ -88,6 +88,12 @@ refuses every other message. The AJ159 answers on a USB cable; the
 8K dock does not pass these questions on and the line says
 "no answer". `--raw` prints the bytes so they can be studied.
 
+`screen` draws on the 8K dock screen (this changes what the dock
+shows): `--fill` draws a solid rectangle as a simple test, `--text
+"90%"` draws digits with a built-in dot font. Position and colors are
+options; see `ajazz-linux screen --help`. The message format is the one
+the official AJAZZ program uses (see `docs/AJ159_PROTOCOL.md`).
+
 ## Tray icon (KDE and other desktops)
 
 ```sh
@@ -167,6 +173,7 @@ Code layout:
 - `ajazz_linux/hidraw.py`: finding the dock and Linux `hidraw` access.
 - `ajazz_linux/dock.py`: battery and clock actions.
 - `ajazz_linux/device_info.py`: read-only device information.
+- `ajazz_linux/screen.py`: pictures on the dock screen.
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
 - `ajazz_linux/alerts.py`: when to warn about low battery or a lost device.
 - `ajazz_linux/history.py`: battery history CSV file.

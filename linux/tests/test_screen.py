@@ -1,0 +1,67 @@
+"""Tests for the dock screen picture messages."""
+
+import unittest
+
+from ajazz_linux import protocol, screen
+
+
+class PictureMessageTests(unittest.TestCase):
+    """Messages must match the official program byte for byte."""
+
+    def setUp(self):
+        # The owner's first drawing: 51 x 55 at row 28, column 34.
+        pixels = b"\xff\xff" * (51 * 55)
+        self.messages = screen.build_messages(28, 34, 51, 55, pixels)
+
+    def test_header_matches_capture(self):
+        expected = bytes.fromhex("a5 00 01 00 ea 15 00 5a 1c 22 53 55")
+        self.assertEqual(self.messages[0][1:13], expected)
+        self.assertFalse(any(self.messages[0][13:]))
+
+    def test_frames_match_capture(self):
+        self.assertEqual(len(self.messages), 1 + 101)
+        self.assertEqual(self.messages[1][1:9],
+                         bytes.fromhex("25 00 01 00 00 00 38 a1"))
+        self.assertEqual(self.messages[-1][1:9],
+                         bytes.fromhex("25 00 01 00 64 00 0a 6b"))
+
+    def test_every_message_passes_safety_check(self):
+        self.assertTrue(all(protocol.is_approved_request(message)
+                            for message in self.messages))
+
+    def test_damaged_messages_are_refused(self):
+        wrong_size = bytearray(self.messages[0])
+        wrong_size[5] ^= 1
+        too_long = bytearray(self.messages[1])
+        too_long[7] = 57
+        stray = bytearray(self.messages[-1])
+        stray[60] = 1
+        for report in (wrong_size, too_long, stray):
+            self.assertFalse(protocol.is_approved_request(bytes(report)))
+
+    def test_rectangle_off_screen_is_refused(self):
+        header = screen.build_messages(230, 0, 50, 20, b"\0\0" * 1000)[0]
+        self.assertFalse(protocol.is_approved_request(header))
+
+
+class DrawingTests(unittest.TestCase):
+    """Colors and the dot font."""
+
+    def test_rgb565_matches_capture(self):
+        # The owner's red was sent as e8 a2.
+        self.assertEqual(screen.rgb565("E81410"), b"\xe8\xa2")
+        self.assertEqual(screen.rgb565("FFFFFF"), b"\xff\xff")
+
+    def test_text_size(self):
+        width, height, pixels = screen.render_text("90%", 2, "FFFFFF",
+                                                   "000000")
+        self.assertEqual((width, height), ((3 * 6 - 1) * 2, 14))
+        self.assertEqual(len(pixels), width * height * 2)
+
+    def test_unknown_character(self):
+        with self.assertRaises(ValueError):
+            screen.render_text("A", 1, "FFFFFF", "000000")
+
+
+if __name__ == "__main__":
+    unittest.main()
