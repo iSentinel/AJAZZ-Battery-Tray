@@ -6,23 +6,25 @@ system D-Bus as ``org.bluez.Battery1.Percentage``. We only ask BlueZ
 for that value; nothing is sent to the mouse.
 
 The ``busctl`` tool (part of systemd) is used to talk to D-Bus, so no
-extra Python packages are needed.
+extra Python packages are needed. Properties are read one device at a
+time: asking BlueZ for all objects at once in JSON form fails on some
+systems ("Failed to create new json object").
 """
 
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 
 from loguru import logger
 
-BUSCTL_COMMAND = (
-    "busctl", "--system", "--json=short", "call",
-    "org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
-    "GetManagedObjects",
-)
+BUSCTL = ("busctl", "--system")
 BUSCTL_TIMEOUT = 10  # seconds
+BLUEZ_SERVICE = "org.bluez"
 DEVICE_INTERFACE = "org.bluez.Device1"
 BATTERY_INTERFACE = "org.bluez.Battery1"
+# Object path of a remote device, e.g. /org/bluez/hci0/dev_AA_BB_...
+DEVICE_PATH = re.compile(r"^/org/bluez/hci\d+/dev_[0-9A-Fa-f_]+$")
 
 
 @dataclass(frozen=True)
@@ -38,35 +40,56 @@ class BluetoothBattery:
     percent: int
 
 
-def _value(properties: dict, key: str, default=None):
-    """Unwrap one D-Bus property: busctl gives ``{"type": .., "data": ..}``."""
-    item = properties.get(key)
-    return item["data"] if isinstance(item, dict) else default
+def _busctl(*args: str) -> str:
+    """Run ``busctl --system <args>`` and return its output.
 
-
-def parse_managed_objects(text: str) -> list[BluetoothBattery]:
-    """Pick connected devices with a battery from ``busctl`` JSON output.
-
-    Args:
-        text: Output of the ``GetManagedObjects`` call in JSON form.
-
-    Returns:
-        One entry per connected device that publishes a battery level.
+    Raises:
+        OSError, subprocess.SubprocessError: If busctl is missing,
+            times out or reports an error.
     """
-    objects = json.loads(text)["data"][0]
-    batteries = []
-    for interfaces in objects.values():
-        device = interfaces.get(DEVICE_INTERFACE)
-        battery = interfaces.get(BATTERY_INTERFACE)
-        if device is None or battery is None:
-            continue
-        if not _value(device, "Connected", False):
-            continue
-        name = _value(device, "Alias") or _value(device, "Name", "unknown")
-        batteries.append(
-            BluetoothBattery(name, int(_value(battery, "Percentage", 0)))
-        )
-    return batteries
+    return subprocess.run(
+        BUSCTL + args, capture_output=True, text=True,
+        check=True, timeout=BUSCTL_TIMEOUT,
+    ).stdout
+
+
+def parse_device_paths(text: str) -> list[str]:
+    """Pick remote device paths from ``busctl --list tree`` output."""
+    return [line.strip() for line in text.splitlines()
+            if DEVICE_PATH.match(line.strip())]
+
+
+def parse_property_values(text: str) -> list:
+    """Unwrap ``busctl --json=short get-property`` output.
+
+    busctl prints one JSON object per property, for example
+    ``{"type":"y","data":100}``; this returns the ``data`` values.
+    """
+    return [json.loads(line)["data"] for line in text.splitlines() if line]
+
+
+def _get(path: str, interface: str, *names: str) -> list:
+    """Read one or more properties of ``interface`` on ``path``."""
+    output = _busctl("--json=short", "get-property",
+                     BLUEZ_SERVICE, path, interface, *names)
+    return parse_property_values(output)
+
+
+def _read_device(path: str) -> BluetoothBattery | None:
+    """Return the battery of one device, or ``None`` if not available.
+
+    Devices that are not connected or have no battery service are
+    skipped quietly; BlueZ reports an error for a missing battery.
+    """
+    alias, connected = _get(path, DEVICE_INTERFACE, "Alias", "Connected")
+    if not connected:
+        return None
+    try:
+        (percent,) = _get(path, BATTERY_INTERFACE, "Percentage")
+    except subprocess.CalledProcessError:
+        logger.debug("{}: no battery information", alias)
+        return None
+    return BluetoothBattery(alias, int(percent))
 
 
 def read_batteries(name_filter: str | None = None) -> list[BluetoothBattery]:
@@ -81,15 +104,12 @@ def read_batteries(name_filter: str | None = None) -> list[BluetoothBattery]:
         Bluetooth may simply be switched off.
     """
     try:
-        output = subprocess.run(
-            BUSCTL_COMMAND, capture_output=True, text=True,
-            check=True, timeout=BUSCTL_TIMEOUT,
-        ).stdout
-        batteries = parse_managed_objects(output)
-    except (OSError, subprocess.SubprocessError,
-            ValueError, KeyError) as error:
+        paths = parse_device_paths(_busctl("--list", "tree", BLUEZ_SERVICE))
+        found = [_read_device(path) for path in paths]
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
         logger.warning("Cannot read Bluetooth batteries: {}", error)
         return []
+    batteries = [item for item in found if item is not None]
     if name_filter:
         wanted = name_filter.lower()
         batteries = [b for b in batteries if wanted in b.name.lower()]

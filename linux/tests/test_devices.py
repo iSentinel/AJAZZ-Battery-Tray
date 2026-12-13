@@ -1,7 +1,6 @@
 """Tests for dock discovery, Bluetooth parsing, scheduling and the CLI."""
 
 import io
-import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -54,27 +53,23 @@ class DiscoveryTests(unittest.TestCase):
 
 
 class BluetoothTests(unittest.TestCase):
-    """Parsing of BlueZ object list returned by busctl."""
+    """Parsing of busctl output for BlueZ devices."""
 
-    def test_connected_devices_with_battery(self):
-        def prop(value):
-            return {"type": "v", "data": value}
-        objects = {
-            "/org/bluez/hci0/dev_A": {
-                "org.bluez.Device1": {"Alias": prop("AJ159 APEX"),
-                                      "Connected": prop(True)},
-                "org.bluez.Battery1": {"Percentage": prop(64)},
-            },
-            "/org/bluez/hci0/dev_B": {
-                "org.bluez.Device1": {"Alias": prop("Headset"),
-                                      "Connected": prop(False)},
-                "org.bluez.Battery1": {"Percentage": prop(20)},
-            },
-            "/org/bluez/hci0": {"org.bluez.Adapter1": {}},
-        }
-        text = json.dumps({"type": "a{oa{sa{sv}}}", "data": [objects]})
-        self.assertEqual(bluetooth.parse_managed_objects(text),
-                         [bluetooth.BluetoothBattery("AJ159 APEX", 64)])
+    def test_device_paths(self):
+        tree = ("/\n/org\n/org/bluez\n/org/bluez/hci0\n"
+                "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF\n"
+                "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF/service000a\n")
+        self.assertEqual(bluetooth.parse_device_paths(tree),
+                         ["/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"])
+
+    def test_property_values(self):
+        # Real output for the AJ159 APEX over Bluetooth (2026-12-13).
+        text = ('{"type":"s","data":"AJ159 APEX"}\n'
+                '{"type":"b","data":true}\n')
+        self.assertEqual(bluetooth.parse_property_values(text),
+                         ["AJ159 APEX", True])
+        battery = '{"type":"y","data":100}\n'
+        self.assertEqual(bluetooth.parse_property_values(battery), [100])
 
 
 class ScheduleTests(unittest.TestCase):
