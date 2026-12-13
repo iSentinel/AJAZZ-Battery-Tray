@@ -88,7 +88,11 @@ def _mouse_options(body: bytes) -> str:
 
 
 def _dpi_table(body: bytes) -> str:
-    """Active stage (byte 2), stage count (byte 3), DPI list (8..23)."""
+    """Active stage (byte 2), stage count (byte 3), DPI list (8..23).
+
+    Active stage confirmed: pressing the DPI button moved byte 2
+    through 3, 4, 5, 0, 1, 2 with six stages (capture, 2026-12-13).
+    """
     count = min(body[3], 8)
     values = struct.unpack_from(f"<{count}H", body, 8)
     listed = ", ".join(str(value) for value in values)

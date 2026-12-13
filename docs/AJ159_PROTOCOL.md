@@ -1,0 +1,76 @@
+# AJ159 APEX: what the device answers (hardware evidence)
+
+Collected on Linux on 2026-12-13 with the owner's AJ159 APEX, its
+AJAZZ 2.4G 8K dock and the official AJAZZ web driver in Chrome
+(USB capture with `usbmon`). Only read requests were sent by our
+tools; the two settings writes listed below were made by the owner in
+the web driver.
+
+## USB identities of one mouse
+
+| Connection | USB ID | Notes |
+| --- | --- | --- |
+| 2.4 GHz dock | `3151:5007` | dock "AJAZZ 2.4G 8K", bcdDevice 3.00 |
+| USB cable | `3151:4026` | "AJAZZ AJ159 APEX", bcdDevice 3.02, 1000 Hz on cable |
+| Bluetooth | `3151:402C` | BlueZ modalias; Battery Service 0x180F |
+
+The dock and the cable mouse have byte-identical HID descriptors:
+interface 0 mouse, interface 1 keyboard/consumer plus input report
+ID 05, interface 2 vendor page `FFFF` usage 2 with one 64-byte feature
+report without a report ID.
+
+## Message format (interface 2, feature report)
+
+SET_FEATURE a 64-byte message, then GET_FEATURE the answer.
+
+```
+byte 0     command
+bytes 1-6  parameters (all zero for the read requests below)
+byte 7     check byte = (0xFF - sum(bytes 0..6)) & 0xFF
+bytes 8-63 data
+```
+
+Example: firmware request `80 00 00 00 00 00 00 7F 00 ...`.
+The answer repeats the command in byte 0. A check byte at byte 63
+(as some open-source notes describe) makes the mouse answer with the
+command followed only by zeros.
+
+## Read requests used by the web driver
+
+| Code | Meaning | Answer (AJ159 on cable) |
+| --- | --- | --- |
+| `0x8F` | identity (meaning unknown) | `8f db 06 00 00 06 00 70` |
+| `0x80` | firmware version | byte 2 major, byte 1 minor: `3.02` |
+| `0xD3` | mouse options | byte 9 polling rate code; bytes 40-47 four 16-bit sleep timers (20/5, unit unknown); byte 52 lift-off code (1 = 2 mm) |
+| `0xD4` | DPI table | byte 2 active stage (0-based), byte 3 stage count, bytes 8-23 DPI values (16-bit, low byte first): 400, 800, 1200, 1600, 2400, 3200 |
+
+Polling rate codes: `01` 1000 Hz, `02` 500 Hz, `04` 250 Hz, `08` 125 Hz,
+`84` 2000 Hz, `82` 4000 Hz, `81` 8000 Hz (vendor table; byte 9 position
+confirmed by the owner switching the rate).
+
+The 8K dock does not answer these requests while the mouse is on the
+cable (it returns its battery status instead). Through the dock with
+the mouse on the radio: not yet tested.
+
+## Messages the mouse sends by itself (interface 1, input report 05)
+
+| Bytes | Meaning |
+| --- | --- |
+| `05 0c NN 00` | DPI button pressed, new active stage `NN` (0-based) |
+| `05 0f 01 00` then `05 0f 00 00` | busy, then ready (after a DPI change or a settings write) |
+
+## Settings write seen (do not copy blindly)
+
+The web driver changes the polling rate with `0x53` (set mouse
+options) and sends the whole options block from its own state. In the
+capture this also changed other fields (likely lighting colors and
+mode). Any future write support must read `0xD3` first and change
+only the needed byte.
+
+## Battery
+
+- 2.4 GHz dock: `0xF7` request, answer `00 00 00 <charge> 01 <sleep> 01 02`;
+  byte 5 is 0 while the mouse is awake and 1 while it sleeps (the
+  dock then keeps the last charge).
+- Cable: `0xF7` is answered with `f7` and zeros (no charge).
+- Bluetooth: standard Battery Service.
