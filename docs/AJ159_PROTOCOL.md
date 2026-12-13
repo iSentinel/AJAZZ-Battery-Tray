@@ -97,22 +97,24 @@ only the needed byte.
 
 ## Dock screen picture (official Windows program, 2026-12-14)
 
-The program sends a drawing to the dock as a region upload, all on
-interface 2 as 64-byte SET_FEATURE messages with the usual check byte:
+The program sends a drawing to the dock as a rectangle upload, all on
+interface 2 as 64-byte SET_FEATURE messages with the usual check byte.
+Confirmed with two drawings (a black-and-white circle, then a red
+square added in the lower right corner):
 
-1. Header `a5 00 01 00 <size LE16> 00 <check> <a> <b> <c> <d> 00 ...`,
-   e.g. `a5 00 01 00 ea 15 00 5a 1c 22 53 55`: size 5610 bytes; bytes
-   8-11 look like the screen rectangle (28, 34, 83, 85; which pair is
-   rows and which is columns is not confirmed). The dock answers
-   `a5 01 00 00 00 00 00 00 1c 22 53 55` (byte 1 = 1, accepted).
+1. Header `a5 00 01 00 <size LE16> 00 <check> <top> <left> <bottom> <right> 00 ...`.
+   Examples: `a5 00 01 00 ea 15 00 5a 1c 22 53 55` (5610 bytes,
+   rows 28..82, columns 34..84) and `a5 00 01 00 48 44 00 cd 1c 22 7b 7e`
+   (17480 bytes, rows 28..122, columns 34..125). Bottom and right are
+   exclusive. The dock answers `a5 01 00 00 00 00 00 00 <same rectangle>`.
 2. Data frames `25 00 01 00 <index LE16> <length> <check> <data>`,
-   56 data bytes per frame (the last one shorter), about 10 ms apart,
-   no status polling in between. 100 x 56 + 10 = 5610.
-3. Pixels: 2 bytes each (white `ff ff`, black `00 00`), most likely
-   RGB565; 2805 pixels = a 51 x 55 rectangle. Colour order and
-   coordinate order still need a coloured test drawing.
+   56 data bytes each (the last one shorter), about 10 ms apart, no
+   status polling in between: 100 x 56 + 10 = 5610, 312 x 56 + 8 = 17480.
+3. Pixels row by row, left to right, 2 bytes each: RGB565 with the high
+   byte first. White `ff ff`, black `00 00`, red `e8 a2` (about #EF1410).
 
-Not used by our tools yet.
+Still unknown: the full screen size (at least 126 x 123) and how to
+return to the dock's own screen afterwards. Not used by our tools yet.
 
 ## Battery
 
