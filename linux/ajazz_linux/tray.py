@@ -20,7 +20,7 @@ from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from ajazz_linux import daemon, dock, hidraw
+from ajazz_linux import alerts, daemon, dock, hidraw
 
 ICON_SIZE = 64
 GREEN, AMBER, RED, GRAY = "#2e9e44", "#e0a000", "#d03030", "#808080"
@@ -83,6 +83,7 @@ class TrayApp(QObject):
         self._settings = settings
         self._schedule = daemon.ClockSchedule(settings.clock_interval)
         self._busy = threading.Lock()
+        self._alerts = alerts.AlertTracker()
         self._icon = QSystemTrayIcon(draw_icon("…", GRAY))
         self._menu = QMenu()
         self._icon.setContextMenu(self._menu)
@@ -124,6 +125,15 @@ class TrayApp(QObject):
         lines = [describe(item) for item in readings] or ["No device found"]
         self._icon.setToolTip("AJAZZ battery\n" + "\n".join(lines))
         self._rebuild_menu(lines)
+        self._notify(readings)
+
+    def _notify(self, readings: list) -> None:
+        """Show a desktop pop-up for low battery or a lost connection."""
+        for message in self._alerts.check(readings):
+            logger.warning(message)
+            self._icon.showMessage(
+                "AJAZZ battery", message,
+                QSystemTrayIcon.MessageIcon.Warning)
 
     def _rebuild_menu(self, lines: list[str]) -> None:
         """Fill the right-click menu: values first, then actions."""

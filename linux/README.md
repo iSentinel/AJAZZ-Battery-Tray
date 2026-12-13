@@ -88,6 +88,11 @@ values; right-click for "Refresh now", "Sync dock clock now" and "Quit".
 The tray also sets the dock clock like the `daemon` command and accepts
 the same options. Do not run `tray` and the `daemon` service together.
 
+Warnings: a pop-up appears once when the charge drops to 50%, 25% and
+10%, and once when a device stops answering or is unplugged. A
+sleeping mouse is not reported as lost. After charging the warnings
+start over. The `daemon` writes the same warnings to its log.
+
 Start it automatically after login:
 
 ```sh
@@ -140,6 +145,7 @@ Code layout:
 - `ajazz_linux/dock.py`: battery and clock actions.
 - `ajazz_linux/device_info.py`: read-only device information.
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
+- `ajazz_linux/alerts.py`: when to warn about low battery or a lost device.
 - `ajazz_linux/daemon.py`: one polling round and the background loop.
 - `ajazz_linux/tray.py`: tray icon (PyQt6).
 - `ajazz_linux/cli.py`: command line options and help.

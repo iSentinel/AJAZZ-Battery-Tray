@@ -6,7 +6,9 @@ Every polling interval the loop:
 2. sets the dock clock when the dock has just appeared, and again
    after each clock interval (5 minutes by default);
 3. reads the mouse battery through the dock and over Bluetooth,
-   and writes the results to the log.
+   and writes the results to the log;
+4. logs a warning for low battery or a lost connection
+   (see :mod:`alerts`).
 
 :func:`poll_once` does one such round and is also used by the tray icon.
 """
@@ -17,7 +19,7 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from ajazz_linux import bluetooth, dock, hidraw
+from ajazz_linux import alerts, bluetooth, dock, hidraw
 
 
 @dataclass
@@ -134,10 +136,14 @@ def run(settings: DaemonSettings) -> None:
     # loop ends cleanly and the last log lines are written.
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     schedule = ClockSchedule(settings.clock_interval)
+    tracker = alerts.AlertTracker()
     logger.info("Started: battery every {}s", settings.poll_interval)
     try:
         while True:
-            log_readings(poll_once(settings, schedule))
+            readings = poll_once(settings, schedule)
+            log_readings(readings)
+            for message in tracker.check(readings):
+                logger.warning(message)
             time.sleep(settings.poll_interval)
     except KeyboardInterrupt:
         logger.info("Stopped")
