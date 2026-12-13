@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from ajazz_linux import alerts, bluetooth, dock, hidraw, history
+from ajazz_linux import alerts, bluetooth, dock, hidraw, history, protocol
 
 
 @dataclass
@@ -99,7 +99,8 @@ def _read_docks(settings: DaemonSettings,
             dock.sync_clock(device)
             schedule.mark_done(str(device.node), now)
         result = dock.read_battery(device)
-        readings.append(Reading(f"2.4 GHz {device.node}", result.percent,
+        name = protocol.PRODUCT_IDS[device.product]
+        readings.append(Reading(f"{name} {device.node}", result.percent,
                                 result.reason, result.last_known))
     return readings
 

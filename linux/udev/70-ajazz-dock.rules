@@ -1,4 +1,7 @@
 # Give the logged-in user (uaccess) and members of the "plugdev" group
-# access to the AJAZZ 8K dock (USB 3151:5007), so ajazz-linux works
-# without root. Re-plug the dock after installing this file.
+# access to the AJAZZ 8K dock (USB 3151:5007) and to the AJ159 on a
+# cable (USB 3151:4026), so ajazz-linux works without root.
+# Re-plug the device after installing this file.
 KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5007", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# AJ159 APEX connected with a USB cable.
+KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4026", MODE="0660", GROUP="plugdev", TAG+="uaccess"

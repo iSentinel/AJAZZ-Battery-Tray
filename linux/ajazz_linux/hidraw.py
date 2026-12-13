@@ -42,10 +42,12 @@ class HidrawDevice:
     Attributes:
         node: Device file, for example ``/dev/hidraw3``.
         interface: USB interface number of this ``hidraw`` node.
+        product: USB product ID (a key of ``protocol.PRODUCT_IDS``).
     """
 
     node: Path
     interface: int
+    product: int = 0x5007
 
 
 def _ioctl_code(number: int, length: int) -> int:
@@ -103,7 +105,8 @@ def find_docks(sysfs_root: Path = SYSFS_HIDRAW) -> list[HidrawDevice]:
     for entry in sorted(sysfs_root.glob("hidraw*")):
         device_dir = entry / "device"
         ids = _read_ids(device_dir)
-        if ids != (protocol.VENDOR_ID, protocol.PRODUCT_ID):
+        if (ids is None or ids[0] != protocol.VENDOR_ID
+                or ids[1] not in protocol.PRODUCT_IDS):
             continue
         interface = _interface_number(device_dir)
         if interface != protocol.INTERFACE_NUMBER:
@@ -112,7 +115,8 @@ def find_docks(sysfs_root: Path = SYSFS_HIDRAW) -> list[HidrawDevice]:
         if not _has_vendor_usage(device_dir):
             logger.debug("{}: no vendor usage, skipped", entry.name)
             continue
-        found.append(HidrawDevice(Path("/dev") / entry.name, interface))
+        found.append(
+            HidrawDevice(Path("/dev") / entry.name, interface, ids[1]))
     logger.debug("Found {} dock interface(s)", len(found))
     return found
 

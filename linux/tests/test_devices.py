@@ -43,6 +43,15 @@ class DiscoveryTests(unittest.TestCase):
             found = hidraw.find_docks(root / "class")
         self.assertEqual([d.node for d in found], [Path("/dev/hidraw1")])
 
+    def test_mouse_on_cable_is_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            make_hidraw(root, "hidraw6", "2", "0003:00003151:00004026",
+                        VENDOR_DESCRIPTOR)
+            found = hidraw.find_docks(root / "class")
+        self.assertEqual([(d.node, d.product) for d in found],
+                         [(Path("/dev/hidraw6"), 0x4026)])
+
     def test_ioctl_codes_match_kernel_header(self):
         # HIDIOCSFEATURE(65) and HIDIOCGFEATURE(65) from <linux/hidraw.h>.
         self.assertEqual(hidraw._ioctl_code(0x06, 65), 0xC0414806)

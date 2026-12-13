@@ -22,7 +22,13 @@ from datetime import datetime
 
 # Dock identity, as seen by the operating system.
 VENDOR_ID = 0x3151
-PRODUCT_ID = 0x5007
+# USB product IDs that use these messages, with a short connection
+# name. The AJ159 on a cable has the same command interface as the
+# dock (identical HID descriptors, checked 2026-12-13).
+PRODUCT_IDS = {
+    0x5007: "2.4 GHz",  # AJAZZ 2.4G 8K dock
+    0x4026: "USB cable",  # AJ159 APEX plugged in with a cable
+}
 # The dock has several USB interfaces; only number 2 understands
 # the battery and clock messages.
 INTERFACE_NUMBER = 2
