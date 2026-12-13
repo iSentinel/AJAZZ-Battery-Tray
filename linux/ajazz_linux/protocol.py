@@ -329,6 +329,9 @@ def parse_battery_reply(reply: bytes) -> BatteryResult:
         return BatteryResult(None, "answer too short")
     if reply[0] not in REPLY_REPORT_IDS:
         return BatteryResult(None, "unexpected report ID")
+    if reply[1] == BATTERY_COMMAND:
+        # Seen on the AJ159 on a cable: the request comes back as is.
+        return BatteryResult(None, "no battery data (request repeated)")
     if _is_mouse_status_reply(reply):
         return _decode_mouse_status(reply)
     if reply[1] != 0 or reply[2] != 0:

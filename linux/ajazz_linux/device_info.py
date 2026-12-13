@@ -123,6 +123,11 @@ def parse_info_reply(command: int, reply: bytes) -> InfoAnswer:
     if body[0] != command:
         return InfoAnswer(command, reply, None,
                           f"no answer (got code 0x{body[0]:02X})")
+    if not any(body[1:]):
+        # Seen on the AJ159 on a cable (2026-12-13): the code comes
+        # back with only zeros after it, which carries no value.
+        return InfoAnswer(command, reply, None,
+                          "empty answer (code repeated, no data)")
     return InfoAnswer(command, reply, DECODERS[command](body))
 
 

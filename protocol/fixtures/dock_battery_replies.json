@@ -15,6 +15,8 @@
      "bytes": "00 00 00 64 01 01 01 02 00 00", "percent": null, "last_known": 100},
     {"name": "AJ159 zero battery field", "source": "Windows capture",
      "bytes": "05 00 00 00 01 00 01 02 00 00", "percent": null, "last_known": null},
+    {"name": "AJ159 on cable repeats the request", "source": "Linux hidraw 3151:4026, 2026-12-13",
+     "bytes": "00 f7 00 00 00 00 00 00 00 00 00 00", "percent": null, "last_known": null},
     {"name": "Legacy 8-byte status 100%", "source": "ajazz-control-center, Windows",
      "bytes": "05 00 00 64 01 01 01 02", "percent": 100, "last_known": null}
   ]

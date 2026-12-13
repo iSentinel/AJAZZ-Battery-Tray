@@ -60,7 +60,7 @@ class InfoAnswerTests(unittest.TestCase):
     def test_simple_values(self):
         self.assertEqual(self.parse(0x80, {1: 0x05, 2: 0x01}),
                          "0x0105 (261)")
-        self.assertEqual(self.parse(0x85, {1: 0}), "profile 1")
+        self.assertEqual(self.parse(0x85, {1: 1}), "profile 2")
         self.assertEqual(self.parse(0x84, {2: 0x81}), "8000 Hz")
         self.assertEqual(self.parse(0x84, {2: 0x33}), "unknown code 0x33")
 
@@ -84,6 +84,12 @@ class InfoAnswerTests(unittest.TestCase):
         result = device_info.parse_info_reply(0x80, status)
         self.assertIsNone(result.text)
         self.assertEqual(result.reason, "no answer (got code 0x00)")
+
+    def test_empty_echo_is_not_a_value(self):
+        result = device_info.parse_info_reply(0x85, answer(0x85, {}))
+        self.assertIsNone(result.text)
+        self.assertEqual(result.reason,
+                         "empty answer (code repeated, no data)")
 
     def test_short_answer(self):
         result = device_info.parse_info_reply(0x80, b"\x00\x80")
@@ -112,7 +118,8 @@ class AskTests(unittest.TestCase):
 
     def test_answer_on_second_read(self, _sleep):
         status = answer(0x00, {})
-        channel = FakeChannel([status, answer(0x85, {1: 2})])
+        echo = answer(0x85, {})
+        channel = FakeChannel([status, echo, answer(0x85, {1: 2})])
         result = device_info._ask(channel, 0x85, 0)
         self.assertEqual(result.text, "profile 3")
         self.assertEqual(len(channel.sent), 1)
