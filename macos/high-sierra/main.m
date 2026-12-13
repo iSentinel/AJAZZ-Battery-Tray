@@ -25,16 +25,28 @@ typedef struct {
 } BatteryReading;
 
 /// Accept only the documented F7/05 telemetry response, not arbitrary bytes.
+/// Shared-receiver "mouse status" body: 0 ready, 1 keyboard battery,
+/// 2 mouse battery, 3 keyboard link, 4 mouse link (0 online, 1 asleep),
+/// 5 can send, 6 device type (2 mouse, 3 both), 8 radio start-up flag.
+static BOOL IsMouseStatus(const uint8_t *body, CFIndex length) {
+    return length >= 9 && body[0] <= 1 && body[3] <= 1 && body[4] <= 1 &&
+        body[5] <= 1 && body[8] <= 1 && (body[6] == 2 || body[6] == 3);
+}
+
+/// Decode a battery reply with report ID 05 or with the ID stripped.
+/// A sleeping mouse (AJ159: body[4] = 1) keeps an old charge; reject it.
 static NSInteger ParseBattery(const uint8_t *report, CFIndex length) {
-    if (length >= 4 && report[0] == 5 && report[1] == 0 &&
-        report[2] == 0 && report[3] >= 1 && report[3] <= 100) {
-        return report[3];
+    const uint8_t *body = report;
+    if (length >= 1 && report[0] == 5) {
+        body = report + 1;
+        length -= 1;
     }
-    if (length >= 3 && report[0] == 0 && report[1] == 0 &&
-        report[2] >= 1 && report[2] <= 100) {
-        return report[2];
+    if (length < 3 || body[2] < 1 || body[2] > 100) return -1;
+    if (IsMouseStatus(body, length)) {
+        BOOL fresh = body[4] == 0 && body[5] == 1 && body[8] == 0;
+        return fresh ? body[2] : -1;
     }
-    return -1;
+    return body[0] == 0 && body[1] == 0 ? body[2] : -1;
 }
 
 static BOOL MatchesVendorCollection(IOHIDDeviceRef device) {
@@ -63,15 +75,19 @@ static NSInteger ReadFeature(IOHIDDeviceRef device, BOOL *accessFailed) {
                                                0, request, count);
         if (write != kIOReturnSuccess) continue;
         [NSThread sleepForTimeInterval:0.03];
-        uint8_t reply[67] = {0};
-        reply[0] = 5;
-        CFIndex length = count;
-        IOReturn result = IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature,
-                                                5, reply, &length);
-        if (result == kIOReturnSuccess) {
-            percent = ParseBattery(reply, length);
-            if (percent >= 0) break;
+        // Report 00 is the dock's real (unnumbered) report; on Linux it
+        // returned the AJ159 charge, so it is tried after report 05.
+        const uint8_t reportIDs[] = {5, 0};
+        for (int i = 0; i < 2 && percent < 0; i++) {
+            uint8_t reply[67] = {0};
+            reply[0] = reportIDs[i];
+            CFIndex length = count;
+            IOReturn result = IOHIDDeviceGetReport(
+                device, kIOHIDReportTypeFeature, reportIDs[i], reply, &length);
+            if (result == kIOReturnSuccess)
+                percent = ParseBattery(reply, length);
         }
+        if (percent >= 0) break;
     }
     IOHIDDeviceClose(device, kIOHIDOptionsTypeNone);
     return percent;
@@ -731,6 +747,9 @@ static int SelfTest(void) {
     uint8_t wrongID[] = {6, 0, 0, 83};
     uint8_t malformed[] = {5, 1, 0, 83};
     uint8_t shortFrame[] = {5, 0};
+    // Real AJ159 dock replies (Linux, 2026-12-13), report ID stripped.
+    uint8_t aj159Awake[] = {0, 0, 0x5A, 1, 0, 1, 2, 0, 0};
+    uint8_t aj159Asleep[] = {0, 0, 0x63, 1, 1, 1, 2, 0, 0};
     LegacyTray *test = [[LegacyTray alloc] init];
     [test evaluateAlerts:(BatteryReading){BatteryAccessError, -1, 0}];
     [test evaluateAlerts:(BatteryReading){BatteryUnexpectedUsage, -1, 0}];
@@ -745,8 +764,10 @@ static int SelfTest(void) {
         ParseBattery(excess, 4) == -1 &&
         ParseBattery(wrongID, 4) == -1 &&
         ParseBattery(malformed, 4) == -1 &&
-        ParseBattery(shortFrame, 2) == -1;
-    puts(pass ? "PASS: 8 parser and 4 unverified-state cases"
+        ParseBattery(shortFrame, 2) == -1 &&
+        ParseBattery(aj159Awake, 9) == 90 &&
+        ParseBattery(aj159Asleep, 9) == -1;
+    puts(pass ? "PASS: 10 parser and 4 unverified-state cases"
               : "FAIL: HID parser/notification-state regression");
     return pass ? 0 : 1;
 }
