@@ -69,6 +69,31 @@ Check("AJ159 asleep reply is not shown as fresh, reason keeps last value",
     BatteryReportParser.ParseWindowsFeature(aj159Asleep) is null &&
     BatteryReportParser.DescribeWindowsFeature(aj159Asleep)
         .Contains("asleep or offline; last known 99%"));
+
+// Shared real dock answers (also used by the Linux tests): every
+// version of the app must decode them the same way.
+string fixturePath = Path.Combine(
+    AppContext.BaseDirectory, "dock_battery_replies.json");
+using (var fixtures = System.Text.Json.JsonDocument.Parse(
+    File.ReadAllText(fixturePath)))
+{
+    foreach (var item in fixtures.RootElement
+        .GetProperty("replies").EnumerateArray())
+    {
+        byte[] bytes = Convert.FromHexString(
+            item.GetProperty("bytes").GetString()!.Replace(" ", ""));
+        var percent = item.GetProperty("percent");
+        int? expected = percent.ValueKind == System.Text.Json.JsonValueKind.Null
+            ? null : percent.GetInt32();
+        var lastKnown = item.GetProperty("last_known");
+        bool reasonOk = lastKnown.ValueKind == System.Text.Json.JsonValueKind.Null
+            || BatteryReportParser.DescribeWindowsFeature(bytes)
+                .Contains($"last known {lastKnown.GetInt32()}%");
+        Check($"shared fixture: {item.GetProperty("name").GetString()}",
+            BatteryReportParser.ParseWindowsFeature(bytes) == expected
+            && reasonOk);
+    }
+}
 byte[] f7Offline = (byte[])syntheticGatedMouse.Clone();
 f7Offline[5] = 1;
 Check("F7 mouse offline rejects 83 percent",

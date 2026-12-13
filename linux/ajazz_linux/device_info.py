@@ -22,9 +22,12 @@ from loguru import logger
 from ajazz_linux import protocol
 from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 
-# Pause between a question and reading its answer. A little longer
-# than for the battery, because the dock may need to ask the mouse.
-INFO_REPLY_DELAY = 0.05
+# Pause before each read of the answer, and how many reads to try.
+# The question itself is sent only once. First test on the AJ159 dock
+# (2026-12-13): one read after 50 ms returned the battery status, so
+# the answer may need more time to come back from the mouse.
+INFO_REPLY_DELAY = 0.08
+INFO_READ_ATTEMPTS = 5
 
 # Polling-rate codes used by the AJ-series mouse protocol.
 RATE_CODES = {
@@ -124,12 +127,20 @@ def parse_info_reply(command: int, reply: bytes) -> InfoAnswer:
 
 
 def _ask(channel: FeatureChannel, command: int, profile: int) -> InfoAnswer:
-    """Send one question, wait, read and decode the answer."""
+    """Send one question once, then read until its answer appears.
+
+    Reads up to ``INFO_READ_ATTEMPTS`` times; returns the first
+    decoded answer, or the last "no answer" result.
+    """
     channel.send(protocol.build_info_request(command, profile))
-    time.sleep(INFO_REPLY_DELAY)
-    reply = channel.read(protocol.build_battery_read_buffer())
-    logger.debug("0x{:02X} answer: {}", command, reply.hex(" "))
-    return parse_info_reply(command, reply)
+    for attempt in range(1, INFO_READ_ATTEMPTS + 1):
+        time.sleep(INFO_REPLY_DELAY)
+        reply = channel.read(protocol.build_battery_read_buffer())
+        logger.debug("0x{:02X} read {}: {}", command, attempt, reply.hex(" "))
+        answer = parse_info_reply(command, reply)
+        if answer.text is not None:
+            break
+    return answer
 
 
 def read_info(device: HidrawDevice) -> list[InfoAnswer]:

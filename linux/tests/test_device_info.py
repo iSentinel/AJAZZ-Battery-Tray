@@ -2,6 +2,7 @@
 
 import struct
 import unittest
+from unittest import mock
 
 from ajazz_linux import device_info, protocol
 
@@ -87,6 +88,42 @@ class InfoAnswerTests(unittest.TestCase):
     def test_short_answer(self):
         result = device_info.parse_info_reply(0x80, b"\x00\x80")
         self.assertEqual(result.reason, "answer too short")
+
+
+class FakeChannel:
+    """Stands in for the dock: records sends, returns queued answers."""
+
+    def __init__(self, replies: list[bytes]) -> None:
+        self.sent: list[bytes] = []
+        self.replies = replies
+
+    def send(self, report: bytes) -> None:
+        """Remember what was sent."""
+        self.sent.append(report)
+
+    def read(self, _buffer: bytearray) -> bytes:
+        """Return the next queued answer."""
+        return self.replies.pop(0)
+
+
+@mock.patch.object(device_info.time, "sleep")
+class AskTests(unittest.TestCase):
+    """One question is sent once; the answer may need several reads."""
+
+    def test_answer_on_second_read(self, _sleep):
+        status = answer(0x00, {})
+        channel = FakeChannel([status, answer(0x85, {1: 2})])
+        result = device_info._ask(channel, 0x85, 0)
+        self.assertEqual(result.text, "profile 3")
+        self.assertEqual(len(channel.sent), 1)
+
+    def test_gives_up_after_all_reads(self, _sleep):
+        attempts = device_info.INFO_READ_ATTEMPTS
+        channel = FakeChannel([answer(0x00, {})] * attempts)
+        result = device_info._ask(channel, 0x80, 0)
+        self.assertIsNone(result.text)
+        self.assertEqual(len(channel.sent), 1)
+        self.assertFalse(channel.replies)
 
 
 if __name__ == "__main__":
