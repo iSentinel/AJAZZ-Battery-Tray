@@ -58,6 +58,7 @@ ajazz-linux --help               # all commands and options
 ajazz-linux list                 # show the dock interfaces found
 ajazz-linux battery              # read battery once through the dock
 ajazz-linux battery --bluetooth  # also show Bluetooth batteries
+ajazz-linux battery --json       # values as JSON for scripts/status bars
 ajazz-linux tray --bluetooth     # tray icon (see below)
 ajazz-linux sync-time            # set the dock clock to local time
 ajazz-linux info --raw           # firmware, polling rate, DPI (read only)

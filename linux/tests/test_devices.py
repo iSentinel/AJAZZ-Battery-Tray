@@ -1,13 +1,15 @@
 """Tests for dock discovery, Bluetooth parsing, scheduling and the CLI."""
 
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from ajazz_linux import bluetooth, cli, hidraw
-from ajazz_linux.daemon import ClockSchedule
+from ajazz_linux.daemon import ClockSchedule, Reading
 
 # Real descriptor of the AJ159 dock command interface (interface 2).
 VENDOR_DESCRIPTOR = bytes.fromhex("06ffff0902a10109021580257f95407508b102c0")
@@ -96,6 +98,29 @@ class CliTests(unittest.TestCase):
                     cli.main(argv)
             self.assertEqual(stop.exception.code, 0)
             self.assertIn("usage: ajazz-linux", out.getvalue())
+
+    def run_battery(self, *options: str) -> str:
+        """Run ``battery`` with fake readings and return its output."""
+        readings = [Reading("2.4 GHz /dev/hidraw3", None, "asleep", 99),
+                    Reading("Bluetooth AJ159", 100, "BlueZ")]
+        with mock.patch.object(cli.daemon, "poll_once",
+                               return_value=readings):
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(cli.main(["battery", *options]), 0)
+        return out.getvalue()
+
+    def test_battery_text(self):
+        self.assertEqual(self.run_battery().splitlines(), [
+            "2.4 GHz /dev/hidraw3: asleep, last 99% (asleep)",
+            "Bluetooth AJ159: 100% (BlueZ)",
+        ])
+
+    def test_battery_json(self):
+        data = json.loads(self.run_battery("--json"))
+        self.assertEqual(data[0], {"label": "2.4 GHz /dev/hidraw3",
+                                   "percent": None, "detail": "asleep",
+                                   "last_known": 99})
+        self.assertEqual(data[1]["percent"], 100)
 
 
 if __name__ == "__main__":

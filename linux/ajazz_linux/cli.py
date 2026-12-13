@@ -5,13 +5,13 @@ every option with an explanation.
 """
 
 import argparse
+import dataclasses
+import json
 import sys
 
 from loguru import logger
 
-from ajazz_linux import (
-    bluetooth, daemon, device_info, dock, hidraw, protocol,
-)
+from ajazz_linux import daemon, device_info, dock, hidraw, protocol
 
 DESCRIPTION = """\
 Battery monitor and clock sync for AJAZZ mice with the 8K dock
@@ -24,6 +24,7 @@ examples:
   ajazz-linux list                     show the dock interfaces found
   ajazz-linux battery                  read battery through the dock
   ajazz-linux battery --bluetooth AJ   also show Bluetooth devices named *AJ*
+  ajazz-linux battery --json           the same values as JSON
   ajazz-linux sync-time                set the dock screen clock now
   ajazz-linux info --raw               firmware, polling rate, DPI (read only)
   ajazz-linux daemon --interval 60     keep checking in the background
@@ -54,6 +55,10 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("list", help="list dock interfaces found")
     battery = commands.add_parser("battery", help="read battery level once")
     _add_bluetooth_option(battery)
+    battery.add_argument(
+        "--json", action="store_true",
+        help="print the values as JSON (fields: label, percent, "
+             "detail, last_known) for scripts and status bars")
     commands.add_parser("sync-time", help="set the dock clock to local time")
     info = commands.add_parser(
         "info", help="read firmware, profile, polling rate, sleep "
@@ -113,19 +118,29 @@ def cmd_list(_args: argparse.Namespace) -> int:
     return 0 if docks else _no_dock_message()
 
 
+def _reading_text(item: daemon.Reading) -> str:
+    """One readable line for a battery value."""
+    if item.percent is not None:
+        value = f"{item.percent}%"
+    elif item.last_known is not None:
+        value = f"asleep, last {item.last_known}%"
+    else:
+        value = "unknown"
+    return f"{item.label}: {value} ({item.detail})"
+
+
 def cmd_battery(args: argparse.Namespace) -> int:
     """Print battery levels from the dock and, if asked, Bluetooth."""
-    docks = hidraw.find_docks()
-    for device in docks:
-        result = dock.read_battery(device)
-        value = "unknown" if result.percent is None else f"{result.percent}%"
-        print(f"2.4 GHz {device.node}: {value} ({result.reason})")
-    if args.bluetooth is not None:
-        for item in bluetooth.read_batteries(args.bluetooth):
-            value = ("not connected" if item.percent is None
-                     else f"{item.percent}%")
-            print(f"Bluetooth {item.name}: {value}")
-    if not docks and args.bluetooth is None:
+    settings = daemon.DaemonSettings(sync_clock=False,
+                                     bluetooth_name=args.bluetooth)
+    readings = daemon.poll_once(settings, daemon.ClockSchedule(0))
+    if args.json:
+        print(json.dumps([dataclasses.asdict(item) for item in readings],
+                         indent=2))
+    else:
+        for item in readings:
+            print(_reading_text(item))
+    if not readings and args.bluetooth is None:
         return _no_dock_message()
     return 0
 
