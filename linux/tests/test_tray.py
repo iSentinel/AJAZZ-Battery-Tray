@@ -38,6 +38,9 @@ class TrayTests(unittest.TestCase):
                          "Bluetooth AJ159 APEX: 100%")
         self.assertEqual(tray.describe(DOCK_ASLEEP),
                          "2.4 GHz /dev/hidraw3: asleep, last 99%")
+        offline = Reading("Bluetooth AJ159 APEX", None, "not connected")
+        self.assertEqual(tray.describe(offline),
+                         "Bluetooth AJ159 APEX: not connected")
 
     def test_icon_is_drawn(self):
         app = QApplication.instance() or QApplication([])

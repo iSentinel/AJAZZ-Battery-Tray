@@ -49,7 +49,7 @@ def describe(item: daemon.Reading) -> str:
         return f"{item.label}: {item.percent}%"
     if item.last_known is not None:
         return f"{item.label}: asleep, last {item.last_known}%"
-    return f"{item.label}: unknown"
+    return f"{item.label}: {item.detail or 'unknown'}"
 
 
 def draw_icon(text: str, color: str) -> QIcon:
@@ -154,7 +154,10 @@ class TrayApp(QObject):
 
 def run(settings: daemon.DaemonSettings) -> int:
     """Start the tray icon; returns the exit code when the user quits."""
-    app = QApplication([])
+    app = QApplication(["ajazz-linux"])
+    # Naming the app avoids Qt's "QSettings::value: Empty key" warning.
+    app.setApplicationName("ajazz-linux")
+    app.setDesktopFileName("ajazz-linux-tray")
     app.setQuitOnLastWindowClosed(False)
     if not QSystemTrayIcon.isSystemTrayAvailable():
         logger.error("No system tray found on this desktop")

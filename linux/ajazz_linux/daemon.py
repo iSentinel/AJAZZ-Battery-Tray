@@ -111,8 +111,9 @@ def poll_once(settings: DaemonSettings,
     readings = _read_docks(settings, schedule)
     if settings.bluetooth_name is not None:
         for item in bluetooth.read_batteries(settings.bluetooth_name):
+            detail = "BlueZ" if item.percent is not None else "not connected"
             readings.append(Reading(f"Bluetooth {item.name}", item.percent,
-                                    "BlueZ"))
+                                    detail))
     return readings
 
 

@@ -29,15 +29,16 @@ DEVICE_PATH = re.compile(r"^/org/bluez/hci\d+/dev_[0-9A-Fa-f_]+$")
 
 @dataclass(frozen=True)
 class BluetoothBattery:
-    """Battery reading of one connected Bluetooth device.
+    """Battery reading of one paired Bluetooth device.
 
     Attributes:
         name: Device name shown by the system (e.g. "AJ159 APEX").
-        percent: Charge level 0..100 reported by BlueZ.
+        percent: Charge level 0..100 reported by BlueZ, or ``None``
+            when the device is paired but not connected right now.
     """
 
     name: str
-    percent: int
+    percent: int | None
 
 
 def _busctl(*args: str) -> str:
@@ -76,14 +77,15 @@ def _get(path: str, interface: str, *names: str) -> list:
 
 
 def _read_device(path: str) -> BluetoothBattery | None:
-    """Return the battery of one device, or ``None`` if not available.
+    """Return the battery of one device, or ``None`` if it has none.
 
-    Devices that are not connected or have no battery service are
-    skipped quietly; BlueZ reports an error for a missing battery.
+    A paired but disconnected device is returned with ``percent=None``.
+    Connected devices without a battery service are skipped quietly
+    (BlueZ reports an error for a missing battery).
     """
     alias, connected = _get(path, DEVICE_INTERFACE, "Alias", "Connected")
     if not connected:
-        return None
+        return BluetoothBattery(alias, None)
     try:
         (percent,) = _get(path, BATTERY_INTERFACE, "Percentage")
     except subprocess.CalledProcessError:
@@ -93,11 +95,14 @@ def _read_device(path: str) -> BluetoothBattery | None:
 
 
 def read_batteries(name_filter: str | None = None) -> list[BluetoothBattery]:
-    """Return battery levels of connected Bluetooth devices.
+    """Return battery levels of Bluetooth devices.
 
     Args:
         name_filter: Keep only devices whose name contains this text
-            (case does not matter). ``None`` keeps every device.
+            (case does not matter). With a filter, matching devices that
+            are paired but not connected are listed with
+            ``percent=None``. Without a filter only connected devices
+            are listed, to avoid a long list of unrelated devices.
 
     Returns:
         A possibly empty list. Errors are logged, not raised, because
@@ -110,7 +115,7 @@ def read_batteries(name_filter: str | None = None) -> list[BluetoothBattery]:
         logger.warning("Cannot read Bluetooth batteries: {}", error)
         return []
     batteries = [item for item in found if item is not None]
-    if name_filter:
-        wanted = name_filter.lower()
-        batteries = [b for b in batteries if wanted in b.name.lower()]
-    return batteries
+    if not name_filter:
+        return [b for b in batteries if b.percent is not None]
+    wanted = name_filter.lower()
+    return [b for b in batteries if wanted in b.name.lower()]

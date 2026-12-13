@@ -114,7 +114,9 @@ def cmd_battery(args: argparse.Namespace) -> int:
         print(f"2.4 GHz {device.node}: {value} ({result.reason})")
     if args.bluetooth is not None:
         for item in bluetooth.read_batteries(args.bluetooth):
-            print(f"Bluetooth {item.name}: {item.percent}%")
+            value = ("not connected" if item.percent is None
+                     else f"{item.percent}%")
+            print(f"Bluetooth {item.name}: {value}")
     if not docks and args.bluetooth is None:
         return _no_dock_message()
     return 0
