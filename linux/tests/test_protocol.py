@@ -100,6 +100,12 @@ class ParserTests(unittest.TestCase):
         answer = reply(0, 0, 0, 0x5A, 1, 0, 1, 2)
         self.assertEqual(protocol.parse_battery_reply(answer).percent, 90)
 
+    def test_owner_aj159_asleep_keeps_last_value_in_reason(self):
+        # Real answer while the owner's AJ159 slept for 18 minutes.
+        result = protocol.parse_battery_reply(reply(0, 0, 0, 0x64, 1, 1, 1, 2))
+        self.assertIsNone(result.percent)
+        self.assertIn("last known 100%", result.reason)
+
     def test_owner_aj159_zero_answer(self):
         # Prefix seen on the owner's AJ159: 05 00 00 00 01 00 01 02.
         answer = reply(5, 0, 0, 0, 1, 0, 1, 2)

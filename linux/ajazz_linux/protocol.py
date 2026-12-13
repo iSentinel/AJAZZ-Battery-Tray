@@ -191,14 +191,22 @@ def _is_mouse_status_reply(reply: bytes) -> bool:
 def _decode_mouse_status(reply: bytes) -> BatteryResult:
     """Read the mouse battery only when the mouse link flags are good.
 
+    Confirmed on the AJ159 dock (2026-12-13): byte 5 is 0 while the
+    mouse is in use and 1 while it sleeps.
+
     The "data ready" flag (byte 1) is not checked: the AJ159 dock on
     Linux answers ``00 00 00 5a 01 00 01 02`` with a stable charge in
     byte 3 while that flag stays 0. The official web driver also reads
     the charge independently of this flag. A zero charge is still
     treated as "no reading".
     """
+    if reply[5] != 0:
+        # Seen on the AJ159: byte 5 is 1 while the mouse sleeps, and
+        # byte 3 keeps the last charge the dock received.
+        return BatteryResult(
+            None, f"mouse status: mouse asleep or offline "
+                  f"(last known {reply[3]}%)")
     checks = (
-        (reply[5] != 0, "mouse status: mouse offline"),
         (reply[6] != 1, "mouse status: mouse cannot send"),
         (reply[9] != 0, "mouse status: radio still starting"),
     )
