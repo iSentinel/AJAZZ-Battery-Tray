@@ -72,13 +72,17 @@ def _firmware(body: bytes) -> str:
 
 
 def _mouse_options(body: bytes) -> str:
-    """Polling rate (byte 9), sleep timers (40..47), lift-off (52)."""
+    """Polling rate (byte 9), sleep timers (40..47), lift-off (52).
+
+    Polling rate position confirmed: in the capture the owner switched
+    the rate and only byte 9 changed (01 -> 02 -> 08 -> 01).
+    """
     hertz = RATE_CODES.get(body[9])
     rate = f"{hertz} Hz" if hertz else f"code 0x{body[9]:02X}"
     bt_idle, bt_deep, radio_idle, radio_deep = struct.unpack_from(
         "<4H", body, 40)
     lift = LIFT_OFF_MM.get(body[52], f"code {body[52]}")
-    return (f"polling rate {rate} (unconfirmed); sleep timers "
+    return (f"polling rate {rate}; sleep timers "
             f"2.4 GHz {radio_idle}/{radio_deep}, BT {bt_idle}/{bt_deep} "
             f"(unit unconfirmed); lift-off {lift} mm")
 
