@@ -1,0 +1,140 @@
+"""Command line interface: ``ajazz-linux <command> [options]``.
+
+Run ``ajazz-linux --help`` or ``ajazz-linux <command> --help`` to see
+every option with an explanation.
+"""
+
+import argparse
+import sys
+
+from loguru import logger
+
+from ajazz_linux import bluetooth, daemon, dock, hidraw
+
+DESCRIPTION = """\
+Battery monitor and clock sync for AJAZZ mice with the 8K dock
+(USB 3151:5007) on Linux. Works over the 2.4 GHz dock and reads
+Bluetooth battery levels published by BlueZ.
+"""
+
+EPILOG = """\
+examples:
+  ajazz-linux list                     show the dock interfaces found
+  ajazz-linux battery                  read battery through the dock
+  ajazz-linux battery --bluetooth AJ   also show Bluetooth devices named *AJ*
+  ajazz-linux sync-time                set the dock screen clock now
+  ajazz-linux daemon --interval 60     keep checking in the background
+"""
+
+
+def _add_bluetooth_option(parser: argparse.ArgumentParser) -> None:
+    """Add the shared ``--bluetooth [NAME]`` option to ``parser``."""
+    parser.add_argument(
+        "--bluetooth", metavar="NAME", nargs="?", const="", default=None,
+        help="also read Bluetooth batteries; NAME keeps only devices "
+             "whose name contains it (all devices if NAME is omitted)",
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Create the argument parser with all commands and options."""
+    parser = argparse.ArgumentParser(
+        prog="ajazz-linux", description=DESCRIPTION, epilog=EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="show detailed (debug) messages")
+    parser.add_argument("--log-file", metavar="PATH",
+                        help="also write messages to this file")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list", help="list dock interfaces found")
+    battery = commands.add_parser("battery", help="read battery level once")
+    _add_bluetooth_option(battery)
+    commands.add_parser("sync-time", help="set the dock clock to local time")
+    background = commands.add_parser(
+        "daemon", help="check battery and sync the clock periodically")
+    background.add_argument("--interval", type=float, default=60.0,
+                            help="seconds between battery checks "
+                                 "(default: 60)")
+    background.add_argument("--clock-interval", type=float, default=300.0,
+                            help="seconds between clock updates "
+                                 "(default: 300)")
+    background.add_argument("--no-clock", action="store_true",
+                            help="never change the dock clock")
+    _add_bluetooth_option(background)
+    return parser
+
+
+def setup_logging(verbose: bool, log_file: str | None) -> None:
+    """Send log messages to the terminal and, optionally, to a file."""
+    logger.remove()
+    level = "DEBUG" if verbose else "INFO"
+    logger.add(sys.stderr, level=level,
+               format="{time:HH:mm:ss} | {level: <7} | {message}")
+    if log_file:
+        logger.add(log_file, level=level, rotation="1 MB", retention=3)
+
+
+def _no_dock_message() -> int:
+    """Explain what to check when no dock is visible; return exit code 1."""
+    logger.error("Dock not found. Is it plugged in? Is the udev rule "
+                 "installed (see README)?")
+    return 1
+
+
+def cmd_list(_args: argparse.Namespace) -> int:
+    """Print every dock interface found."""
+    docks = hidraw.find_docks()
+    for device in docks:
+        print(f"{device.node}  interface {device.interface}")
+    return 0 if docks else _no_dock_message()
+
+
+def cmd_battery(args: argparse.Namespace) -> int:
+    """Print battery levels from the dock and, if asked, Bluetooth."""
+    docks = hidraw.find_docks()
+    for device in docks:
+        result = dock.read_battery(device)
+        value = "unknown" if result.percent is None else f"{result.percent}%"
+        print(f"2.4 GHz {device.node}: {value} ({result.reason})")
+    if args.bluetooth is not None:
+        for item in bluetooth.read_batteries(args.bluetooth):
+            print(f"Bluetooth {item.name}: {item.percent}%")
+    if not docks and args.bluetooth is None:
+        return _no_dock_message()
+    return 0
+
+
+def cmd_sync_time(_args: argparse.Namespace) -> int:
+    """Set the clock on every dock found."""
+    docks = hidraw.find_docks()
+    if not docks:
+        return _no_dock_message()
+    results = [dock.sync_clock(device) for device in docks]
+    return 0 if all(results) else 1
+
+
+def cmd_daemon(args: argparse.Namespace) -> int:
+    """Start the background loop with the options given."""
+    daemon.run(daemon.DaemonSettings(
+        poll_interval=args.interval,
+        clock_interval=args.clock_interval,
+        sync_clock=not args.no_clock,
+        bluetooth_name=args.bluetooth,
+    ))
+    return 0
+
+
+COMMANDS = {
+    "list": cmd_list,
+    "battery": cmd_battery,
+    "sync-time": cmd_sync_time,
+    "daemon": cmd_daemon,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point: parse options, set up logging, run the command."""
+    args = build_parser().parse_args(argv)
+    setup_logging(args.verbose, args.log_file)
+    return COMMANDS[args.command](args)

@@ -1,0 +1,228 @@
+"""Byte layouts of the AJAZZ 8K dock (USB ``3151:5007``) messages.
+
+This module only builds and checks byte buffers. It never talks to a
+device, so every rule here can be tested without hardware.
+
+Buffer layout is the same as on Windows and in Linux ``hidraw``:
+byte 0 is the HID report ID, the message itself starts at byte 1.
+
+Only two outgoing messages exist, both copied from the Windows and
+macOS versions of AJAZZ Battery Tray:
+
+* ``0xF7`` - "please prepare battery status" (all other bytes zero).
+* ``0x28`` - "set the clock on the dock screen" (date and time).
+
+Any other outgoing buffer is refused by :func:`is_approved_request`.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+# Dock identity, as seen by the operating system.
+VENDOR_ID = 0x3151
+PRODUCT_ID = 0x5007
+# The dock has several USB interfaces; only number 2 understands
+# the battery and clock messages.
+INTERFACE_NUMBER = 2
+
+# Report ID used to read the battery answer back.
+BATTERY_REPLY_REPORT_ID = 0x05
+BATTERY_COMMAND = 0xF7
+CLOCK_COMMAND = 0x28
+# Fixed marker byte that the dock expects inside the clock message.
+CLOCK_MARKER = 0xD7
+
+# Allowed buffer sizes (report ID byte + message body).
+MIN_REPORT_LENGTH = 65
+MAX_REPORT_LENGTH = 256
+# Buffer sizes tried by the Windows version, in the same order.
+BATTERY_REPORT_LENGTHS = (65, 67)
+
+# Years accepted in a clock message; anything else is a mistake.
+MIN_CLOCK_YEAR = 2020
+MAX_CLOCK_YEAR = 2099
+
+
+@dataclass(frozen=True)
+class BatteryResult:
+    """Outcome of decoding one battery answer.
+
+    Attributes:
+        percent: Charge level 1..100, or ``None`` when the answer
+            does not contain a trustworthy value.
+        reason: Short human-readable explanation, used in logs.
+    """
+
+    percent: int | None
+    reason: str
+
+
+def _check_length(length: int) -> None:
+    """Raise ``ValueError`` when ``length`` is not an allowed size."""
+    if not MIN_REPORT_LENGTH <= length <= MAX_REPORT_LENGTH:
+        raise ValueError(
+            f"report length must be {MIN_REPORT_LENGTH}.."
+            f"{MAX_REPORT_LENGTH}, got {length}"
+        )
+
+
+def build_battery_request(length: int = MIN_REPORT_LENGTH) -> bytes:
+    """Return the "prepare battery status" message.
+
+    Args:
+        length: Full buffer size including the report ID byte.
+
+    Returns:
+        ``00 F7 00 00 ...`` padded with zeros to ``length`` bytes.
+    """
+    _check_length(length)
+    report = bytearray(length)
+    report[1] = BATTERY_COMMAND
+    return bytes(report)
+
+
+def build_battery_read_buffer(length: int = MIN_REPORT_LENGTH) -> bytearray:
+    """Return an empty buffer for reading the battery answer.
+
+    The first byte tells the kernel which report to fetch (``0x05``).
+    """
+    _check_length(length)
+    buffer = bytearray(length)
+    buffer[0] = BATTERY_REPLY_REPORT_ID
+    return buffer
+
+
+def build_clock_request(
+    moment: datetime, length: int = MIN_REPORT_LENGTH
+) -> bytes:
+    """Return the message that sets the dock clock.
+
+    Layout (byte index: meaning)::
+
+        1: 0x28 command     8: 0xD7 marker
+        9-10: year (high byte first)
+        11: month  12: day  13: hour  14: minute  15: second
+
+    Args:
+        moment: Local date and time to show on the dock.
+        length: Full buffer size including the report ID byte.
+
+    Raises:
+        ValueError: If the year is outside 2020..2099 or the length
+            is not allowed.
+    """
+    _check_length(length)
+    if not MIN_CLOCK_YEAR <= moment.year <= MAX_CLOCK_YEAR:
+        raise ValueError(f"year {moment.year} is not supported")
+    report = bytearray(length)
+    report[1] = CLOCK_COMMAND
+    report[8] = CLOCK_MARKER
+    report[9] = moment.year >> 8
+    report[10] = moment.year & 0xFF
+    report[11:16] = bytes(
+        (moment.month, moment.day, moment.hour, moment.minute, moment.second)
+    )
+    return bytes(report)
+
+
+def _all_zero(data: bytes) -> bool:
+    """Return ``True`` when every byte in ``data`` is zero."""
+    return not any(data)
+
+
+def _is_valid_clock(report: bytes) -> bool:
+    """Check that a clock message has the exact expected shape."""
+    if report[8] != CLOCK_MARKER:
+        return False
+    if not (_all_zero(report[2:8]) and _all_zero(report[16:])):
+        return False
+    year = (report[9] << 8) | report[10]
+    try:
+        # datetime() raises ValueError for impossible dates, e.g. 31 Feb.
+        datetime(year, *report[11:16])
+    except ValueError:
+        return False
+    return MIN_CLOCK_YEAR <= year <= MAX_CLOCK_YEAR
+
+
+def is_approved_request(report: bytes) -> bool:
+    """Final safety check before anything is sent to the dock.
+
+    Only a zero-filled battery request or a well-formed clock message
+    passes. Everything else is refused, so a bug elsewhere cannot send
+    a random command (which could change device settings).
+    """
+    if not MIN_REPORT_LENGTH <= len(report) <= MAX_REPORT_LENGTH:
+        return False
+    if report[0] != 0:
+        return False
+    if report[1] == BATTERY_COMMAND:
+        return _all_zero(report[2:])
+    if report[1] == CLOCK_COMMAND:
+        return _is_valid_clock(report)
+    return False
+
+
+def _is_mouse_status_reply(reply: bytes) -> bool:
+    """Detect the newer "mouse status" answer of shared receivers.
+
+    Field positions (after the report ID byte):
+    1 data ready, 2 keyboard battery, 3 mouse battery, 4 keyboard link,
+    5 mouse link (0 = online), 6 ready to send, 7 device type
+    (2 = mouse, 3 = mouse and keyboard), 9 radio start-up flag.
+    """
+    return (
+        len(reply) >= 10
+        and reply[1] <= 1
+        and reply[4] <= 1
+        and reply[5] <= 1
+        and reply[6] <= 1
+        and reply[7] in (2, 3)
+        and reply[9] <= 1
+    )
+
+
+def _decode_mouse_status(reply: bytes) -> BatteryResult:
+    """Read the mouse battery only when every status flag is good."""
+    checks = (
+        (reply[1] != 1, "mouse status: data not ready"),
+        (reply[5] != 0, "mouse status: mouse offline"),
+        (reply[6] != 1, "mouse status: mouse cannot send"),
+        (reply[9] != 0, "mouse status: radio still starting"),
+    )
+    for failed, reason in checks:
+        if failed:
+            return BatteryResult(None, reason)
+    return _range_check(reply[3], "mouse status")
+
+
+def _range_check(value: int, source: str) -> BatteryResult:
+    """Accept 1..100 as a charge level; 0 means "no reading"."""
+    if value == 0:
+        return BatteryResult(None, f"{source}: battery field is zero")
+    if value > 100:
+        return BatteryResult(None, f"{source}: battery field out of range")
+    return BatteryResult(value, f"{source}: ok")
+
+
+def parse_battery_reply(reply: bytes) -> BatteryResult:
+    """Decode the answer read with report ID ``0x05``.
+
+    Two answer formats are known:
+
+    * Mouse status (shared receivers): see :func:`_is_mouse_status_reply`.
+    * Short format: ``05 00 00 <percent> ...``.
+
+    Returns:
+        A :class:`BatteryResult`; ``percent`` is ``None`` when the
+        value cannot be trusted (sleeping mouse, zero, bad flags).
+    """
+    if len(reply) < 4:
+        return BatteryResult(None, "answer too short")
+    if reply[0] != BATTERY_REPLY_REPORT_ID:
+        return BatteryResult(None, "unexpected report ID")
+    if _is_mouse_status_reply(reply):
+        return _decode_mouse_status(reply)
+    if reply[1] != 0 or reply[2] != 0:
+        return BatteryResult(None, "short format: unexpected prefix")
+    return _range_check(reply[3], "short format")

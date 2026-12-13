@@ -1,0 +1,12 @@
+# User service: battery monitor and dock clock sync for AJAZZ mice.
+# Install: see README.md, section "Run in the background".
+[Unit]
+Description=AJAZZ dock battery monitor and clock sync
+
+[Service]
+ExecStart=%h/.local/bin/ajazz-linux daemon --interval 60
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

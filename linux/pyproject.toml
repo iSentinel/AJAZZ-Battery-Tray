@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ajazz-linux"
+version = "0.1.0"
+description = "Battery monitor and dock clock sync for AJAZZ 8K dock mice on Linux"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["loguru>=0.7"]
+
+[project.scripts]
+ajazz-linux = "ajazz_linux.cli:main"
+
+[tool.setuptools]
+packages = ["ajazz_linux"]
