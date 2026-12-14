@@ -1,12 +1,13 @@
 """Tests for the battery history file."""
 
+import json
 import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
 
 from ajazz_linux.daemon import Reading
-from ajazz_linux.history import BatteryHistory
+from ajazz_linux.history import BatteryHistory, write_state
 
 MOMENT = datetime(2026, 12, 13, 22, 40, 0)
 
@@ -39,6 +40,17 @@ class HistoryTests(unittest.TestCase):
         self.path.parent.mkdir(parents=True)
         self.path.mkdir()  # a folder where the file should be
         self.assertEqual(self.history.record([Reading("dock", 50)]), 0)
+
+    def test_state_file_for_widgets(self):
+        path = self.path.with_name("state.json")
+        readings = [Reading("dock", 77, "fresh"), Reading("BT", None, "off")]
+        self.assertTrue(write_state(readings, path))
+        state = json.loads(path.read_text())
+        self.assertEqual(state["readings"][0], {
+            "label": "dock", "percent": 77, "detail": "fresh",
+            "last_known": None})
+        self.assertEqual(len(state["readings"]), 2)
+        self.assertIn("updated", state)
 
 
 if __name__ == "__main__":

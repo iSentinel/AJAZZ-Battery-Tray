@@ -23,6 +23,7 @@ TEXTS = {
         "quit": "Quit",
         "battery low": "{label}: battery low ({percent}%)",
         "connection lost": "{label}: connection lost",
+        "fully charged": "{label}: fully charged (100%)",
     },
     "ru": {
         "asleep": "спит, последний заряд {percent}%",
@@ -35,6 +36,7 @@ TEXTS = {
         "quit": "Выход",
         "battery low": "{label}: низкий заряд ({percent}%)",
         "connection lost": "{label}: связь потеряна",
+        "fully charged": "{label}: полностью заряжена (100%)",
     },
     "uk": {
         "asleep": "спить, останній заряд {percent}%",
@@ -47,6 +49,7 @@ TEXTS = {
         "quit": "Вихід",
         "battery low": "{label}: низький заряд ({percent}%)",
         "connection lost": "{label}: зв'язок втрачено",
+        "fully charged": "{label}: повністю заряджена (100%)",
     },
 }
 

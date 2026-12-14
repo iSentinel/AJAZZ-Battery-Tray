@@ -9,11 +9,17 @@ Default place: ``~/.local/state/ajazz-linux/history.csv`` (or
 
 Columns: ``time`` (local, ``YYYY-MM-DD HH:MM:SS``), ``device``,
 ``percent``.
+
+:func:`write_state` keeps only the latest values in ``state.json`` next
+to the history file, for desktop widgets (see ``plasma/`` folder):
+``{"updated": "...", "readings": [{"label", "percent", "detail",
+"last_known"}, ...]}``.
 """
 
 from __future__ import annotations
 
 import csv
+import json
 import os
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +37,31 @@ def default_path() -> Path:
     """Return the standard location of the history file."""
     state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
     return Path(state) / "ajazz-linux" / "history.csv"
+
+
+def state_path() -> Path:
+    """Return the standard location of the latest-values file."""
+    return default_path().with_name("state.json")
+
+
+def write_state(readings: list[Reading], path: Path | None = None) -> bool:
+    """Save the latest values for widgets; ``True`` when written.
+
+    The file is written under a temporary name and then renamed, so a
+    widget never reads a half-written file.
+    """
+    path = path or state_path()
+    state = {"updated": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+             "readings": [item.to_dict() for item in readings]}
+    temporary = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        temporary.replace(path)
+    except OSError as error:
+        logger.warning("State not saved to {}: {}", path, error)
+        return False
+    return True
 
 
 class BatteryHistory:

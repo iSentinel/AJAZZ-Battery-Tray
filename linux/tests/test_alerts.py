@@ -67,5 +67,16 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(tracker.check([]), [f"{MOUSE}: connection lost"])
 
 
+class FullyChargedTests(unittest.TestCase):
+    """One message when the charge comes back to 100%."""
+
+    def test_message_once_after_charging(self):
+        tracker = AlertTracker()
+        said = [tracker.check(fresh(p)) for p in (100, 99, 100, 100, 50, 100)]
+        full = [f"{MOUSE}: fully charged (100%)"]
+        self.assertEqual(said, [[], [], full, [],
+                                [f"{MOUSE}: battery low (50%)"], full])
+
+
 if __name__ == "__main__":
     unittest.main()

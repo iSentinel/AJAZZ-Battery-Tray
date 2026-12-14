@@ -10,6 +10,8 @@ Rules:
   or 10% (each level once). After the charge rises 5% above the last
   warned level (the mouse was charged), the lower warnings start
   over without a message.
+* Fully charged: one message when the charge reaches 100% after
+  being lower (the mouse was on the charger).
 * Lost connection: one message when a device that was answering
   stops answering or disappears. A sleeping mouse still counts as
   connected, because the dock remembers its charge.
@@ -44,11 +46,15 @@ class AlertTracker:
         self._levels = sorted(levels)
         self._warned: dict[str, int] = {}
         self._online: set[str] = set()
+        self._last: dict[str, int] = {}  # last fresh charge per device
 
     def check(self, readings: list[Reading]) -> list[str]:
         """Return the messages to show for this polling round."""
-        messages = [text for item in readings
-                    if (text := self._low_battery(item))]
+        messages = []
+        for item in readings:
+            # Both checks always run: each one remembers the new value.
+            found = (self._low_battery(item), self._fully_charged(item))
+            messages.extend(text for text in found if text)
         online = {item.label for item in readings if _is_online(item)}
         for label in sorted(self._online - online):
             messages.append(tr("connection lost", label=label))
@@ -71,6 +77,16 @@ class AlertTracker:
         self._warned[item.label] = band
         return tr("battery low", label=item.label,
                   percent=item.percent)
+
+    def _fully_charged(self, item: Reading) -> str | None:
+        """Return a message when ``item`` just reached 100%."""
+        if item.percent is None:
+            return None
+        before = self._last.get(item.label)
+        self._last[item.label] = item.percent
+        if item.percent == 100 and before is not None and before < 100:
+            return tr("fully charged", label=item.label)
+        return None
 
     def _remember(self, label: str, band: int | None) -> None:
         """Store the level already warned for ``label`` (or forget it)."""

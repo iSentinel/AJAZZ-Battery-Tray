@@ -5,7 +5,6 @@ every option with an explanation.
 """
 
 import argparse
-import dataclasses
 import json
 import sys
 import time
@@ -192,11 +191,7 @@ def cmd_battery(args: argparse.Namespace) -> int:
                                      bluetooth_name=args.bluetooth)
     readings = daemon.poll_once(settings, daemon.ClockSchedule(0))
     if args.json:
-        # The dock device itself is internal and not printed.
-        rows = [dataclasses.asdict(item) for item in readings]
-        for row in rows:
-            del row["dock"]
-        print(json.dumps(rows, indent=2))
+        print(json.dumps([item.to_dict() for item in readings], indent=2))
     else:
         for item in readings:
             print(_reading_text(item))

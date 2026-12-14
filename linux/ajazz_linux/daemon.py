@@ -9,7 +9,8 @@ Every polling interval the loop:
    writes the results to the log and saves charge changes to the
    history file (see :mod:`history`);
 4. logs a warning for low battery or a lost connection
-   (see :mod:`alerts`);
+   (see :mod:`alerts`) and keeps the latest values in a small file
+   for desktop widgets (see :func:`history.write_state`);
 5. shows a low charge on the dock screen unless turned off with
    ``--no-dock-charge`` (see :mod:`dock_charge`).
 
@@ -95,6 +96,11 @@ class Reading:
     last_known: int | None = None
     dock: hidraw.HidrawDevice | None = None
 
+    def to_dict(self) -> dict:
+        """Return the shown fields (without the dock device) for JSON."""
+        return {"label": self.label, "percent": self.percent,
+                "detail": self.detail, "last_known": self.last_known}
+
 
 def _read_docks(settings: DaemonSettings,
                 schedule: ClockSchedule) -> list[Reading]:
@@ -152,6 +158,7 @@ def finish_round(readings: list[Reading], saved: history.BatteryHistory,
     """
     log_readings(readings)
     saved.record(readings)
+    history.write_state(readings)
     if display is not None:
         display.update(readings)
 
