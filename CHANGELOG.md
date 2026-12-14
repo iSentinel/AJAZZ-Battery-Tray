@@ -8,6 +8,22 @@
 - Define capture, readback, source-of-truth and failure-handling gates.
 
 
+## 0.4.0-beta.1 (2026-12-14)
+- Add the Linux tool (ajazz-linux) for the AJ159 APEX and its 8K dock:
+  battery over the 2.4 GHz dock, cable and Bluetooth, clock sync,
+  low-battery and fully-charged notifications, history and time left.
+- Dock screen: charge shown all the time below 10% and every 10 minutes
+  at 10-25% (on by default, can be turned off); text, pictures,
+  CPU/RAM/temperature, a pomodoro timer and a return to the clock.
+- Full application window (Battery, Dock and Mouse tabs) with a 7-day
+  charge chart; the tray menu stays minimal.
+- Mouse settings: polling rate, DPI stages and factory reset, each with
+  a confirmation step and a read-back check.
+- Plasma widget, .deb package, AUR PKGBUILD and Flatpak manifest.
+- Not included yet: debounce, sleep time and profiles (need Windows
+  captures). AJ179 and AULA L99 were not re-tested in this release.
+
+
 ## 0.3.0-beta.60 (2026-11-23)
 - Replace unsupported hard-coded AJ179 model assertion for shared
   3151:5007 revision 0002 with model-unverified receiver name.
