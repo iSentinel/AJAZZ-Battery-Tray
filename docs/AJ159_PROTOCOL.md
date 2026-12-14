@@ -127,7 +127,9 @@ zero data frames (header, first frame 0.24 s later, frames about
 `ac aa aa 55 55`, shows a progress bar for about 9 seconds, sends
 `05 2c 00 00` on interface 1 and then shows its own date and time
 again (captures `aj159-dock-clear3.pcap`, two presses, and
-`aj159-dock-attach.pcap`; checked by the owner on the dock). A clock
+`aj159-dock-attach.pcap`). Sent from Linux with
+`ajazz-linux screen --clock` after a "90%" picture, the dock returned to
+its date and time (checked by the owner, 2026-12-14). A clock
 sync (`0x28`) or unplugging the dock does not remove a picture.
 Our `ajazz-linux screen` command builds the same messages.
 
