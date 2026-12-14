@@ -11,8 +11,8 @@ import time
 
 from loguru import logger
 
-from ajazz_linux import (config, daemon, device_info, dock, hidraw, protocol,
-                         screen, system_stats)
+from ajazz_linux import (config, daemon, device_info, dock, hidraw,
+                         mouse_settings, protocol, screen, system_stats)
 
 DESCRIPTION = """\
 Battery monitor and clock sync for AJAZZ mice with the 8K dock
@@ -34,6 +34,8 @@ examples:
   ajazz-linux screen --image logo.png  show a picture on the dock screen
   ajazz-linux screen --stats           processor, memory, temperature
   ajazz-linux screen --clock           back to the dock's date and time
+  ajazz-linux mouse --rate 1000        set the polling rate (writes!)
+  ajazz-linux mouse --dpi 800,1600 --stage 1   set DPI stages (writes!)
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
   ajazz-linux app                      application window (chart, dock, mouse)
@@ -74,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     info.add_argument("--raw", action="store_true",
                       help="also print every answer as hex bytes")
     _add_screen_parser(commands)
+    _add_mouse_parser(commands)
     _add_loop_options(commands.add_parser(
         "daemon", help="check battery and sync the clock periodically"))
     _add_loop_options(commands.add_parser(
@@ -83,6 +86,25 @@ def build_parser() -> argparse.ArgumentParser:
                     "screen, mouse information (needs PyQt6)")
     _add_bluetooth_option(app)
     return parser
+
+
+def _add_mouse_parser(commands: argparse._SubParsersAction) -> None:
+    """Add the ``mouse`` command (writes settings to the mouse)."""
+    parser = commands.add_parser(
+        "mouse", help="change mouse settings: polling rate, DPI stages, "
+                      "factory reset (writes to the mouse)")
+    what = parser.add_mutually_exclusive_group(required=True)
+    rates = sorted(protocol.RATE_CODES.values())
+    what.add_argument("--rate", type=int, choices=rates, metavar="HZ",
+                      help=f"polling rate, one of {rates}")
+    what.add_argument("--dpi", metavar="LIST",
+                      help="DPI of each stage, e.g. 400,800,1600,3200")
+    what.add_argument("--reset", action="store_true",
+                      help="restore factory settings (like 'Reset' in "
+                           "the official program)")
+    parser.add_argument("--stage", type=int, default=1,
+                        help="with --dpi: stage to use now, from 1 "
+                             "(default: 1)")
 
 
 def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
@@ -277,6 +299,27 @@ def cmd_screen(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mouse(args: argparse.Namespace) -> int:
+    """Change one mouse setting and check that the mouse kept it."""
+    device = mouse_settings.find_mouse()
+    if device is None:
+        return _no_dock_message()
+    if args.reset:
+        return 0 if mouse_settings.factory_reset(device) else 1
+    if args.rate is not None:
+        return 0 if mouse_settings.set_rate(device, args.rate) else 1
+    try:
+        values = mouse_settings.parse_dpi_list(args.dpi)
+    except ValueError as error:
+        logger.error("Wrong --dpi: {}", error)
+        return 1
+    if not 1 <= args.stage <= len(values):
+        logger.error("--stage must be 1 to {}", len(values))
+        return 1
+    ok = mouse_settings.set_dpi(device, values, args.stage - 1)
+    return 0 if ok else 1
+
+
 def cmd_daemon(args: argparse.Namespace) -> int:
     """Start the background loop with the options given."""
     daemon.run(_loop_settings(args))
@@ -313,6 +356,7 @@ COMMANDS = {
     "sync-time": cmd_sync_time,
     "info": cmd_info,
     "screen": cmd_screen,
+    "mouse": cmd_mouse,
     "daemon": cmd_daemon,
     "tray": cmd_tray,
     "app": cmd_app,

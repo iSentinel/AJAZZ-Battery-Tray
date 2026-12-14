@@ -54,7 +54,20 @@ TEXTS = {
         "send failed": "Dock not found or did not answer",
         "working": "Working...",
         "mouse read": "Read mouse information",
-        "mouse note": "Reading only: nothing is changed in the mouse.",
+        "mouse note": (
+            "Reading changes nothing; the buttons below write to the"
+            " mouse."
+        ),
+        "mouse rate": "Polling rate, Hz",
+        "mouse dpi": "DPI stages (comma separated)",
+        "mouse stage": "Stage in use",
+        "mouse apply rate": "Apply polling rate",
+        "mouse apply dpi": "Apply DPI",
+        "mouse reset": "Factory reset...",
+        "mouse confirm": "Write this setting to the mouse?",
+        "mouse reset confirm": "Restore all factory settings of the mouse?",
+        "mouse done": "Done: the mouse kept the new value",
+        "mouse failed": "Not confirmed: mouse asleep, away or did not keep it",
     },
     "ru": {
         "asleep": "спит, последний заряд {percent}%",
@@ -98,7 +111,19 @@ TEXTS = {
         "send failed": "Док не найден или не ответил",
         "working": "Выполняется...",
         "mouse read": "Прочитать данные мыши",
-        "mouse note": "Только чтение: в мыши ничего не меняется.",
+        "mouse note": (
+            "Чтение ничего не меняет; кнопки ниже записывают в мышь."
+        ),
+        "mouse rate": "Частота опроса, Гц",
+        "mouse dpi": "Ступени DPI (через запятую)",
+        "mouse stage": "Текущая ступень",
+        "mouse apply rate": "Применить частоту",
+        "mouse apply dpi": "Применить DPI",
+        "mouse reset": "Сброс к заводским...",
+        "mouse confirm": "Записать эту настройку в мышь?",
+        "mouse reset confirm": "Вернуть все заводские настройки мыши?",
+        "mouse done": "Готово: мышь сохранила новое значение",
+        "mouse failed": "Не подтверждено: мышь спит, далеко или не сохранила",
     },
     "uk": {
         "asleep": "спить, останній заряд {percent}%",
@@ -142,7 +167,20 @@ TEXTS = {
         "send failed": "Док не знайдено або він не відповів",
         "working": "Виконується...",
         "mouse read": "Прочитати дані миші",
-        "mouse note": "Лише читання: у миші нічого не змінюється.",
+        "mouse note": (
+            "Читання нічого не змінює; кнопки нижче записують у "
+            "мишу."
+        ),
+        "mouse rate": "Частота опитування, Гц",
+        "mouse dpi": "Ступені DPI (через кому)",
+        "mouse stage": "Поточна ступінь",
+        "mouse apply rate": "Застосувати частоту",
+        "mouse apply dpi": "Застосувати DPI",
+        "mouse reset": "Скидання до заводських...",
+        "mouse confirm": "Записати це налаштування в мишу?",
+        "mouse reset confirm": "Повернути всі заводські налаштування миші?",
+        "mouse done": "Готово: миша зберегла нове значення",
+        "mouse failed": "Не підтверджено: миша спить, далеко або не зберегла",
     },
 }
 

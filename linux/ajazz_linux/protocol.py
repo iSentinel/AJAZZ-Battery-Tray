@@ -15,6 +15,10 @@ Outgoing messages that may be sent:
   They only ask; none of them changes a setting.
 * Dock screen messages: picture upload (``0xA5`` header, ``0x25``
   data) and ``0xAC`` "show your own date and time again".
+* Mouse setting writes, only when the user asks for a change (see
+  :mod:`ajazz_linux.mouse_settings`): ``0x53`` options (polling
+  rate), ``0x54`` DPI stages and ``0x02`` factory reset. Each one is
+  checked field by field below.
 
 Any other outgoing buffer is refused by :func:`is_approved_request`.
 """
@@ -81,6 +85,28 @@ CLEAR_SIZE = MAX_PICTURE_EDGE * MAX_PICTURE_EDGE * 2
 # "ac aa aa 55 55", shows a progress bar for about 9 seconds and then
 # reports "05 2c 00 00" on interface 1 (USB capture, 2026-12-14).
 SCREEN_CLOCK_COMMAND = 0xAC
+
+# Mouse setting writes (web driver and Windows program captures,
+# 2026-12-13/14). A write is a copy of the matching answer ("get"
+# code minus 0x80) with the wanted bytes changed; the check byte
+# covers message bytes 0-6 only. The mouse keeps the values at once,
+# there is no separate "save".
+OPTIONS_WRITE_COMMAND = 0x53   # copy of the 0xD3 answer
+DPI_WRITE_COMMAND = 0x54       # copy of the 0xD4 answer
+FACTORY_RESET_COMMAND = 0x02   # "02 00 00 00 00 00 00 fd"
+# Message byte of the polling rate inside 0xD3/0x53.
+RATE_INDEX = 9
+# Polling-rate codes of the AJ-series protocol (vendor table).
+RATE_CODES = {
+    0x08: 125, 0x04: 250, 0x02: 500, 0x01: 1000,
+    0x84: 2000, 0x82: 4000, 0x81: 8000,
+}
+# DPI table inside 0xD4/0x54: up to 8 stages, each a 2-byte number
+# (low byte first); X values at message bytes 8-23, the same values
+# again (Y) at 24-39, stage colors (3 bytes each) at 40-63.
+MAX_DPI_STAGES = 8
+DPI_X_OFFSET, DPI_Y_OFFSET = 8, 24
+MAX_DPI = 26000
 
 # Position of the check byte inside the 64-byte message (see
 # :func:`info_checksum`). Buffer index is one more (report ID first).
@@ -224,6 +250,54 @@ def build_info_request(command: int,
     return _build_checked(command, length)
 
 
+def build_factory_reset(length: int = MIN_REPORT_LENGTH) -> bytes:
+    """Return the "back to factory settings" message (``0x02``)."""
+    return _build_checked(FACTORY_RESET_COMMAND, length)
+
+
+def build_options_write(options_answer: bytes, rate_code: int) -> bytes:
+    """Return an options write: the ``0xD3`` answer with a new rate.
+
+    Args:
+        options_answer: The 64-byte ``0xD3`` message (without report
+            ID), as read from the mouse just before.
+        rate_code: A key of ``RATE_CODES``.
+    """
+    report = bytearray(MIN_REPORT_LENGTH)
+    report[1] = OPTIONS_WRITE_COMMAND
+    report[9:] = _data_bytes(options_answer)
+    report[1 + RATE_INDEX] = rate_code
+    report[1 + INFO_CHECK_INDEX] = info_checksum(report)
+    return bytes(report)
+
+
+def build_dpi_write(dpi_answer: bytes, active: int,
+                    values: list[int]) -> bytes:
+    """Return a DPI write: the ``0xD4`` answer with new stages.
+
+    Args:
+        dpi_answer: The 64-byte ``0xD4`` message (without report ID),
+            read just before; its stage colors are kept.
+        active: Index of the stage to use now, counted from 0.
+        values: DPI of each stage (1 to 8 numbers).
+    """
+    table = b"".join(value.to_bytes(2, "little") for value in values)
+    table = table.ljust(2 * MAX_DPI_STAGES, b"\0")
+    report = bytearray(MIN_REPORT_LENGTH)
+    report[1:5] = bytes((DPI_WRITE_COMMAND, 0, active, len(values)))
+    report[9:] = _data_bytes(dpi_answer)
+    report[1 + DPI_X_OFFSET:1 + DPI_Y_OFFSET] = table
+    report[1 + DPI_Y_OFFSET:1 + DPI_Y_OFFSET + len(table)] = table
+    report[1 + INFO_CHECK_INDEX] = info_checksum(report)
+    return bytes(report)
+
+
+def _data_bytes(answer: bytes) -> bytes:
+    """Return message bytes 8-63 of ``answer``, zero-filled if short."""
+    size = MIN_REPORT_LENGTH - 1 - 8
+    return bytes(answer[8:MIN_REPORT_LENGTH - 1]).ljust(size, b"\0")
+
+
 def build_screen_clock_request(length: int = MIN_REPORT_LENGTH) -> bytes:
     """Return the "show your date and time again" message.
 
@@ -333,7 +407,41 @@ def is_approved_request(report: bytes) -> bool:
         return _is_valid_picture_header(report)
     if report[1] == PICTURE_DATA_COMMAND:
         return _is_valid_picture_data(report)
+    return _is_valid_setting_write(report)
+
+
+def _is_valid_setting_write(report: bytes) -> bool:
+    """Check a mouse setting write (options, DPI or factory reset)."""
+    if report[1] == FACTORY_RESET_COMMAND:
+        return _is_valid_info(report)
+    if report[1] == OPTIONS_WRITE_COMMAND:
+        return (_is_valid_header(report)
+                and report[1 + RATE_INDEX] in RATE_CODES)
+    if report[1] == DPI_WRITE_COMMAND:
+        return _is_valid_dpi_write(report)
     return False
+
+
+def _is_valid_header(report: bytes, fields: int = 0) -> bool:
+    """Message bytes 1-6 zero (after ``fields`` used ones), check ok."""
+    check = 1 + INFO_CHECK_INDEX
+    return (_all_zero(report[2 + fields:check])
+            and report[check] == info_checksum(report))
+
+
+def _is_valid_dpi_write(report: bytes) -> bool:
+    """Profile 0, active stage inside the count, sane DPI numbers."""
+    body = report[1:MIN_REPORT_LENGTH]
+    profile, active, count = body[1], body[2], body[3]
+    if profile != 0 or not 0 <= active < count <= MAX_DPI_STAGES:
+        return False
+    if not _is_valid_header(report, fields=3):
+        return False
+    x_values = body[DPI_X_OFFSET:DPI_Y_OFFSET]
+    y_values = body[DPI_Y_OFFSET:DPI_Y_OFFSET + 2 * MAX_DPI_STAGES]
+    numbers = [int.from_bytes(x_values[i:i + 2], "little")
+               for i in range(0, 2 * count, 2)]
+    return x_values == y_values and all(0 < n <= MAX_DPI for n in numbers)
 
 
 def _is_mouse_status_reply(reply: bytes) -> bool:

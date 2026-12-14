@@ -38,11 +38,6 @@ INFO_READ_ATTEMPTS = 5
 DOCK_READY_DELAY = 0.03
 DOCK_READY_ATTEMPTS = 30
 
-# Polling-rate codes of the AJ-series protocol (vendor table).
-RATE_CODES = {
-    0x08: 125, 0x04: 250, 0x02: 500, 0x01: 1000,
-    0x84: 2000, 0x82: 4000, 0x81: 8000,
-}
 
 # Bit set in mouse options byte 12 while "ultra-fast mode" is on.
 ULTRA_FAST_FLAG = 0x04
@@ -92,7 +87,7 @@ def _mouse_options(body: bytes) -> str:
     went 00 -> 04 -> 00 when the owner toggled "ultra-fast mode", but
     also in a later capture without that switch, so it is unconfirmed.
     """
-    hertz = RATE_CODES.get(body[9])
+    hertz = protocol.RATE_CODES.get(body[protocol.RATE_INDEX])
     rate = f"{hertz} Hz" if hertz else f"code 0x{body[9]:02X}"
     bt_idle, bt_deep, radio_idle, radio_deep = struct.unpack_from(
         "<4H", body, 40)
@@ -209,3 +204,14 @@ def read_info(device: HidrawDevice) -> list[InfoAnswer]:
     except OSError as error:
         logger.warning("{}: device info read failed: {}", device.node, error)
     return answers
+
+
+def ask_one(device: HidrawDevice, command: int) -> InfoAnswer:
+    """Ask one read-only question (``0xD3``, ``0xD4``...) and decode it."""
+    through_dock = device.product == protocol.DOCK_PRODUCT_ID
+    try:
+        with FeatureChannel(device.node) as channel:
+            return _ask(channel, command, through_dock)
+    except OSError as error:
+        logger.warning("{}: read failed: {}", device.node, error)
+        return InfoAnswer(command, b"", None, f"transfer failed: {error}")

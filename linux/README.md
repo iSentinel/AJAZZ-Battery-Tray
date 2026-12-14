@@ -89,6 +89,20 @@ refuses every other message. The AJ159 answers on a USB cable; the
 8K dock does not pass these questions on and the line says
 "no answer". `--raw` prints the bytes so they can be studied.
 
+`mouse` changes mouse settings (this writes to the mouse; reading
+first, then checking the new value):
+
+```sh
+ajazz-linux mouse --rate 1000                  # polling rate in Hz
+ajazz-linux mouse --dpi 400,800,1600 --stage 2 # DPI stages, stage in use
+ajazz-linux mouse --reset                      # factory settings
+```
+
+The mouse is reached over the cable when it is plugged in, otherwise
+through the dock (then it must be awake: move it first). Debounce,
+double-click, sleep time, lift-off and profiles are not offered yet,
+because it is not yet clear which bytes hold them.
+
 `screen` draws on the 8K dock screen (this changes what the dock
 shows). The screen is 128 x 128 pixels; pictures are centered unless
 `--top`/`--left` are given.
@@ -168,8 +182,9 @@ ajazz-linux app --bluetooth AJ159     # or "Open application" in the tray
 - **Dock screen**: text in any color (kept or shown for some seconds),
   a picture file, the computer load once or every minute, a pomodoro
   timer (minutes left, then "DONE") and "Back to date and time".
-- **Mouse**: reads identity, firmware, options and DPI table (read
-  only).
+- **Mouse**: reads identity, firmware, options and DPI table; can
+  change the polling rate and DPI stages or restore the factory
+  settings (each change asks first and is checked afterwards).
 
 Start it automatically after login:
 
@@ -252,6 +267,7 @@ Code layout:
 - `ajazz_linux/system_stats.py`: processor, memory, temperature.
 - `ajazz_linux/battery_stats.py`: time-left guess from the history.
 - `ajazz_linux/config.py`: settings file.
+- `ajazz_linux/mouse_settings.py`: polling rate, DPI, factory reset.
 - `ajazz_linux/app.py`, `app_battery.py`, `app_dock.py`,
   `app_mouse.py`: application window (PyQt6).
 - `ajazz_linux/dock_charge.py`: low charge on the dock screen.

@@ -146,3 +146,39 @@ shows only its connection screen. So no "restore" command is needed.
   dock then keeps the last charge).
 - Cable: `0xF7` is answered with `f7` and zeros (no charge).
 - Bluetooth: standard Battery Service.
+
+## Mouse setting writes (web driver and Windows program captures)
+
+Byte numbers are message bytes (0 = command). The check byte (byte 7)
+is 0xFF minus the sum of bytes 0-6; the data bytes are not counted.
+There is no separate "save": the mouse keeps a value at once. The
+mouse does not answer a write with a GET reply; it reports
+`05 0f 01 00` (busy) and `05 0f 00 00` (ready) on interface 1, about
+5 ms later on a cable and 150-230 ms later through the dock. Through
+the dock the driver first checks with `F7` that the mouse is awake,
+then sends the write directly (no `FC`).
+
+- `0x53` options write: `53 00 00 00 00 00 00 ac` + bytes 8-63 copied
+  from the `0xD3` answer with the changed bytes. Byte 9 is the polling
+  rate code (01 = 1000 Hz after a factory reset; vendor table
+  08/04/02/01/84/82/81 = 125/250/500/1000/2000/4000/8000 Hz, to be
+  confirmed on the mouse). Byte 12 toggles 00/04 (probably
+  double-click), bytes 14-16 look like debounce for three buttons
+  (factory 0c 01 01), bytes 10, 40/44 and 52/53 changed with
+  double-click and other options; not confirmed. Factory `0xD3`
+  bytes 8-53: `00 01 02 00 00 00 0c 01 01 00 00 00 00 00 00 00 03 03
+  04 00 ff ff ff 00 01 00 00 00 ff ff ff 00 14 00 05 00 14 00 05 00 00
+  00 64 64 01 00`.
+- `0x54` DPI write: `54 PP SS CC 00 00 00 <check>` with profile PP (0),
+  active stage SS (from 0) and stage count CC, then 8 DPI values
+  (2 bytes, low first) at 8-23, the same values again at 24-39, and a
+  3-byte color per stage at 40-63. Example: `54 00 06 08 00 00 00 9d
+  90 01 20 03 b0 04 40 06 60 09 80 0c 32 00 00 00 ...`.
+- `0x02` factory reset: `02 00 00 00 00 00 00 fd`.
+- Profiles: `D4 PP` reads profile PP (0-7); no command that switches
+  the profile was seen.
+
+`ajazz-linux mouse` (and the Mouse tab of the window) copies the
+current answer, changes only the polling rate or the DPI table, and
+reads back to check. Zero DPI values, other profiles and unknown rate
+codes are refused by the safety check.
