@@ -12,6 +12,7 @@
 #   /usr/lib/udev/rules.d/70-ajazz-dock.rules    dock access rule
 #   /usr/lib/systemd/user/ajazz-linux.service    optional background service
 #   /usr/share/applications/ajazz-linux*.desktop  menu entries (tray, window)
+#   /usr/share/plasma/plasmoids/org.ajazz.battery  Plasma 6 panel widget
 set -eu
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
@@ -42,6 +43,10 @@ done
 install -d "$ROOT/usr/lib/systemd/user"
 sed 's|%h/.local/bin/ajazz-linux|/usr/bin/ajazz-linux|' \
     systemd/ajazz-linux.service > "$ROOT/usr/lib/systemd/user/ajazz-linux.service"
+
+# Plasma widget (used only on KDE Plasma 6).
+install -d "$ROOT/usr/share/plasma/plasmoids"
+cp -r plasma/org.ajazz.battery "$ROOT/usr/share/plasma/plasmoids/"
 
 # Package description and the step that applies the udev rule.
 mkdir -p "$ROOT/DEBIAN"

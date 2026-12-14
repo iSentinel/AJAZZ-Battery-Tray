@@ -178,6 +178,28 @@ mkdir -p ~/.config/autostart
 cp desktop/ajazz-linux-tray.desktop ~/.config/autostart/
 ```
 
+## Plasma widget (KDE Plasma 6)
+
+A small panel widget shows the charge that the tray or the `daemon`
+writes to `state.json` (one of them must be running). Click it for all
+values and an "Open application" button.
+
+```sh
+kpackagetool6 -t Plasma/Applet -i plasma/org.ajazz.battery   # install
+kpackagetool6 -t Plasma/Applet -u plasma/org.ajazz.battery   # update
+```
+
+Then right-click the panel, "Add Widgets...", and pick "AJAZZ Battery".
+
+## Other distributions
+
+- **Arch Linux (AUR style)**: `cd packaging/aur && makepkg -si` builds
+  the newest code from GitHub with the udev rule, menu entries,
+  service and Plasma widget.
+- **Flatpak**: see the comments at the top of
+  `packaging/flatpak/io.github.isentinel.AjazzLinux.yml`. The udev rule
+  still has to be installed on the system once.
+
 ## Run in the background
 
 The `daemon` command reads the battery every 60 seconds, sets the dock

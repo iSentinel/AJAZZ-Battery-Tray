@@ -1,0 +1,52 @@
+# Flatpak build recipe for the tray icon and application window.
+#
+# Build and install from the "linux" folder:
+#   flatpak install flathub org.kde.Sdk//6.8 com.riverbankcomputing.PyQt.BaseApp//6.8
+#   flatpak-builder --user --install --force-clean build-dir \
+#       packaging/flatpak/io.github.isentinel.AjazzLinux.yml
+#   flatpak run io.github.isentinel.AjazzLinux tray --bluetooth AJ
+#
+# Limits of the sandbox:
+# * the udev rule (udev/70-ajazz-dock.rules) must still be installed on
+#   the system once, as described in README.md, or the dock cannot be
+#   opened;
+# * settings and history live in ~/.var/app/io.github.isentinel.AjazzLinux,
+#   so the Plasma widget (which reads ~/.local/state) does not see them.
+app-id: io.github.isentinel.AjazzLinux
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+base: com.riverbankcomputing.PyQt.BaseApp
+base-version: '6.8'
+command: ajazz-linux
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # hidraw device files of the dock and the mouse cable
+  - --device=all
+  # Bluetooth battery levels from BlueZ
+  - --system-talk-name=org.bluez
+  # tray icon
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: python-loguru
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --prefix=/app loguru-*.whl
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/c8/00/9ee7c8da7342b1a5524bca9d036f89e7d1d1e5a6345c9623763eeeac941f/loguru-0.8.0-py3-none-any.whl
+        sha256: e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069
+  - name: ajazz-linux
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --no-build-isolation --prefix=/app .
+      - install -Dm644 desktop/ajazz-linux.desktop
+        /app/share/applications/io.github.isentinel.AjazzLinux.desktop
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - dist
+          - build-dir

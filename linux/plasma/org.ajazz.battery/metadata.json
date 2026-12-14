@@ -1,0 +1,18 @@
+{
+    "KPlugin": {
+        "Id": "org.ajazz.battery",
+        "Name": "AJAZZ Battery",
+        "Name[ru]": "Заряд AJAZZ",
+        "Name[uk]": "Заряд AJAZZ",
+        "Description": "Mouse battery from the AJAZZ tray or daemon",
+        "Description[ru]": "Заряд мыши из трея или фоновой службы AJAZZ",
+        "Description[uk]": "Заряд миші з трею або фонової служби AJAZZ",
+        "Icon": "input-mouse",
+        "Authors": [{"Name": "AJAZZ Battery Tray contributors"}],
+        "License": "MIT",
+        "Version": "0.1",
+        "Category": "System Information"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
