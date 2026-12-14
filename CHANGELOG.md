@@ -18,7 +18,9 @@
 - Full application window (Battery, Dock and Mouse tabs) with a 7-day
   charge chart; the tray menu stays minimal.
 - Mouse settings: polling rate, DPI stages and factory reset, each with
-  a confirmation step and a read-back check.
+  a confirmation step and a read-back check. Rate 500/1000 Hz and the
+  active DPI stage were checked on the AJ159 through the dock after
+  the release build.
 - Plasma widget, .deb package, AUR PKGBUILD and Flatpak manifest.
 - Not included yet: debounce, sleep time and profiles (need Windows
   captures). AJ179 and AULA L99 were not re-tested in this release.

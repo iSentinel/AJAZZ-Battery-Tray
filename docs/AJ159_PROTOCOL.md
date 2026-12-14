@@ -161,8 +161,10 @@ then sends the write directly (no `FC`).
 - `0x53` options write: `53 00 00 00 00 00 00 ac` + bytes 8-63 copied
   from the `0xD3` answer with the changed bytes. Byte 9 is the polling
   rate code (01 = 1000 Hz after a factory reset; vendor table
-  08/04/02/01/84/82/81 = 125/250/500/1000/2000/4000/8000 Hz, to be
-  confirmed on the mouse). Byte 12 toggles 00/04 (probably
+  08/04/02/01/84/82/81 = 125/250/500/1000/2000/4000/8000 Hz; 500 and
+  1000 Hz were written from Linux through the dock and read back
+  correctly on 2026-12-14, the other codes are not checked yet).
+  Byte 12 toggles 00/04 (probably
   double-click), bytes 14-16 look like debounce for three buttons
   (factory 0c 01 01), bytes 10, 40/44 and 52/53 changed with
   double-click and other options; not confirmed. Factory `0xD3`
@@ -182,3 +184,9 @@ then sends the write directly (no `FC`).
 current answer, changes only the polling rate or the DPI table, and
 reads back to check. Zero DPI values, other profiles and unknown rate
 codes are refused by the safety check.
+
+Checked on the owner's AJ159 APEX through the 8K dock (2026-12-14):
+polling rate 1000 -> 500 -> 1000 Hz and active DPI stage 2 -> 4 -> 2
+with the same DPI list; every step was confirmed by reading the
+settings back. New DPI values and writes over the cable were not
+tried yet.
