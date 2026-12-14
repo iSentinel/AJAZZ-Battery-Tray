@@ -90,10 +90,11 @@ refuses every other message. The AJ159 answers on a USB cable; the
 
 `screen` draws on the 8K dock screen (this changes what the dock
 shows): `--fill` draws a solid rectangle as a simple test, `--text
-"90%"` draws digits with a built-in dot font, and `--clear` erases the
-picture, like "Clear Screen" in the official program: the dock then
-returns to its date and time. The
-screen is 128 x 128 pixels. Position and colors are
+"90%"` draws digits with a built-in dot font, and `--clock` drops
+the picture so the dock shows its own date and time again (like
+"Clear Screen" in the official program; a progress bar runs for about
+9 seconds). `--clear` uploads an all-black picture instead, so the
+screen stays black until `--clock`. The screen is 128 x 128 pixels. Position and colors are
 options; see `ajazz-linux screen --help`. The message format is the one
 the official AJAZZ program uses (see `docs/AJ159_PROTOCOL.md`).
 
@@ -123,9 +124,8 @@ one, start it with e.g. `LANGUAGE=ru ajazz-linux tray`.
 Charge on the dock screen (off unless asked): start the tray or the
 `daemon` with `--dock-charge`. At 25% and below the dock shows a large
 "NN%", yellow, then red at 10% and below; it is sent again only when
-the number changes. After charging above 25% the number is erased
-and the dock returns to its date and time (after a loading screen of
-about 8 seconds).
+the number changes. After charging above 25% the dock is told to show
+its own date and time again (after a progress bar of about 9 seconds).
 
 History: every change of the charge is added to
 `~/.local/state/ajazz-linux/history.csv` (columns `time`, `device`,

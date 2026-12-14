@@ -13,6 +13,8 @@ Outgoing messages that may be sent:
 * Read-only questions about the mouse (identity, firmware version,
   mouse options, DPI table); see ``INFO_COMMANDS``.
   They only ask; none of them changes a setting.
+* Dock screen messages: picture upload (``0xA5`` header, ``0x25``
+  data) and ``0xAC`` "show your own date and time again".
 
 Any other outgoing buffer is refused by :func:`is_approved_request`.
 """
@@ -73,6 +75,12 @@ MAX_PICTURE_EDGE = 128
 # "Erase" in the official program: full-screen size with an all-zero
 # rectangle, followed by zero data frames.
 CLEAR_SIZE = MAX_PICTURE_EDGE * MAX_PICTURE_EDGE * 2
+# "Clear Screen" in the official program: drop the uploaded picture
+# and show the dock's own date and time again. Same shape as a
+# read-only question (zeros and a check byte). The dock answers
+# "ac aa aa 55 55", shows a progress bar for about 9 seconds and then
+# reports "05 2c 00 00" on interface 1 (USB capture, 2026-12-14).
+SCREEN_CLOCK_COMMAND = 0xAC
 
 # Position of the check byte inside the 64-byte message (see
 # :func:`info_checksum`). Buffer index is one more (report ID first).
@@ -211,9 +219,23 @@ def build_info_request(command: int,
         ValueError: For an unknown command or a length that is not
             allowed.
     """
-    _check_length(length)
     if command not in INFO_COMMANDS:
         raise ValueError(f"0x{command:02X} is not a read-only question")
+    return _build_checked(command, length)
+
+
+def build_screen_clock_request(length: int = MIN_REPORT_LENGTH) -> bytes:
+    """Return the "show your date and time again" message.
+
+    Layout: ``00 AC 00 00 00 00 00 00 53 00 ...`` (see
+    ``SCREEN_CLOCK_COMMAND``).
+    """
+    return _build_checked(SCREEN_CLOCK_COMMAND, length)
+
+
+def _build_checked(command: int, length: int) -> bytes:
+    """Return ``command``, zeros and the check byte at message byte 7."""
+    _check_length(length)
     report = bytearray(length)
     report[1] = command
     report[1 + INFO_CHECK_INDEX] = info_checksum(report)
@@ -293,7 +315,7 @@ def is_approved_request(report: bytes) -> bool:
 
     Only a zero-filled battery request, a well-formed clock message,
     a well-formed read-only question or a well-formed dock screen
-    picture message passes. Everything else is
+    message (picture or "back to date and time") passes. Everything else is
     refused, so a bug elsewhere cannot send a random command (which
     could change device settings).
     """
@@ -305,7 +327,7 @@ def is_approved_request(report: bytes) -> bool:
         return _all_zero(report[2:])
     if report[1] == CLOCK_COMMAND:
         return _is_valid_clock(report)
-    if report[1] in INFO_COMMANDS:
+    if report[1] in INFO_COMMANDS or report[1] == SCREEN_CLOCK_COMMAND:
         return _is_valid_info(report)
     if report[1] == PICTURE_HEADER_COMMAND:
         return _is_valid_picture_header(report)

@@ -74,6 +74,22 @@ class ClearTests(unittest.TestCase):
                             for message in messages))
 
 
+class ClockScreenTests(unittest.TestCase):
+    """The "Clear Screen" message of the official program."""
+
+    def test_matches_capture(self):
+        message = protocol.build_screen_clock_request()
+        self.assertEqual(message[1:9],
+                         bytes.fromhex("ac 00 00 00 00 00 00 53"))
+        self.assertFalse(any(message[9:]))
+        self.assertTrue(protocol.is_approved_request(message))
+
+    def test_extra_bytes_are_refused(self):
+        message = bytearray(protocol.build_screen_clock_request())
+        message[3] = 1
+        self.assertFalse(protocol.is_approved_request(bytes(message)))
+
+
 class DrawingTests(unittest.TestCase):
     """Colors and the dot font."""
 

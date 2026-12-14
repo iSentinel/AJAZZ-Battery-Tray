@@ -38,10 +38,15 @@ class ChargeDisplayTests(unittest.TestCase):
     """When the dock screen is changed."""
 
     def setUp(self):
-        patcher = mock.patch.object(screen, "show", return_value=True)
-        self.show = patcher.start()
-        self.addCleanup(patcher.stop)
+        self.show = self._patch("show")
+        self.show_clock = self._patch("show_clock")
         self.display = dock_charge.ChargeDisplay()
+
+    def _patch(self, name):
+        """Replace one ``screen`` function with a fake that succeeds."""
+        patcher = mock.patch.object(screen, name, return_value=True)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
 
     def run_rounds(self, *percents):
         """Feed one reading per round."""
@@ -56,11 +61,10 @@ class ChargeDisplayTests(unittest.TestCase):
         self.run_rounds(25, 25, 24, None, 24)
         self.assertEqual(self.show.call_count, 2)
 
-    def test_erased_after_charging(self):
+    def test_clock_back_after_charging(self):
         self.run_rounds(20, 40, 60)
-        last = self.show.call_args_list[-1].args[1]
-        self.assertEqual(last, screen.build_clear_messages())
-        self.assertEqual(self.show.call_count, 2)
+        self.assertEqual(self.show.call_count, 1)
+        self.show_clock.assert_called_once_with(DOCK)
 
     def test_cable_and_bluetooth_are_ignored(self):
         self.display.update([Reading("Bluetooth AJ159", 5, "BlueZ")])

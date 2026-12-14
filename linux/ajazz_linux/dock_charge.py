@@ -9,9 +9,8 @@ Rules (checked after every battery reading):
 * At 25% or less the dock gets a large "NN%": yellow, or red at 10%
   and less. The picture is sent again only when the number changes.
 * When the charge is back above 25% (the mouse was charged), the
-  picture is erased. Erasing is the same as "Clear Screen" in the
-  official program: the dock shows a loading screen for about 8
-  seconds and then its own date and time again.
+  dock is told to show its own date and time again, like "Clear
+  Screen" in the official program (progress bar for about 9 seconds).
 """
 
 from __future__ import annotations
@@ -72,8 +71,8 @@ class ChargeDisplay:
                     self._shown[node] = item.percent
 
     def _restore(self, item: Reading, node: str) -> None:
-        """Remove our number from the dock once the charge is fine."""
+        """Bring back the dock's date and time once the charge is fine."""
         if node not in self._shown:
             return
-        if screen.show(item.dock, screen.build_clear_messages()):
+        if screen.show_clock(item.dock):
             del self._shown[node]

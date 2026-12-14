@@ -85,9 +85,12 @@ def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
     what.add_argument("--text", help="digits, spaces and %% to draw")
     what.add_argument("--fill", action="store_true",
                       help="draw a solid rectangle (simple test)")
+    what.add_argument("--clock", action="store_true",
+                      help="drop the picture and show the dock's date "
+                           "and time again (official 'Clear Screen')")
     what.add_argument("--clear", action="store_true",
-                      help="erase the screen (same as the official "
-                           "program's erase)")
+                      help="upload an all-black picture (the screen "
+                           "stays black; use --clock to undo)")
     for name, default, text in (
             ("--top", 34, "first screen row"),
             ("--left", 28, "first screen column"),
@@ -224,11 +227,14 @@ def _screen_messages(args: argparse.Namespace) -> list[bytes]:
 
 
 def cmd_screen(args: argparse.Namespace) -> int:
-    """Send a picture to every dock found."""
+    """Send a picture (or the "back to the clock" message) to every dock."""
     docks = [device for device in hidraw.find_docks()
              if device.product == protocol.DOCK_PRODUCT_ID]
     if not docks:
         return _no_dock_message()
+    if args.clock:
+        results = [screen.show_clock(device) for device in docks]
+        return 0 if all(results) else 1
     try:
         messages = _screen_messages(args)
     except ValueError as error:

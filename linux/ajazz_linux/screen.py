@@ -1,4 +1,4 @@
-"""Show a small picture on the 8K dock screen (rectangle upload).
+"""Show a small picture on the 8K dock screen, or bring back its clock.
 
 The layout was taken from a USB capture of the official AJAZZ program
 (see ``docs/AJ159_PROTOCOL.md``):
@@ -11,6 +11,12 @@ Pixels go column by column: each column from top to bottom, columns
 from left to right, 2 bytes each in RGB565 with the high byte first.
 (Sending them row by row showed the picture mirrored along the
 diagonal, checked on the dock on 2026-12-14.)
+
+:func:`show_clock` sends the official program's "Clear Screen"
+message: the dock drops the picture and shows its own date and time
+again (after a progress bar of about 9 seconds). An all-black upload
+(:func:`build_clear_messages`) is not the same: it leaves a black
+picture on the screen.
 
 This changes what the dock shows, so it is only done by the ``screen``
 command, never automatically.
@@ -146,10 +152,7 @@ def show(device: HidrawDevice, messages: list[bytes]) -> bool:
     """
     try:
         with FeatureChannel(device.node) as channel:
-            channel.send(messages[0])
-            time.sleep(HEADER_REPLY_DELAY)
-            reply = channel.read(protocol.build_battery_read_buffer())
-            logger.debug("Picture header answer: {}", reply[:16].hex(" "))
+            reply = _send_and_read(channel, messages[0])
             if reply[1] != protocol.PICTURE_HEADER_COMMAND or reply[2] != 1:
                 logger.warning("{}: dock did not accept the picture",
                                device.node)
@@ -164,3 +167,34 @@ def show(device: HidrawDevice, messages: list[bytes]) -> bool:
     logger.info("{}: picture sent ({} frames)", device.node,
                 len(messages) - 1)
     return True
+
+
+def show_clock(device: HidrawDevice) -> bool:
+    """Make the dock drop the picture and show its date and time again.
+
+    Returns:
+        ``True`` when the dock confirmed (answer ``ac aa aa 55 55``).
+    """
+    try:
+        with FeatureChannel(device.node) as channel:
+            reply = _send_and_read(channel,
+                                   protocol.build_screen_clock_request())
+    except OSError as error:
+        logger.warning("{}: clock screen request failed: {}",
+                       device.node, error)
+        return False
+    if reply[1] != protocol.SCREEN_CLOCK_COMMAND:
+        logger.warning("{}: dock did not confirm the clock screen",
+                       device.node)
+        return False
+    logger.info("{}: dock returns to its date and time", device.node)
+    return True
+
+
+def _send_and_read(channel: FeatureChannel, message: bytes) -> bytearray:
+    """Send ``message``, wait a moment and return the dock's answer."""
+    channel.send(message)
+    time.sleep(HEADER_REPLY_DELAY)
+    reply = channel.read(protocol.build_battery_read_buffer())
+    logger.debug("Dock answer: {}", reply[:16].hex(" "))
+    return reply
