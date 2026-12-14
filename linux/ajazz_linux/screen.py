@@ -28,6 +28,7 @@ import time
 from loguru import logger
 
 from ajazz_linux import font, protocol
+from ajazz_linux import hidraw
 from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 
 # Timing copied from the official program (capture of its
@@ -208,3 +209,21 @@ def _send_and_read(channel: FeatureChannel, message: bytes) -> bytearray:
     reply = channel.read(protocol.build_battery_read_buffer())
     logger.debug("Dock answer: {}", reply[:16].hex(" "))
     return reply
+
+
+def screen_docks() -> list[HidrawDevice]:
+    """Return the plugged-in 8K docks (the mouse on a cable has no screen)."""
+    return [device for device in hidraw.find_docks()
+            if device.product == protocol.DOCK_PRODUCT_ID]
+
+
+def show_everywhere(messages: list[bytes]) -> bool:
+    """Send one upload to every dock; ``False`` if none took it."""
+    docks = screen_docks()
+    return bool(docks) and all([show(device, messages) for device in docks])
+
+
+def clock_everywhere() -> bool:
+    """Bring back the date and time on every dock (see :func:`show_clock`)."""
+    docks = screen_docks()
+    return bool(docks) and all([show_clock(device) for device in docks])

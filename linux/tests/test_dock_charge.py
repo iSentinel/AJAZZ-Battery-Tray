@@ -89,6 +89,11 @@ class ChargeDisplayTests(unittest.TestCase):
         self.display.update([Reading("Bluetooth AJ159", 5, "BlueZ")])
         self.show.assert_not_called()
 
+    def test_stop_brings_back_the_clock(self):
+        self.run_rounds(5)
+        self.display.stop()
+        self.show_clock.assert_called_once_with(DOCK)
+
     def test_failed_upload_is_retried(self):
         self.show.return_value = False
         self.run_rounds(5, 5)

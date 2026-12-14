@@ -73,6 +73,7 @@ ajazz-linux battery              # read battery once through the dock
 ajazz-linux battery --bluetooth  # also show Bluetooth batteries
 ajazz-linux battery --json       # values as JSON for scripts/status bars
 ajazz-linux tray --bluetooth     # tray icon (see below)
+ajazz-linux app                  # application window (see below)
 ajazz-linux sync-time            # set the dock clock to local time
 ajazz-linux info --raw           # firmware, options, DPI (read only)
 ajazz-linux -v battery           # same, with detailed messages
@@ -89,14 +90,26 @@ refuses every other message. The AJ159 answers on a USB cable; the
 "no answer". `--raw` prints the bytes so they can be studied.
 
 `screen` draws on the 8K dock screen (this changes what the dock
-shows): `--fill` draws a solid rectangle as a simple test, `--text
-"90%"` draws digits with a built-in dot font, and `--clock` drops
-the picture so the dock shows its own date and time again (like
-"Clear Screen" in the official program; a progress bar runs for about
-9 seconds). `--clear` uploads an all-black picture instead, so the
-screen stays black until `--clock`. The screen is 128 x 128 pixels. Position and colors are
-options; see `ajazz-linux screen --help`. The message format is the one
-the official AJAZZ program uses (see `docs/AJ159_PROTOCOL.md`).
+shows). The screen is 128 x 128 pixels; pictures are centered unless
+`--top`/`--left` are given.
+
+```sh
+ajazz-linux screen --text "90%"              # text (A-Z, 0-9, . : - + / % ! °)
+ajazz-linux screen --text "CPU\nHOT" --color FF2020   # \n = new line
+ajazz-linux screen --text "CI OK" --for 60   # show 60 s, then the clock
+ajazz-linux screen --image logo.png          # picture file (needs PyQt6)
+ajazz-linux screen --stats                   # processor, memory, temperature
+ajazz-linux screen --clock                   # back to the dock's date and time
+```
+
+`--clock` is the official program's "Clear Screen": the dock shows a
+progress bar for about 9 seconds and then its own date and time.
+`--clear` uploads an all-black picture instead (the screen stays black
+until `--clock`); `--fill` draws a test rectangle. `--text ... --for`
+is handy in scripts, for example to show a build result or a mail
+count for a minute. The dock shows a picture only while the mouse is
+active over 2.4 GHz. The message format is the one the official AJAZZ
+program uses (see `docs/AJ159_PROTOCOL.md`).
 
 ## Tray icon (KDE and other desktops)
 
@@ -105,15 +118,19 @@ sudo apt install python3-pyqt6        # or: pip install --user ".[tray]"
 ajazz-linux tray --bluetooth AJ159
 ```
 
-The icon shows the charge on a colored badge: green above 20%, amber
-11-20%, red 10% or less, gray when there is no fresh value (then the
-number is the last charge the dock remembers, or "?"). Hover for all
-values; right-click for "Refresh now", "Sync dock clock now" and "Quit".
+The icon shows the charge as a number on a colored badge or as a
+battery filled to the charge (choose in the application window): green
+above 20%, amber 11-20%, red 10% or less, gray when there is no fresh
+value (then the number is the last charge the dock remembers, or "?").
+Both looks read well on light and dark panels. Hover for all values.
+The menu is short on purpose: the values, "Open application" and
+"Quit"; a left click on the icon also opens the application window.
 The tray also sets the dock clock like the `daemon` command and accepts
 the same options. Do not run `tray` and the `daemon` service together.
 
 Warnings: a pop-up appears once when the charge drops to 50%, 25% and
-10%, and once when a device stops answering or is unplugged. A
+10%, once when it is back to 100% after charging, and once when a
+device stops answering or is unplugged. A
 sleeping mouse is not reported as lost. After charging the warnings
 start over. The `daemon` writes the same warnings to its log.
 
@@ -121,8 +138,8 @@ Language: the tray menu and pop-ups follow the desktop language
 (English, Russian or Ukrainian; others fall back to English). To force
 one, start it with e.g. `LANGUAGE=ru ajazz-linux tray`.
 
-Charge on the dock screen (on by default, turn off with
-`--no-dock-charge`): below 10% the dock shows a large red "NN%" all
+Charge on the dock screen (on by default, turn off in the application
+window or with `--no-dock-charge`): below 10% the dock shows a large red "NN%" all
 the time; from 10% to 25% a yellow "NN%" appears for about a minute
 every 10 minutes, and the dock shows its date and time in between.
 A picture is sent only when the number changes, because every upload
@@ -132,8 +149,27 @@ only while the mouse is active over 2.4 GHz.
 
 History: every change of the charge is added to
 `~/.local/state/ajazz-linux/history.csv` (columns `time`, `device`,
-`percent`), both by the tray and by the `daemon`. The menu shows the
-time of the last reading ("Updated HH:MM:SS").
+`percent`), both by the tray and by the `daemon`. The latest values
+are also kept in `~/.local/state/ajazz-linux/state.json` for desktop
+widgets. The menu shows the time of the last reading ("Updated
+HH:MM:SS").
+
+## Application window
+
+```sh
+ajazz-linux app --bluetooth AJ159     # or "Open application" in the tray
+```
+
+- **Battery**: every value with a guess of the time left (from the
+  speed the charge dropped since the last charging), a chart of the
+  last 7 days, "Refresh now", "Sync dock clock now" and the settings
+  (low charge on the dock screen, tray icon look). Settings are kept
+  in `~/.config/ajazz-linux/settings.json`.
+- **Dock screen**: text in any color (kept or shown for some seconds),
+  a picture file, the computer load once or every minute, a pomodoro
+  timer (minutes left, then "DONE") and "Back to date and time".
+- **Mouse**: reads identity, firmware, options and DPI table (read
+  only).
 
 Start it automatically after login:
 
@@ -189,6 +225,13 @@ Code layout:
 - `ajazz_linux/dock.py`: battery and clock actions.
 - `ajazz_linux/device_info.py`: read-only device information.
 - `ajazz_linux/screen.py`: pictures on the dock screen.
+- `ajazz_linux/font.py`: 5 x 7 dot font for the dock screen.
+- `ajazz_linux/image.py`: picture files for the dock screen (PyQt6).
+- `ajazz_linux/system_stats.py`: processor, memory, temperature.
+- `ajazz_linux/battery_stats.py`: time-left guess from the history.
+- `ajazz_linux/config.py`: settings file.
+- `ajazz_linux/app.py`, `app_battery.py`, `app_dock.py`,
+  `app_mouse.py`: application window (PyQt6).
 - `ajazz_linux/dock_charge.py`: low charge on the dock screen.
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
 - `ajazz_linux/alerts.py`: when to warn about low battery or a lost device.

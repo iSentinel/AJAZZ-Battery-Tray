@@ -11,8 +11,8 @@ import time
 
 from loguru import logger
 
-from ajazz_linux import (daemon, device_info, dock, hidraw, protocol, screen,
-                         system_stats)
+from ajazz_linux import (config, daemon, device_info, dock, hidraw, protocol,
+                         screen, system_stats)
 
 DESCRIPTION = """\
 Battery monitor and clock sync for AJAZZ mice with the 8K dock
@@ -36,6 +36,7 @@ examples:
   ajazz-linux screen --clock           back to the dock's date and time
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
+  ajazz-linux app                      application window (chart, dock, mouse)
 """
 
 
@@ -77,6 +78,10 @@ def build_parser() -> argparse.ArgumentParser:
         "daemon", help="check battery and sync the clock periodically"))
     _add_loop_options(commands.add_parser(
         "tray", help="show the battery as a tray icon (needs PyQt6)"))
+    app = commands.add_parser(
+        "app", help="open the application window: battery chart, dock "
+                    "screen, mouse information (needs PyQt6)")
+    _add_bluetooth_option(app)
     return parser
 
 
@@ -145,7 +150,7 @@ def _loop_settings(args: argparse.Namespace) -> daemon.DaemonSettings:
         clock_interval=args.clock_interval,
         sync_clock=not args.no_clock,
         bluetooth_name=args.bluetooth,
-        dock_charge=not args.no_dock_charge,
+        dock_charge=config.load().dock_charge and not args.no_dock_charge,
     )
 
 
@@ -252,12 +257,10 @@ def _screen_messages(args: argparse.Namespace) -> list[bytes]:
 
 def cmd_screen(args: argparse.Namespace) -> int:
     """Send a picture (or the "back to the clock" message) to every dock."""
-    docks = [device for device in hidraw.find_docks()
-             if device.product == protocol.DOCK_PRODUCT_ID]
-    if not docks:
+    if not screen.screen_docks():
         return _no_dock_message()
     if args.clock:
-        return _all_ok(screen.show_clock(device) for device in docks)
+        return 0 if screen.clock_everywhere() else 1
     try:
         messages = _screen_messages(args)
     except (ValueError, ImportError) as error:
@@ -266,22 +269,31 @@ def cmd_screen(args: argparse.Namespace) -> int:
     if not protocol.is_approved_request(messages[0]):
         logger.error("The picture does not fit on the screen")
         return 1
-    code = _all_ok(screen.show(device, messages) for device in docks)
-    if code == 0 and args.seconds is not None:
+    if not screen.show_everywhere(messages):
+        return 1
+    if args.seconds is not None:
         time.sleep(args.seconds)
-        code = _all_ok(screen.show_clock(device) for device in docks)
-    return code
-
-
-def _all_ok(results) -> int:
-    """Return exit code 0 when every result is ``True``, else 1."""
-    return 0 if all(list(results)) else 1
+        return 0 if screen.clock_everywhere() else 1
+    return 0
 
 
 def cmd_daemon(args: argparse.Namespace) -> int:
     """Start the background loop with the options given."""
     daemon.run(_loop_settings(args))
     return 0
+
+
+def cmd_app(args: argparse.Namespace) -> int:
+    """Open the application window without the tray icon."""
+    try:
+        from ajazz_linux import app
+    except ImportError as error:
+        logger.error("The window needs PyQt6 ({}). Install it with "
+                     "'sudo apt install python3-pyqt6'.", error)
+        return 1
+    settings = daemon.DaemonSettings(sync_clock=False, dock_charge=False,
+                                     bluetooth_name=args.bluetooth)
+    return app.run(settings)
 
 
 def cmd_tray(args: argparse.Namespace) -> int:
@@ -303,6 +315,7 @@ COMMANDS = {
     "screen": cmd_screen,
     "daemon": cmd_daemon,
     "tray": cmd_tray,
+    "app": cmd_app,
 }
 
 

@@ -11,7 +11,7 @@
 #   /usr/bin/ajazz-linux                         command
 #   /usr/lib/udev/rules.d/70-ajazz-dock.rules    dock access rule
 #   /usr/lib/systemd/user/ajazz-linux.service    optional background service
-#   /usr/share/applications/ajazz-linux-tray.desktop  menu entry for the tray
+#   /usr/share/applications/ajazz-linux*.desktop  menu entries (tray, window)
 set -eu
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
@@ -36,8 +36,9 @@ chmod 755 "$ROOT/usr/bin/ajazz-linux"
 # package the command lives in /usr/bin.
 install -D -m 644 udev/70-ajazz-dock.rules \
     "$ROOT/usr/lib/udev/rules.d/70-ajazz-dock.rules"
-install -D -m 644 desktop/ajazz-linux-tray.desktop \
-    "$ROOT/usr/share/applications/ajazz-linux-tray.desktop"
+for entry in ajazz-linux-tray.desktop ajazz-linux.desktop; do
+    install -D -m 644 "desktop/$entry" "$ROOT/usr/share/applications/$entry"
+done
 install -d "$ROOT/usr/lib/systemd/user"
 sed 's|%h/.local/bin/ajazz-linux|/usr/bin/ajazz-linux|' \
     systemd/ajazz-linux.service > "$ROOT/usr/lib/systemd/user/ajazz-linux.service"

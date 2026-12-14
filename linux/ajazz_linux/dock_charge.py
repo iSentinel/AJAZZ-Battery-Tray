@@ -61,6 +61,8 @@ class ChargeDisplay:
         self._shown: dict[str, int] = {}
         # Dock device file -> when the number last appeared.
         self._started: dict[str, float] = {}
+        # Dock device file -> device, to bring back the clock on stop().
+        self._devices: dict[str, HidrawDevice] = {}
 
     def update(self, readings: list[Reading]) -> None:
         """Show, refresh or remove the charge after one polling round.
@@ -104,6 +106,15 @@ class ChargeDisplay:
             self._started[node] = now
         if screen.show(dock, charge_messages(percent)):
             self._shown[node] = percent
+            self._devices[node] = dock
+
+    def stop(self) -> None:
+        """Bring back the date and time wherever our number is shown.
+
+        Used when the user turns this feature off.
+        """
+        for node in list(self._shown):
+            self._restore(self._devices[node], node)
 
     def _restore(self, dock: HidrawDevice, node: str) -> None:
         """Bring back the dock's date and time if our number is shown."""

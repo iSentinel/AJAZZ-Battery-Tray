@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 try:
     from PyQt6.QtWidgets import QApplication
 
-    from ajazz_linux import tray
+    from ajazz_linux import app_battery, tray
 except ImportError:  # PyQt6 is optional
     tray = None
 
@@ -38,18 +38,21 @@ class TrayTests(unittest.TestCase):
         self.assertEqual(tray.badge_color(80), tray.GREEN)
 
     def test_menu_lines(self):
-        self.assertEqual(tray.describe(BT_FRESH),
+        self.assertEqual(app_battery.describe(BT_FRESH),
                          "Bluetooth AJ159 APEX: 100%")
-        self.assertEqual(tray.describe(DOCK_ASLEEP),
+        self.assertEqual(app_battery.describe(DOCK_ASLEEP),
                          "2.4 GHz /dev/hidraw3: asleep, last 99%")
         offline = Reading("Bluetooth AJ159 APEX", None, "not connected")
-        self.assertEqual(tray.describe(offline),
+        self.assertEqual(app_battery.describe(offline),
                          "Bluetooth AJ159 APEX: not connected")
 
     def test_icon_is_drawn(self):
         app = QApplication.instance() or QApplication([])
         self.assertIsNotNone(app)
         self.assertFalse(tray.draw_icon("100", tray.GREEN).isNull())
+        for style in ("number", "battery"):
+            for main in (BT_FRESH, DOCK_ASLEEP, None):
+                self.assertFalse(tray.make_icon(main, style).isNull())
 
 
 if __name__ == "__main__":
