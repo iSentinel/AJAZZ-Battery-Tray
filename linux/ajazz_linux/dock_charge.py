@@ -9,12 +9,9 @@ Rules (checked after every battery reading):
 * At 25% or less the dock gets a large "NN%": yellow, or red at 10%
   and less. The picture is sent again only when the number changes.
 * When the charge is back above 25% (the mouse was charged), the
-  picture is erased.
-
-Limit for now: erasing gives a black screen, the same as "erase" in
-the official program. The command that brings back the dock's date
-and time is not known yet; once it is, :meth:`ChargeDisplay._restore`
-is the one place to change.
+  picture is erased. Erasing is the same as "Clear Screen" in the
+  official program: the dock shows a loading screen for about 8
+  seconds and then its own date and time again.
 """
 
 from __future__ import annotations

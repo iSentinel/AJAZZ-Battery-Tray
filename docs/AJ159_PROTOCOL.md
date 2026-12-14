@@ -119,7 +119,11 @@ square added in the lower right corner):
 The screen is 128 x 128: a full-screen upload uses `00 00 80 80` and
 32768 bytes. "Erase" in the program sends the full-screen size with an
 all-zero rectangle (`a5 00 01 00 00 80 00 d9 00 00 00 00`) and 586
-zero data frames. No separate "back to the clock" command was seen.
+zero data frames. The program's "Clear Screen" button sends exactly
+this (capture `aj159-dock-clock.pcap`: header, first frame 0.24 s
+later, frames about 14 ms apart, 8 s in all). The dock then shows a
+loading screen and afterwards its own date and time, so "erase" is
+also the way back to the clock. No other screen command was seen.
 Our `ajazz-linux screen` command builds the same messages.
 
 Behaviour seen on the dock (2026-12-14, picture sent from Linux with

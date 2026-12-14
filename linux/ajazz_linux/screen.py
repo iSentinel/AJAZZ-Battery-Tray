@@ -23,10 +23,15 @@ from loguru import logger
 from ajazz_linux import protocol
 from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 
-# Pause between data frames; the official program uses about 10 ms.
-FRAME_DELAY = 0.01
+# Timing copied from the official program (capture of its
+# "Clear Screen" button): the first data frame goes about 0.24 s after
+# the header, then one frame every 14 ms or so.
 # Pause before reading the dock's answer to the header.
 HEADER_REPLY_DELAY = 0.03
+# Extra pause after that answer, before the first data frame.
+FIRST_FRAME_DELAY = 0.2
+# Pause between data frames.
+FRAME_DELAY = 0.014
 
 # 5 x 7 dot font for the characters the tray needs. Each row is a
 # string; "#" is a lit dot.
@@ -149,6 +154,7 @@ def show(device: HidrawDevice, messages: list[bytes]) -> bool:
                 logger.warning("{}: dock did not accept the picture",
                                device.node)
                 return False
+            time.sleep(FIRST_FRAME_DELAY)
             for frame in messages[1:]:
                 channel.send(frame)
                 time.sleep(FRAME_DELAY)
