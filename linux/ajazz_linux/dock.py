@@ -57,6 +57,8 @@ def sync_clock(device: HidrawDevice, moment: datetime | None = None) -> bool:
         ``True`` when the dock accepted the message. The dock sends no
         confirmation, so check the screen to be sure.
     """
+    if device.product != protocol.DOCK_PRODUCT_ID:
+        return False
     moment = moment or datetime.now()
     report = protocol.build_clock_request(moment)
     try:

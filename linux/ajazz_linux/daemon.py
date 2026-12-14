@@ -39,6 +39,9 @@ class DaemonSettings:
             to skip Bluetooth entirely.
         dock_charge: Set to ``False`` to never show a low charge on the
             dock screen.
+        block_charge_display: ``True`` when ``--no-dock-charge`` was
+            given; the low charge screen then stays off for the whole
+            run, even if the setting is turned on in the window.
     """
 
     poll_interval: float = 60.0
@@ -46,6 +49,7 @@ class DaemonSettings:
     sync_clock: bool = True
     bluetooth_name: str | None = None
     dock_charge: bool = True
+    block_charge_display: bool = False
 
 
 @dataclass
@@ -110,12 +114,13 @@ def _read_docks(settings: DaemonSettings,
     readings = []
     for device in docks:
         now = time.time()
-        if settings.sync_clock and schedule.is_due(str(device.node), now):
+        is_dock = device.product == protocol.DOCK_PRODUCT_ID
+        if (is_dock and settings.sync_clock
+                and schedule.is_due(str(device.node), now)):
             dock.sync_clock(device)
             schedule.mark_done(str(device.node), now)
         result = dock.read_battery(device)
         name = protocol.PRODUCT_IDS[device.product]
-        is_dock = device.product == protocol.DOCK_PRODUCT_ID
         readings.append(Reading(f"{name} {device.node}", result.percent,
                                 result.reason, result.last_known,
                                 device if is_dock else None))

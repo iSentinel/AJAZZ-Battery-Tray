@@ -389,9 +389,8 @@ def is_approved_request(report: bytes) -> bool:
 
     Only a zero-filled battery request, a well-formed clock message,
     a well-formed read-only question or a well-formed dock screen
-    message (picture or "back to date and time") passes. Everything else is
-    refused, so a bug elsewhere cannot send a random command (which
-    could change device settings).
+    message, or a supported mouse setting write (including reset)
+    can pass. This checks the message format, not target identity.
     """
     if not MIN_REPORT_LENGTH <= len(report) <= MAX_REPORT_LENGTH:
         return False
@@ -479,9 +478,10 @@ def _decode_mouse_status(reply: bytes) -> BatteryResult:
         # Seen on the AJ159: byte 5 is 1 while the mouse sleeps, and
         # byte 3 keeps the last charge the dock received.
         last = reply[3] if 1 <= reply[3] <= 100 else None
-        return BatteryResult(
-            None, f"mouse status: mouse asleep or offline "
-                  f"(last known {reply[3]}%)", last)
+        reason = "mouse status: mouse asleep or offline"
+        if last is not None:
+            reason += f" (last known {last}%)"
+        return BatteryResult(None, reason, last)
     checks = (
         (reply[6] != 1, "mouse status: mouse cannot send"),
         (reply[9] != 0, "mouse status: radio still starting"),
@@ -524,6 +524,10 @@ def parse_battery_reply(reply: bytes) -> BatteryResult:
         return BatteryResult(None, "no battery data (request repeated)")
     if _is_mouse_status_reply(reply):
         return _decode_mouse_status(reply)
+    # The short layout can be zero-padded. A long reply with status
+    # fields must never turn into a short reading on malformed flags.
+    if len(reply) >= 10 and any(reply[4:10]):
+        return BatteryResult(None, "invalid or non-mouse status")
     if reply[1] != 0 or reply[2] != 0:
         return BatteryResult(None, "short format: unexpected prefix")
     return _range_check(reply[3], "short format")

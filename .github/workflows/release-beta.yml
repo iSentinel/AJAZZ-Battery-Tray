@@ -1,14 +1,8 @@
 name: Publish cross-platform beta release
 
+# Releases are started by hand only, so merging into main never
+# publishes a public build on its own.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'src/**'
-      - 'macos/**'
-      - '!macos/high-sierra/**'
-      - 'installer/**'
-      - 'linux/**'
   workflow_dispatch:
 
 concurrency:
@@ -171,7 +165,9 @@ jobs:
           cp packaging/aur/PKGBUILD release/PKGBUILD
           cp packaging/flatpak/io.github.isentinel.AjazzLinux.yml release/
           tar -C .. -czf release/ajazz-linux-source.tar.gz \
-            --exclude='__pycache__' --exclude='dist' --exclude='release' linux
+            --exclude='__pycache__' --exclude='dist' --exclude='release' \
+            --exclude='build' --exclude='*.egg-info' linux \
+            protocol/fixtures/dock_battery_replies.json LICENSE
           (cd release && sha256sum * > ajazz-linux-SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

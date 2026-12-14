@@ -150,11 +150,28 @@ def _add_screen_layout_options(parser: argparse.ArgumentParser) -> None:
                         help="RRGGBB background (default: 000000)")
 
 
+# Longest wait the Qt tray timer can hold (2^31 - 1 ms, in seconds).
+MAX_LOOP_INTERVAL = 2147483
+
+
+def _interval(text: str) -> float:
+    """Check a ``--interval`` / ``--clock-interval`` value.
+
+    Zero, negative numbers, NaN, infinity and values longer than the
+    tray timer can wait are refused before anything is sent.
+    """
+    value = float(text)
+    if not 1 <= value <= MAX_LOOP_INTERVAL:
+        raise argparse.ArgumentTypeError(
+            f"expected 1..{MAX_LOOP_INTERVAL} seconds")
+    return value
+
+
 def _add_loop_options(parser: argparse.ArgumentParser) -> None:
     """Add options shared by the ``daemon`` and ``tray`` commands."""
-    parser.add_argument("--interval", type=float, default=60.0,
+    parser.add_argument("--interval", type=_interval, default=60.0,
                         help="seconds between battery checks (default: 60)")
-    parser.add_argument("--clock-interval", type=float, default=300.0,
+    parser.add_argument("--clock-interval", type=_interval, default=300.0,
                         help="seconds between clock updates (default: 300)")
     parser.add_argument("--no-clock", action="store_true",
                         help="never change the dock clock")
@@ -173,6 +190,7 @@ def _loop_settings(args: argparse.Namespace) -> daemon.DaemonSettings:
         sync_clock=not args.no_clock,
         bluetooth_name=args.bluetooth,
         dock_charge=config.load().dock_charge and not args.no_dock_charge,
+        block_charge_display=args.no_dock_charge,
     )
 
 
@@ -229,7 +247,7 @@ def cmd_battery(args: argparse.Namespace) -> int:
 
 def cmd_sync_time(_args: argparse.Namespace) -> int:
     """Set the clock on every dock found."""
-    docks = hidraw.find_docks()
+    docks = screen.screen_docks()
     if not docks:
         return _no_dock_message()
     results = [dock.sync_clock(device) for device in docks]
@@ -279,6 +297,9 @@ def _screen_messages(args: argparse.Namespace) -> list[bytes]:
 
 def cmd_screen(args: argparse.Namespace) -> int:
     """Send a picture (or the "back to the clock" message) to every dock."""
+    if args.seconds is not None and not 1 <= args.seconds <= 86400:
+        logger.error("--for must be between 1 and 86400 seconds")
+        return 1
     if not screen.screen_docks():
         return _no_dock_message()
     if args.clock:
@@ -303,7 +324,11 @@ def cmd_mouse(args: argparse.Namespace) -> int:
     """Change one mouse setting and check that the mouse kept it."""
     device = mouse_settings.find_mouse()
     if device is None:
-        return _no_dock_message()
+        if not hidraw.find_docks():
+            return _no_dock_message()
+        # More than one device: we do not guess which one to change.
+        logger.error("Setting changes require one unambiguous device.")
+        return 1
     if args.reset:
         return 0 if mouse_settings.factory_reset(device) else 1
     if args.rate is not None:

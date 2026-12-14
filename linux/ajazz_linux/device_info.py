@@ -136,6 +136,8 @@ def parse_info_reply(command: int, reply: bytes) -> InfoAnswer:
     if body[0] != command:
         return InfoAnswer(command, reply, None,
                           f"no answer (got code 0x{body[0]:02X})")
+    if body == protocol.build_info_request(command)[1:]:
+        return InfoAnswer(command, reply, None, "unchanged request echo")
     if not any(body[1:]):
         # Seen on the AJ159 on a cable (2026-12-13): the code comes
         # back with only zeros after it, which carries no value.
@@ -166,7 +168,8 @@ def _wait_dock_ready(channel: FeatureChannel) -> bool:
         channel.send(protocol.build_battery_request())
         time.sleep(DOCK_READY_DELAY)
         status = channel.read(protocol.build_battery_read_buffer())
-        if status[1] == 1:
+        if (len(status) >= 10 and status[0] in protocol.REPLY_REPORT_IDS
+                and status[1] == 1):
             return True
     return False
 

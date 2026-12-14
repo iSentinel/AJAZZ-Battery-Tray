@@ -39,16 +39,20 @@ def read_history(path: Path | None = None) -> list[Point]:
     """
     path = path or history.default_path()
     try:
-        with path.open(newline="", encoding="utf-8") as file:
+        with path.open(newline="", encoding="utf-8",
+                       errors="replace") as file:
             rows = list(csv.DictReader(file))
-    except OSError as error:
+    except (OSError, csv.Error) as error:
         logger.debug("No battery history at {}: {}", path, error)
         return []
     points = []
     for row in rows:
         try:
             moment = datetime.strptime(row["time"], "%Y-%m-%d %H:%M:%S")
-            points.append(Point(moment, row["device"], int(row["percent"])))
+            percent = int(row["percent"])
+            device = row["device"]
+            if device and "\ufffd" not in device and 0 <= percent <= 100:
+                points.append(Point(moment, device, percent))
         except (KeyError, TypeError, ValueError):
             continue
     return points

@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox,
                              QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
                              QWidget)
 
-from ajazz_linux import battery_stats, config, daemon, dock, hidraw
+from ajazz_linux import battery_stats, config, daemon, dock, screen
 from ajazz_linux.i18n import tr
 
 # Line colors for the chart, one per device (repeated if needed).
@@ -61,9 +61,16 @@ class ChargeChart(QWidget):
         """Draw the frame, the day lines and one line per device."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        area = QRectF(self.rect()).adjusted(36, 10, -10, -24)
-        self._draw_grid(painter, area)
         devices = sorted({point.device for point in self._points})
+        line = self.fontMetrics().height() + 3
+        count = min(len(devices), 3)
+        margin = self.fontMetrics().horizontalAdvance("100%") + 8
+        area = QRectF(self.rect()).adjusted(
+            margin, 10 + count * line, -10, -line - 8)
+        if area.height() <= 0 or area.width() <= 0:
+            painter.end()
+            return
+        self._draw_grid(painter, area)
         if not devices:
             painter.drawText(area, Qt.AlignmentFlag.AlignCenter,
                              tr("no history"))
@@ -71,8 +78,17 @@ class ChargeChart(QWidget):
             color = QColor(LINE_COLORS[index % len(LINE_COLORS)])
             own = [p for p in self._points if p.device == device]
             self._draw_line(painter, area, own, color)
-            painter.drawText(QPointF(area.left() + 6,
-                                     area.top() + 14 * (index + 1)), device)
+            if index < count:
+                label = device
+                if index == count - 1 and len(devices) > count:
+                    label += f" (+{len(devices) - count})"
+                shown = self.fontMetrics().elidedText(
+                    label, Qt.TextElideMode.ElideRight, int(area.width()))
+                painter.setPen(self.palette().text().color())
+                y = (index + 1) * line
+                painter.drawText(QPointF(area.left(), y), shown)
+                painter.setPen(QPen(color, 3))
+                painter.drawLine(8, y - 4, margin - 8, y - 4)
         painter.end()
 
     def _draw_grid(self, painter: QPainter, area: QRectF) -> None:
@@ -82,10 +98,19 @@ class ChargeChart(QWidget):
         for percent in (0, 50, 100):
             y = area.bottom() - area.height() * percent / 100
             painter.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
+            painter.save()
+            painter.setPen(self.palette().text().color())
             painter.drawText(QPointF(2, y + 4), f"{percent}%")
+            painter.restore()
         for day in range(1, CHART_DAYS):
             x = area.left() + area.width() * day / CHART_DAYS
             painter.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+            date = self._end - timedelta(days=CHART_DAYS - day)
+            painter.save()
+            painter.setPen(self.palette().text().color())
+            painter.drawText(QPointF(x - 15, area.bottom() + 17),
+                             date.strftime("%d.%m"))
+            painter.restore()
 
     def _draw_line(self, painter: QPainter, area: QRectF,
                    points: list[battery_stats.Point], color: QColor) -> None:
@@ -181,4 +206,4 @@ class BatteryTab(QWidget):
         """Set the clock on every dock now (in the background)."""
         self._background.run(
             lambda: [dock.sync_clock(device)
-                     for device in hidraw.find_docks()])
+                     for device in screen.screen_docks()])

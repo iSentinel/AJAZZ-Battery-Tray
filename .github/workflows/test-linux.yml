@@ -5,10 +5,12 @@ on:
     branches: [main]
     paths:
       - 'linux/**'
+      - 'protocol/fixtures/**'
       - '.github/workflows/test-linux.yml'
   pull_request:
     paths:
       - 'linux/**'
+      - 'protocol/fixtures/**'
       - '.github/workflows/test-linux.yml'
   workflow_dispatch:
 

@@ -5,8 +5,8 @@
   nothing.
 * Below it the user can change the polling rate and the DPI stages,
   or restore the factory settings (see :mod:`mouse_settings`). Every
-  change asks for confirmation first and is read back from the mouse
-  afterwards.
+  change asks for confirmation first. Rate and DPI are read back.
+  Reset reports only whether the request was sent.
 """
 
 from PyQt6.QtGui import QFontDatabase

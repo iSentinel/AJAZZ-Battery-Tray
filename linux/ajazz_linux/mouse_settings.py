@@ -58,10 +58,11 @@ class MouseSettings:
 
 
 def find_mouse() -> HidrawDevice | None:
-    """Return the way to reach the mouse: the cable if plugged, else dock."""
+    """Refuse ambiguous setting changes, including cable plus receiver."""
     devices = hidraw.find_docks()
-    cable = [d for d in devices if d.product != protocol.DOCK_PRODUCT_ID]
-    return (cable or devices or [None])[0]
+    if len(devices) > 1:
+        logger.warning("Multiple interfaces found. No target selected.")
+    return devices[0] if len(devices) == 1 else None
 
 
 def parse_dpi_list(text: str) -> list[int]:

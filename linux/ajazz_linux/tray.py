@@ -211,6 +211,8 @@ class TrayApp(QObject):
         """Use settings changed in the window right away."""
         self._style = settings.icon_style
         self._icon.setIcon(make_icon(pick_main(self._readings), self._style))
+        if self._settings.block_charge_display:
+            return
         if settings.dock_charge and self._display is None:
             self._display = dock_charge.ChargeDisplay()
         elif not settings.dock_charge and self._display is not None:

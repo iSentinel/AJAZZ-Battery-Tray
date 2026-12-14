@@ -3,8 +3,8 @@
 Battery monitor and dock clock sync for AJAZZ mice that use the
 **8K dock / 2.4 GHz receiver** (USB `3151:5007`) on Linux.
 There is no official AJAZZ software for Linux; this tool talks to the
-dock with the same two messages as the Windows and macOS versions of
-AJAZZ Battery Tray.
+dock for battery monitoring, clock and screen updates. Mouse settings
+and factory reset are also available. They change the device.
 
 Status: **first version.** Tested on 2026-12-13 with an AJ159 APEX and
 its 8K dock on Debian 13 (kernel 6.12): battery over 2.4 GHz read
@@ -19,8 +19,13 @@ through BlueZ (100%). AJ179 and AULA L99 are not tested yet.
 | Dock screen clock | USB (dock) | Sends `28` message with local date and time |
 | Mouse battery | Bluetooth | Reads the value Linux (BlueZ) already publishes |
 
-Nothing else is ever sent. A built-in check refuses any other message,
-so the tool cannot change mouse settings or firmware.
+For a single battery query use `ajazz-linux battery`. Both tray and
+daemon enable clock updates and low-charge screen changes by default.
+Use `--no-clock --no-dock-charge` to suppress both automatic actions.
+Explicit screen and clock commands remain separate. Setting changes
+and reset require one interface. Reset only confirms transmission.
+Poll intervals must be 1..2147483 seconds. Screen duration with
+`--for` must be 1..86400 seconds. Omit it to keep the picture.
 
 Known limits:
 - When the mouse sleeps or loses the radio link, the dock reports
@@ -84,10 +89,10 @@ ajazz-linux -v battery           # same, with detailed messages
 
 `info` only asks questions (identity, firmware version, mouse
 options, DPI table), in the same form as the official AJAZZ web
-driver; it never changes a setting. The safety check in `protocol.py`
-refuses every other message. The AJ159 answers on a USB cable; the
-8K dock does not pass these questions on and the line says
-"no answer". `--raw` prints the bytes so they can be studied.
+driver; it never changes a setting. The AJ159 can answer on a USB
+cable or through the 8K dock. Through the dock the tool first waits
+until the dock says the answer is ready, then fetches it. `--raw`
+prints the bytes so they can be studied.
 
 `mouse` changes mouse settings (this writes to the mouse; reading
 first, then checking the new value):
@@ -98,8 +103,9 @@ ajazz-linux mouse --dpi 400,800,1600 --stage 2 # DPI stages, stage in use
 ajazz-linux mouse --reset                      # factory settings
 ```
 
-The mouse is reached over the cable when it is plugged in, otherwise
-through the dock (then it must be awake: move it first). Debounce,
+Leave just one interface connected for a setting change. Through the
+dock the mouse must be awake. Factory reset restores defaults and
+does not verify them. The CLI has no second confirmation. Debounce,
 double-click, sleep time, lift-off and profiles are not offered yet,
 because it is not yet clear which bytes hold them.
 
@@ -184,7 +190,7 @@ ajazz-linux app --bluetooth AJ159     # or "Open application" in the tray
   timer (minutes left, then "DONE") and "Back to date and time".
 - **Mouse**: reads identity, firmware, options and DPI table; can
   change the polling rate and DPI stages or restore the factory
-  settings (each change asks first and is checked afterwards).
+  settings. The UI asks first. Only rate and DPI are read back.
 
 Start it automatically after login:
 
