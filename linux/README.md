@@ -119,6 +119,14 @@ Language: the tray menu and pop-ups follow the desktop language
 (English, Russian or Ukrainian; others fall back to English). To force
 one, start it with e.g. `LANGUAGE=ru ajazz-linux tray`.
 
+Charge on the dock screen (off unless asked): start the tray or the
+`daemon` with `--dock-charge`. At 25% and below the dock shows a large
+"NN%", yellow, then red at 10% and below; it is sent again only when
+the number changes. After charging above 25% the number is erased.
+For now erasing leaves a black screen while the mouse is active (the
+dock's own date and time still appear while the mouse sleeps); the
+command that brings back the date and time is still being looked for.
+
 History: every change of the charge is added to
 `~/.local/state/ajazz-linux/history.csv` (columns `time`, `device`,
 `percent`), both by the tray and by the `daemon`. The menu shows the
@@ -145,7 +153,8 @@ journalctl --user -u ajazz-linux -f   # watch the messages
 ```
 
 Options: `--interval SECONDS`, `--clock-interval SECONDS`,
-`--no-clock` (never touch the clock), `--bluetooth [NAME]`.
+`--no-clock` (never touch the clock), `--bluetooth [NAME]`,
+`--dock-charge` (low charge on the dock screen, see above).
 Edit `ExecStart` in the service file to change them.
 
 ## Troubleshooting
@@ -176,6 +185,7 @@ Code layout:
 - `ajazz_linux/dock.py`: battery and clock actions.
 - `ajazz_linux/device_info.py`: read-only device information.
 - `ajazz_linux/screen.py`: pictures on the dock screen.
+- `ajazz_linux/dock_charge.py`: low charge on the dock screen.
 - `ajazz_linux/bluetooth.py`: Bluetooth battery from BlueZ.
 - `ajazz_linux/alerts.py`: when to warn about low battery or a lost device.
 - `ajazz_linux/history.py`: battery history CSV file.

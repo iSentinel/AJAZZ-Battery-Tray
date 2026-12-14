@@ -9,7 +9,9 @@ Every polling interval the loop:
    writes the results to the log and saves charge changes to the
    history file (see :mod:`history`);
 4. logs a warning for low battery or a lost connection
-   (see :mod:`alerts`).
+   (see :mod:`alerts`);
+5. with ``--dock-charge``, shows a low charge on the dock screen
+   (see :mod:`dock_charge`).
 
 :func:`poll_once` does one such round and is also used by the tray icon.
 """
@@ -20,7 +22,8 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from ajazz_linux import alerts, bluetooth, dock, hidraw, history, protocol
+from ajazz_linux import (alerts, bluetooth, dock, dock_charge, hidraw,
+                         history, protocol)
 
 
 @dataclass
@@ -33,12 +36,15 @@ class DaemonSettings:
         sync_clock: Set to ``False`` to never touch the dock clock.
         bluetooth_name: Name filter for Bluetooth devices, or ``None``
             to skip Bluetooth entirely.
+        dock_charge: Set to ``True`` to show a low charge on the dock
+            screen.
     """
 
     poll_interval: float = 60.0
     clock_interval: float = 300.0
     sync_clock: bool = True
     bluetooth_name: str | None = None
+    dock_charge: bool = False
 
 
 @dataclass
@@ -79,12 +85,15 @@ class Reading:
         detail: Short explanation (why the value is unknown, etc.).
         last_known: Older charge remembered by the dock while the mouse
             sleeps, or ``None``.
+        dock: The 2.4 GHz dock the value was read through, or ``None``
+            (cable, Bluetooth). Needed to draw on the dock screen.
     """
 
     label: str
     percent: int | None
     detail: str = ""
     last_known: int | None = None
+    dock: hidraw.HidrawDevice | None = None
 
 
 def _read_docks(settings: DaemonSettings,
@@ -100,8 +109,10 @@ def _read_docks(settings: DaemonSettings,
             schedule.mark_done(str(device.node), now)
         result = dock.read_battery(device)
         name = protocol.PRODUCT_IDS[device.product]
+        is_dock = device.product == protocol.DOCK_PRODUCT_ID
         readings.append(Reading(f"{name} {device.node}", result.percent,
-                                result.reason, result.last_known))
+                                result.reason, result.last_known,
+                                device if is_dock else None))
     return readings
 
 
@@ -132,11 +143,23 @@ def log_readings(readings: list[Reading]) -> None:
             logger.info("{}: battery {}%", item.label, item.percent)
 
 
-def finish_round(readings: list[Reading],
-                 saved: history.BatteryHistory) -> None:
-    """Log one round and save charge changes (daemon and tray)."""
+def finish_round(readings: list[Reading], saved: history.BatteryHistory,
+                 display: dock_charge.ChargeDisplay | None) -> None:
+    """Log one round, save charge changes and update the dock screen.
+
+    Used by the daemon and the tray. ``display`` is ``None`` unless the
+    user asked for the charge on the dock screen.
+    """
     log_readings(readings)
     saved.record(readings)
+    if display is not None:
+        display.update(readings)
+
+
+def charge_display(
+        settings: DaemonSettings) -> dock_charge.ChargeDisplay | None:
+    """Return a dock screen helper if ``settings`` ask for one."""
+    return dock_charge.ChargeDisplay() if settings.dock_charge else None
 
 
 def run(settings: DaemonSettings) -> None:
@@ -147,11 +170,12 @@ def run(settings: DaemonSettings) -> None:
     schedule = ClockSchedule(settings.clock_interval)
     tracker = alerts.AlertTracker()
     saved = history.BatteryHistory()
+    display = charge_display(settings)
     logger.info("Started: battery every {}s", settings.poll_interval)
     try:
         while True:
             readings = poll_once(settings, schedule)
-            finish_round(readings, saved)
+            finish_round(readings, saved, display)
             for message in tracker.check(readings):
                 logger.warning(message)
             time.sleep(settings.poll_interval)

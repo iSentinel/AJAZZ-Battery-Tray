@@ -87,6 +87,7 @@ class TrayApp(QObject):
         self._busy = threading.Lock()
         self._alerts = alerts.AlertTracker()
         self._history = history.BatteryHistory()
+        self._display = daemon.charge_display(settings)
         self._updated: datetime | None = None  # time of the last reading
         self._icon = QSystemTrayIcon(draw_icon("…", GRAY))
         self._menu = QMenu()
@@ -109,7 +110,7 @@ class TrayApp(QObject):
         """Background thread: read all values and hand them to the UI."""
         try:
             readings = daemon.poll_once(self._settings, self._schedule)
-            daemon.finish_round(readings, self._history)
+            daemon.finish_round(readings, self._history, self._display)
         except Exception:  # keep the tray alive whatever happens
             logger.exception("Battery reading failed")
             readings = []
