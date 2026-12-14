@@ -106,7 +106,14 @@ class DrawingTests(unittest.TestCase):
 
     def test_unknown_character(self):
         with self.assertRaises(ValueError):
-            screen.render_text("A", 1, "FFFFFF", "000000")
+            screen.render_text("Ж", 1, "FFFFFF", "000000")
+
+    def test_letters_and_lines(self):
+        # "cpu 5%" over "ram 40%": 7 columns wide, two lines.
+        width, height, pixels = screen.render_text("cpu 5%\nram 40%", 1,
+                                                   "FFFFFF", "000000")
+        self.assertEqual((width, height), (7 * 6 - 1, 7 * 2 + 1))
+        self.assertEqual(len(pixels), width * height * 2)
 
 
 if __name__ == "__main__":

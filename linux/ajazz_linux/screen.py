@@ -27,7 +27,7 @@ import time
 
 from loguru import logger
 
-from ajazz_linux import protocol
+from ajazz_linux import font, protocol
 from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 
 # Timing copied from the official program (capture of its
@@ -40,24 +40,6 @@ FIRST_FRAME_DELAY = 0.2
 # Pause between data frames.
 FRAME_DELAY = 0.014
 
-# 5 x 7 dot font for the characters the tray needs. Each row is a
-# string; "#" is a lit dot.
-FONT = {
-    "0": (".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."),
-    "1": ("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
-    "2": (".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),
-    "3": ("#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."),
-    "4": ("...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."),
-    "5": ("#####", "#....", "####.", "....#", "....#", "#...#", ".###."),
-    "6": ("..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."),
-    "7": ("#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."),
-    "8": (".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."),
-    "9": (".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."),
-    "%": ("##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##"),
-    " ": (".....",) * 7,
-}
-FONT_WIDTH, FONT_HEIGHT = 5, 7
-
 
 def rgb565(color: str) -> bytes:
     """Turn ``"RRGGBB"`` into 2 bytes of RGB565, high byte first."""
@@ -68,25 +50,45 @@ def rgb565(color: str) -> bytes:
 
 def render_text(text: str, scale: int, color: str,
                 background: str) -> tuple[int, int, bytes]:
-    """Draw ``text`` with the dot font.
+    """Draw ``text`` with the dot font (see :mod:`ajazz_linux.font`).
+
+    A line break (``"\\n"``) starts a new line; shorter lines are
+    filled with spaces on the right. Lower-case letters are drawn as
+    capitals.
 
     Returns:
-        ``(width, height, pixels)``; one empty column between letters.
+        ``(width, height, pixels)``, pixels row by row. There is one
+        empty dot between letters and between lines.
 
     Raises:
         ValueError: For a character the font does not have.
     """
-    unknown = set(text) - set(FONT)
+    unknown = font.unknown_characters(text)
     if unknown:
-        raise ValueError(f"cannot draw: {''.join(sorted(unknown))}")
+        raise ValueError(f"cannot draw: {unknown}")
+    lines = text.upper().split("\n")
+    columns = max(len(line) for line in lines)
     on, off = rgb565(color), rgb565(background)
-    width = (len(text) * (FONT_WIDTH + 1) - 1) * scale
+    blank = off * ((columns * (font.WIDTH + 1) - 1) * scale)
     rows = []
-    for row in range(FONT_HEIGHT):
-        dots = ".".join(FONT[char][row] for char in text)
-        line = b"".join((on if dot == "#" else off) * scale for dot in dots)
-        rows.extend([line] * scale)
-    return width, FONT_HEIGHT * scale, b"".join(rows)
+    for number, line in enumerate(lines):
+        if number:
+            rows.extend([blank] * scale)  # gap between lines
+        rows.extend(_render_line(line.ljust(columns), scale, on, off))
+    width = len(blank) // 2
+    return width, len(rows), b"".join(rows)
+
+
+def _render_line(line: str, scale: int, on: bytes,
+                 off: bytes) -> list[bytes]:
+    """Return the pixel rows of one line of text."""
+    rows = []
+    for row in range(font.HEIGHT):
+        dots = ".".join(font.GLYPHS[char][row] for char in line)
+        pixels = b"".join((on if dot == "#" else off) * scale
+                          for dot in dots)
+        rows.extend([pixels] * scale)
+    return rows
 
 
 def build_clear_messages() -> list[bytes]:
@@ -110,6 +112,13 @@ def build_messages(top: int, left: int, width: int, height: int,
     """
     rectangle = bytes((left, top, left + width, top + height))
     return _build(rectangle, _by_columns(width, height, pixels))
+
+
+def build_centered(width: int, height: int, pixels: bytes) -> list[bytes]:
+    """Like :func:`build_messages`, with the picture in the screen center."""
+    edge = protocol.MAX_PICTURE_EDGE
+    return build_messages((edge - height) // 2, (edge - width) // 2,
+                          width, height, pixels)
 
 
 def _by_columns(width: int, height: int, pixels: bytes) -> bytes:

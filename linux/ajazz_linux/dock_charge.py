@@ -37,8 +37,6 @@ PERIOD_SECONDS = 600
 YELLOW, RED, BLACK = "FFC000", "FF2020", "000000"
 # One font dot is 4 x 4 pixels; three characters are then 68 x 28.
 SCALE = 4
-# Top left corner that centers 68 x 28 on the 128 x 128 screen.
-TOP, LEFT = 50, 30
 
 
 def charge_messages(percent: int) -> list[bytes]:
@@ -49,8 +47,8 @@ def charge_messages(percent: int) -> list[bytes]:
     """
     color = RED if percent < ALWAYS_BELOW else YELLOW
     text = f"{percent:>2}%"
-    width, height, pixels = screen.render_text(text, SCALE, color, BLACK)
-    return screen.build_messages(TOP, LEFT, width, height, pixels)
+    return screen.build_centered(
+        *screen.render_text(text, SCALE, color, BLACK))
 
 
 class ChargeDisplay:

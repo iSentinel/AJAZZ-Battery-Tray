@@ -8,10 +8,12 @@ import argparse
 import dataclasses
 import json
 import sys
+import time
 
 from loguru import logger
 
-from ajazz_linux import daemon, device_info, dock, hidraw, protocol, screen
+from ajazz_linux import (daemon, device_info, dock, hidraw, protocol, screen,
+                         system_stats)
 
 DESCRIPTION = """\
 Battery monitor and clock sync for AJAZZ mice with the 8K dock
@@ -29,7 +31,10 @@ examples:
   ajazz-linux info --raw               firmware, options, DPI (read only)
   ajazz-linux screen --fill            test: colored rectangle on the dock
   ajazz-linux screen --text "90%"      show text on the dock screen
-  ajazz-linux screen --clear           erase the dock screen picture
+  ajazz-linux screen --text "CI OK" --for 60   show text for a minute
+  ajazz-linux screen --image logo.png  show a picture on the dock screen
+  ajazz-linux screen --stats           processor, memory, temperature
+  ajazz-linux screen --clock           back to the dock's date and time
   ajazz-linux daemon --interval 60     keep checking in the background
   ajazz-linux tray --bluetooth AJ159   tray icon with dock and BT battery
 """
@@ -79,10 +84,16 @@ def build_parser() -> argparse.ArgumentParser:
 def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
     """Add the ``screen`` command and its options."""
     parser = commands.add_parser(
-        "screen", help="draw a small picture on the dock screen "
+        "screen", help="draw on the dock screen or bring back its clock "
                        "(changes what the dock shows)")
     what = parser.add_mutually_exclusive_group(required=True)
-    what.add_argument("--text", help="digits, spaces and %% to draw")
+    what.add_argument("--text", help="letters, digits and . : - + / %% ! "
+                                     "°; \\n starts a new line")
+    what.add_argument("--image", metavar="FILE",
+                      help="picture file (PNG, JPEG...), shrunk to fit "
+                           "(needs PyQt6)")
+    what.add_argument("--stats", action="store_true",
+                      help="processor load, memory use and temperature")
     what.add_argument("--fill", action="store_true",
                       help="draw a solid rectangle (simple test)")
     what.add_argument("--clock", action="store_true",
@@ -91,14 +102,22 @@ def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
     what.add_argument("--clear", action="store_true",
                       help="upload an all-black picture (the screen "
                            "stays black; use --clock to undo)")
+    _add_screen_layout_options(parser)
+
+
+def _add_screen_layout_options(parser: argparse.ArgumentParser) -> None:
+    """Add position, size, color and timing options of ``screen``."""
     for name, default, text in (
-            ("--top", 34, "first screen row"),
-            ("--left", 28, "first screen column"),
-            ("--width", 55, "rectangle width for --fill"),
-            ("--height", 51, "rectangle height for --fill"),
-            ("--scale", 4, "size of one font dot in pixels for --text")):
-        parser.add_argument(name, type=int, default=default,
-                            help=f"{text} (default: {default})")
+            ("--top", None, "first screen row (default: centered)"),
+            ("--left", None, "first screen column (default: centered)"),
+            ("--width", 55, "rectangle width for --fill (default: 55)"),
+            ("--height", 51, "rectangle height for --fill (default: 51)"),
+            ("--scale", None, "size of one font dot in pixels "
+                              "(default: 4, or 2 for --stats)")):
+        parser.add_argument(name, type=int, default=default, help=text)
+    parser.add_argument("--for", dest="seconds", type=int, metavar="SECONDS",
+                        help="show it this long, then bring back the "
+                             "clock (default: keep it)")
     parser.add_argument("--color", default="00FF00",
                         help="RRGGBB color (default: 00FF00)")
     parser.add_argument("--background", default="000000",
@@ -215,8 +234,14 @@ def _picture(args: argparse.Namespace) -> tuple[int, int, bytes]:
     if args.fill:
         pixels = screen.rgb565(args.color) * (args.width * args.height)
         return args.width, args.height, pixels
-    return screen.render_text(args.text, args.scale, args.color,
-                              args.background)
+    if args.image:
+        from ajazz_linux import image  # needs PyQt6, loaded only here
+        return image.load_picture(args.image)
+    if args.stats:
+        text, scale = system_stats.stats_text(), args.scale or 2
+    else:
+        text, scale = args.text.replace("\\n", "\n"), args.scale or 4
+    return screen.render_text(text, scale, args.color, args.background)
 
 
 def _screen_messages(args: argparse.Namespace) -> list[bytes]:
@@ -224,7 +249,10 @@ def _screen_messages(args: argparse.Namespace) -> list[bytes]:
     if args.clear:
         return screen.build_clear_messages()
     width, height, pixels = _picture(args)
-    return screen.build_messages(args.top, args.left, width, height, pixels)
+    if args.top is None and args.left is None:
+        return screen.build_centered(width, height, pixels)
+    return screen.build_messages(args.top or 0, args.left or 0,
+                                 width, height, pixels)
 
 
 def cmd_screen(args: argparse.Namespace) -> int:
@@ -234,18 +262,25 @@ def cmd_screen(args: argparse.Namespace) -> int:
     if not docks:
         return _no_dock_message()
     if args.clock:
-        results = [screen.show_clock(device) for device in docks]
-        return 0 if all(results) else 1
+        return _all_ok(screen.show_clock(device) for device in docks)
     try:
         messages = _screen_messages(args)
-    except ValueError as error:
+    except (ValueError, ImportError) as error:
         logger.error("Cannot draw this: {}", error)
         return 1
     if not protocol.is_approved_request(messages[0]):
-        logger.error("Rectangle does not fit on the screen")
+        logger.error("The picture does not fit on the screen")
         return 1
-    results = [screen.show(device, messages) for device in docks]
-    return 0 if all(results) else 1
+    code = _all_ok(screen.show(device, messages) for device in docks)
+    if code == 0 and args.seconds is not None:
+        time.sleep(args.seconds)
+        code = _all_ok(screen.show_clock(device) for device in docks)
+    return code
+
+
+def _all_ok(results) -> int:
+    """Return exit code 0 when every result is ``True``, else 1."""
+    return 0 if all(list(results)) else 1
 
 
 def cmd_daemon(args: argparse.Namespace) -> int:
