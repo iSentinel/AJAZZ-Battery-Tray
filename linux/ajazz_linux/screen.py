@@ -18,8 +18,9 @@ again (after a progress bar of about 9 seconds). An all-black upload
 (:func:`build_clear_messages`) is not the same: it leaves a black
 picture on the screen.
 
-This changes what the dock shows, so it is only done by the ``screen``
-command, never automatically.
+This changes what the dock shows. It is done by the ``screen`` command
+and, for a low charge only, by the tray and daemon (see
+:mod:`ajazz_linux.dock_charge`).
 """
 
 import time

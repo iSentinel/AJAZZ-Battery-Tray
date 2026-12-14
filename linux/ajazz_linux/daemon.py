@@ -10,8 +10,8 @@ Every polling interval the loop:
    history file (see :mod:`history`);
 4. logs a warning for low battery or a lost connection
    (see :mod:`alerts`);
-5. with ``--dock-charge``, shows a low charge on the dock screen
-   (see :mod:`dock_charge`).
+5. shows a low charge on the dock screen unless turned off with
+   ``--no-dock-charge`` (see :mod:`dock_charge`).
 
 :func:`poll_once` does one such round and is also used by the tray icon.
 """
@@ -36,15 +36,15 @@ class DaemonSettings:
         sync_clock: Set to ``False`` to never touch the dock clock.
         bluetooth_name: Name filter for Bluetooth devices, or ``None``
             to skip Bluetooth entirely.
-        dock_charge: Set to ``True`` to show a low charge on the dock
-            screen.
+        dock_charge: Set to ``False`` to never show a low charge on the
+            dock screen.
     """
 
     poll_interval: float = 60.0
     clock_interval: float = 300.0
     sync_clock: bool = True
     bluetooth_name: str | None = None
-    dock_charge: bool = False
+    dock_charge: bool = True
 
 
 @dataclass
@@ -147,8 +147,8 @@ def finish_round(readings: list[Reading], saved: history.BatteryHistory,
                  display: dock_charge.ChargeDisplay | None) -> None:
     """Log one round, save charge changes and update the dock screen.
 
-    Used by the daemon and the tray. ``display`` is ``None`` unless the
-    user asked for the charge on the dock screen.
+    Used by the daemon and the tray. ``display`` is ``None`` when the
+    user turned off the charge on the dock screen.
     """
     log_readings(readings)
     saved.record(readings)

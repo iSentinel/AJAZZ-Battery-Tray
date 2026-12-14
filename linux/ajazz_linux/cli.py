@@ -113,9 +113,10 @@ def _add_loop_options(parser: argparse.ArgumentParser) -> None:
                         help="seconds between clock updates (default: 300)")
     parser.add_argument("--no-clock", action="store_true",
                         help="never change the dock clock")
-    parser.add_argument("--dock-charge", action="store_true",
-                        help="show the charge on the dock screen at 25%% "
-                             "and below (changes what the dock shows)")
+    parser.add_argument("--no-dock-charge", action="store_true",
+                        help="never show a low charge on the dock screen "
+                             "(normally: below 10%% always, 10-25%% for a "
+                             "minute every 10 minutes)")
     _add_bluetooth_option(parser)
 
 
@@ -126,7 +127,7 @@ def _loop_settings(args: argparse.Namespace) -> daemon.DaemonSettings:
         clock_interval=args.clock_interval,
         sync_clock=not args.no_clock,
         bluetooth_name=args.bluetooth,
-        dock_charge=args.dock_charge,
+        dock_charge=not args.no_dock_charge,
     )
 
 

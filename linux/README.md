@@ -121,11 +121,14 @@ Language: the tray menu and pop-ups follow the desktop language
 (English, Russian or Ukrainian; others fall back to English). To force
 one, start it with e.g. `LANGUAGE=ru ajazz-linux tray`.
 
-Charge on the dock screen (off unless asked): start the tray or the
-`daemon` with `--dock-charge`. At 25% and below the dock shows a large
-"NN%", yellow, then red at 10% and below; it is sent again only when
-the number changes. After charging above 25% the dock is told to show
-its own date and time again (after a progress bar of about 9 seconds).
+Charge on the dock screen (on by default, turn off with
+`--no-dock-charge`): below 10% the dock shows a large red "NN%" all
+the time; from 10% to 25% a yellow "NN%" appears for about a minute
+every 10 minutes, and the dock shows its date and time in between.
+A picture is sent only when the number changes, because every upload
+shows a short progress bar on the dock. Going back to the date and
+time shows a progress bar of about 9 seconds. The number is visible
+only while the mouse is active over 2.4 GHz.
 
 History: every change of the charge is added to
 `~/.local/state/ajazz-linux/history.csv` (columns `time`, `device`,
@@ -154,7 +157,8 @@ journalctl --user -u ajazz-linux -f   # watch the messages
 
 Options: `--interval SECONDS`, `--clock-interval SECONDS`,
 `--no-clock` (never touch the clock), `--bluetooth [NAME]`,
-`--dock-charge` (low charge on the dock screen, see above).
+`--no-dock-charge` (never draw a low charge on the dock screen, see
+above).
 Edit `ExecStart` in the service file to change them.
 
 ## Troubleshooting
