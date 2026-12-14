@@ -9,9 +9,9 @@ class PictureMessageTests(unittest.TestCase):
     """Messages must match the official program byte for byte."""
 
     def setUp(self):
-        # The owner's first drawing: 51 x 55 at row 28, column 34.
-        pixels = b"\xff\xff" * (51 * 55)
-        self.messages = screen.build_messages(28, 34, 51, 55, pixels)
+        # The owner's first drawing: 55 x 51 at row 34, column 28.
+        pixels = b"\xff\xff" * (55 * 51)
+        self.messages = screen.build_messages(34, 28, 55, 51, pixels)
 
     def test_full_screen_matches_capture(self):
         pixels = bytes(128 * 128 * 2)
@@ -44,6 +44,16 @@ class PictureMessageTests(unittest.TestCase):
         stray[60] = 1
         for report in (wrong_size, too_long, stray):
             self.assertFalse(protocol.is_approved_request(bytes(report)))
+
+    def test_header_puts_column_before_row(self):
+        header = screen.build_messages(50, 20, 68, 28, b"\0\0" * 1904)[0]
+        self.assertEqual(header[9:13], bytes((20, 50, 88, 78)))
+
+    def test_pixels_go_column_by_column(self):
+        # 2 x 2 picture: a b / c d (row by row) -> a c b d.
+        pixels = b"aabbccdd"
+        frame = screen.build_messages(0, 0, 2, 2, pixels)[1]
+        self.assertEqual(frame[9:17], b"aaccbbdd")
 
     def test_rectangle_off_screen_is_refused(self):
         header = screen.build_messages(120, 0, 50, 20, b"\0\0" * 1000)[0]

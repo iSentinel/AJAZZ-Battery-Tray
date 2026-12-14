@@ -3,13 +3,17 @@
 The layout was taken from a USB capture of the official AJAZZ program
 (see ``docs/AJ159_PROTOCOL.md``):
 
-1. Header: size in bytes and the screen rectangle (top, left, bottom,
-   right; bottom and right are not included).
+1. Header: size in bytes and the screen rectangle (left, top, right,
+   bottom; right and bottom are not included).
 2. Data frames of 56 bytes, numbered from 0.
 
-Pixels go row by row, left to right, 2 bytes each in RGB565 with the
-high byte first. This changes what the dock shows, so it is only done
-by the ``screen`` command, never automatically.
+Pixels go column by column: each column from top to bottom, columns
+from left to right, 2 bytes each in RGB565 with the high byte first.
+(Sending them row by row showed the picture mirrored along the
+diagonal, checked on the dock on 2026-12-14.)
+
+This changes what the dock shows, so it is only done by the ``screen``
+command, never automatically.
 """
 
 import time
@@ -83,9 +87,31 @@ def build_clear_messages() -> list[bytes]:
 
 def build_messages(top: int, left: int, width: int, height: int,
                    pixels: bytes) -> list[bytes]:
-    """Return the header and data frames for one rectangle upload."""
-    rectangle = bytes((top, left, top + height, left + width))
-    return _build(rectangle, pixels)
+    """Return the header and data frames for one rectangle upload.
+
+    Args:
+        top: First screen row (0 is the top edge).
+        left: First screen column (0 is the left edge).
+        width: Picture width in pixels.
+        height: Picture height in pixels.
+        pixels: The picture row by row, as ``render_text`` returns it.
+    """
+    rectangle = bytes((left, top, left + width, top + height))
+    return _build(rectangle, _by_columns(width, height, pixels))
+
+
+def _by_columns(width: int, height: int, pixels: bytes) -> bytes:
+    """Reorder a row-by-row picture into the column order the dock wants.
+
+    Each pixel is 2 bytes. The result holds the first column from top to
+    bottom, then the second column, and so on.
+    """
+    columns = []
+    for column in range(width):
+        for row in range(height):
+            start = (row * width + column) * 2
+            columns.append(pixels[start:start + 2])
+    return b"".join(columns)
 
 
 def _build(rectangle: bytes, pixels: bytes) -> list[bytes]:

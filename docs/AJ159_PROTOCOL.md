@@ -102,16 +102,18 @@ interface 2 as 64-byte SET_FEATURE messages with the usual check byte.
 Confirmed with two drawings (a black-and-white circle, then a red
 square added in the lower right corner):
 
-1. Header `a5 00 01 00 <size LE16> 00 <check> <top> <left> <bottom> <right> 00 ...`.
+1. Header `a5 00 01 00 <size LE16> 00 <check> <left> <top> <right> <bottom> 00 ...`.
    Examples: `a5 00 01 00 ea 15 00 5a 1c 22 53 55` (5610 bytes,
-   rows 28..82, columns 34..84) and `a5 00 01 00 48 44 00 cd 1c 22 7b 7e`
-   (17480 bytes, rows 28..122, columns 34..125). Bottom and right are
+   columns 28..82, rows 34..84) and `a5 00 01 00 48 44 00 cd 1c 22 7b 7e`
+   (17480 bytes, columns 28..122, rows 34..125). Right and bottom are
    exclusive. The dock answers `a5 01 00 00 00 00 00 00 <same rectangle>`.
 2. Data frames `25 00 01 00 <index LE16> <length> <check> <data>`,
    56 data bytes each (the last one shorter), about 10 ms apart, no
    status polling in between: 100 x 56 + 10 = 5610, 312 x 56 + 8 = 17480.
-3. Pixels row by row, left to right, 2 bytes each: RGB565 with the high
-   byte first. White `ff ff`, black `00 00`, red `e8 a2` (about #EF1410).
+3. Pixels column by column (each column top to bottom, columns left to
+   right), 2 bytes each: RGB565 with the high byte first. Sending them
+   row by row showed "90%" mirrored along the diagonal, with the "%"
+   at the bottom (checked on the dock, 2026-12-14). White `ff ff`, black `00 00`, red `e8 a2` (about #EF1410).
 
 The screen is 128 x 128: a full-screen upload uses `00 00 80 80` and
 32768 bytes. "Erase" in the program sends the full-screen size with an

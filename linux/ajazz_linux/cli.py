@@ -89,10 +89,10 @@ def _add_screen_parser(commands: argparse._SubParsersAction) -> None:
                       help="erase the screen (same as the official "
                            "program's erase)")
     for name, default, text in (
-            ("--top", 28, "first screen row"),
-            ("--left", 34, "first screen column"),
-            ("--width", 51, "rectangle width for --fill"),
-            ("--height", 55, "rectangle height for --fill"),
+            ("--top", 34, "first screen row"),
+            ("--left", 28, "first screen column"),
+            ("--width", 55, "rectangle width for --fill"),
+            ("--height", 51, "rectangle height for --fill"),
             ("--scale", 4, "size of one font dot in pixels for --text")):
         parser.add_argument(name, type=int, default=default,
                             help=f"{text} (default: {default})")

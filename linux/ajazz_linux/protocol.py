@@ -252,12 +252,12 @@ def _is_valid_info(report: bytes) -> bool:
     return report[check] == info_checksum(report)
 
 
-def _picture_size(top: int, left: int, bottom: int, right: int) -> int:
+def _picture_size(left: int, top: int, right: int, bottom: int) -> int:
     """Bytes in a picture rectangle (2 per pixel); 0 if it is invalid."""
-    if not (0 <= top < bottom <= MAX_PICTURE_EDGE
-            and 0 <= left < right <= MAX_PICTURE_EDGE):
+    if not (0 <= left < right <= MAX_PICTURE_EDGE
+            and 0 <= top < bottom <= MAX_PICTURE_EDGE):
         return 0
-    return (bottom - top) * (right - left) * 2
+    return (right - left) * (bottom - top) * 2
 
 
 def _is_valid_picture_header(report: bytes) -> bool:
