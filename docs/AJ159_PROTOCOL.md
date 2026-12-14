@@ -113,7 +113,8 @@ square added in the lower right corner):
 3. Pixels column by column (each column top to bottom, columns left to
    right), 2 bytes each: RGB565 with the high byte first. Sending them
    row by row showed "90%" mirrored along the diagonal, with the "%"
-   at the bottom (checked on the dock, 2026-12-14). White `ff ff`, black `00 00`, red `e8 a2` (about #EF1410).
+   at the bottom; column by column it reads correctly (both checked on
+   the dock, 2026-12-14, `screen --text "90%" --top 50 --left 30`). White `ff ff`, black `00 00`, red `e8 a2` (about #EF1410).
 
 The screen is 128 x 128: a full-screen upload uses `00 00 80 80` and
 32768 bytes. "Erase" in the program sends the full-screen size with an
