@@ -14,6 +14,8 @@ Talking to a device can take a few seconds, so it always runs in a
 background thread (:class:`Background`); the window never freezes.
 """
 
+from __future__ import annotations
+
 import dataclasses
 import threading
 from typing import Callable
