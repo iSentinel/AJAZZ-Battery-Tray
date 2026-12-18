@@ -90,7 +90,10 @@ function Wait-ForNewVersion([string] $Exe) {
 }
 
 function Assert-True([bool] $Condition, [string] $Message) {
-    if (-not $Condition) { throw "FAIL: $Message" }
+    if (-not $Condition) {
+        Show-CrashDetails
+        throw "FAIL: $Message"
+    }
     Write-Host "PASS: $Message"
 }
 
