@@ -1298,6 +1298,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         File.WriteAllBytes(artifact, newBytes);
         File.Delete(exe + UpdateInstaller.LeftoverSuffix);
         File.Delete(exe + UpdateInstaller.PendingSuffix);
+        File.Delete(exe + UpdateInstaller.StagedSuffix);
     }
     bool Throws(Action action)
     {
@@ -1310,7 +1311,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         _ => throw new System.ComponentModel.Win32Exception(2)));
     Check("Update launch failure restores the old program", launchFailure &&
         File.ReadAllText(exe) == "old version" && !File.Exists(exe + UpdateInstaller.LeftoverSuffix) &&
-        !File.Exists(exe + UpdateInstaller.PendingSuffix));
+        !File.Exists(exe + UpdateInstaller.PendingSuffix) && !File.Exists(exe + UpdateInstaller.StagedSuffix));
 
     Reset();
     bool noProcess = Throws(() => UpdateInstaller.Apply(update, exe, _ => null));
@@ -1332,7 +1333,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "old version" &&
         started?.Arguments.StartsWith(UpdateInstaller.AfterUpdateSwitch) == true);
     Check("Update start counts as unconfirmed until the new copy confirms it",
-        UpdateInstaller.StartWasNotConfirmed(exe));
+        UpdateInstaller.StartWasNotConfirmed(exe) && !File.Exists(exe + UpdateInstaller.StagedSuffix));
     UpdateInstaller.RemoveLeftover(exe);
     Check("Update backup is removed after a confirmed start",
         !File.Exists(exe + UpdateInstaller.LeftoverSuffix) &&
@@ -1357,6 +1358,37 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         restarted.Arguments == "" && !File.Exists(exe + UpdateInstaller.PendingSuffix));
     Check("Update rollback without backup does nothing",
         !UpdateInstaller.RollBackFailedStart(exe, _ => null) && File.ReadAllText(exe) == "old version");
+
+    // Interrupted before the swap: the EXE is still the old one.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "half written");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    bool rollBackBeforeSwap = UpdateInstaller.StartWasNotConfirmed(exe);
+    UpdateInstaller.CleanUpInterruptedUpdate(exe);
+    Check("Update interrupted before the swap keeps the old program and cleans up",
+        !rollBackBeforeSwap && File.ReadAllText(exe) == "old version" &&
+        !File.Exists(exe + UpdateInstaller.StagedSuffix) &&
+        !File.Exists(exe + UpdateInstaller.PendingSuffix));
+
+    // Interrupted at the end of a rollback: old EXE back, marker still there.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.FailedSuffix, "new version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    bool rollBackAgain = UpdateInstaller.StartWasNotConfirmed(exe);
+    UpdateInstaller.CleanUpInterruptedUpdate(exe);
+    Check("Update interrupted at the end of a rollback keeps the old program",
+        !rollBackAgain && File.ReadAllText(exe) == "old version" &&
+        !File.Exists(exe + UpdateInstaller.PendingSuffix));
+
+    // Interrupted after the swap: the next start rolls back.
+    Reset();
+    UpdateInstaller.Apply(update, exe, _ => System.Diagnostics.Process.GetCurrentProcess());
+    bool rollBackAfterSwap = UpdateInstaller.StartWasNotConfirmed(exe);
+    UpdateInstaller.CleanUpInterruptedUpdate(exe);
+    Check("Update interrupted after the swap is rolled back at the next start",
+        rollBackAfterSwap && UpdateInstaller.StartWasNotConfirmed(exe) &&
+        UpdateInstaller.RollBackFailedStart(exe, _ => null) && File.ReadAllText(exe) == "old version");
+    File.Delete(exe + UpdateInstaller.FailedSuffix);
 
     Reset();
     var setup = update with { InstalledCopy = true };
