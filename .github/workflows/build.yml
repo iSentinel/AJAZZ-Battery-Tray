@@ -57,6 +57,37 @@ jobs:
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
             -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+      - name: Test silent update install with relaunch (Inno Setup)
+        shell: pwsh
+        run: |
+          # Same command line the tray uses for an installed copy:
+          # silent install must start the tray again only with /relaunch=1.
+          $ErrorActionPreference = 'Stop'
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+                    "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc 'installer\AJAZZBatteryTray.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          $setup = (Resolve-Path 'dist/installer/AJAZZBatteryTray-Setup-win-x64.exe').Path
+          $common = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS')
+          function Count-Tray { @(Get-Process AJAZZBatteryTray -ErrorAction SilentlyContinue).Count }
+          $p = Start-Process $setup -ArgumentList $common -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Plain silent install failed: $($p.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if ((Count-Tray) -ne 0) { throw 'Tray started without /relaunch=1' }
+          $p = Start-Process $setup -ArgumentList ($common + '/relaunch=1') -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Update install failed: $($p.ExitCode)" }
+          $started = $false
+          foreach ($i in 1..20) { if ((Count-Tray) -gt 0) { $started = $true; break }; Start-Sleep 1 }
+          Get-Process AJAZZBatteryTray -ErrorAction SilentlyContinue | Stop-Process -Force
+          $uninstaller = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray\unins000.exe'
+          Start-Process $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES') -Wait | Out-Null
+          if (-not $started) { throw 'Tray was not started again after /relaunch=1' }
       - name: Verify opt-in Windows HID diagnostic watchdog
         shell: pwsh
         run: |

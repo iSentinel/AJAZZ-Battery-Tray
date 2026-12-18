@@ -1283,6 +1283,72 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Check("Update removes the old portable file", leftoverRemoved);
 }
 
+// Update installer: check the file again before use and roll back failures.
+{
+    string folder = Path.Combine(Path.GetTempPath(), "ajazz-apply-test-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    string exe = Path.Combine(folder, "AJAZZBatteryTray.exe");
+    string artifact = Path.Combine(folder, "AJAZZBatteryTray-win-x64.exe");
+    byte[] newBytes = System.Text.Encoding.UTF8.GetBytes("new version");
+    byte[] hash = System.Security.Cryptography.SHA256.HashData(newBytes);
+    var update = new UpdateInstaller.PreparedUpdate("v9.0.0", artifact, false, hash);
+    void Reset()
+    {
+        File.WriteAllText(exe, "old version");
+        File.WriteAllBytes(artifact, newBytes);
+        File.Delete(exe + UpdateInstaller.LeftoverSuffix);
+    }
+    bool Throws(Action action)
+    {
+        try { action(); return false; }
+        catch (Exception) { return true; }
+    }
+
+    Reset();
+    bool launchFailure = Throws(() => UpdateInstaller.Apply(update, exe,
+        _ => throw new System.ComponentModel.Win32Exception(2)));
+    Check("Update launch failure restores the old program", launchFailure &&
+        File.ReadAllText(exe) == "old version" && !File.Exists(exe + UpdateInstaller.LeftoverSuffix));
+
+    Reset();
+    bool noProcess = Throws(() => UpdateInstaller.Apply(update, exe, _ => null));
+    Check("Update without a started process restores the old program",
+        noProcess && File.ReadAllText(exe) == "old version");
+
+    Reset();
+    File.WriteAllText(artifact, "replaced after check");
+    bool tampered = Throws(() => UpdateInstaller.Apply(update, exe, _ => null));
+    Check("Update file changed after verification is refused",
+        tampered && File.ReadAllText(exe) == "old version");
+
+    Reset();
+    System.Diagnostics.ProcessStartInfo? started = null;
+    bool exits = UpdateInstaller.Apply(update, exe, info => { started = info;
+        return System.Diagnostics.Process.GetCurrentProcess(); });
+    Check("Update swaps portable program and keeps a backup", exits &&
+        File.ReadAllText(exe) == "new version" &&
+        File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "old version" &&
+        started?.Arguments.StartsWith(UpdateInstaller.AfterUpdateSwitch) == true);
+    UpdateInstaller.RemoveLeftover(exe);
+    Check("Update backup is removed after a confirmed start",
+        !File.Exists(exe + UpdateInstaller.LeftoverSuffix));
+
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "older backup");
+    UpdateInstaller.Apply(update, exe, _ => System.Diagnostics.Process.GetCurrentProcess());
+    Check("Update replaces a stale backup from an earlier update",
+        File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "old version");
+
+    Reset();
+    var setup = update with { InstalledCopy = true };
+    UpdateInstaller.Apply(setup, exe, info => { started = info;
+        return System.Diagnostics.Process.GetCurrentProcess(); });
+    Check("Update runs the checked setup silently with relaunch",
+        started?.FileName == artifact && started.Arguments.Contains("/VERYSILENT") &&
+        started.Arguments.Contains("/relaunch=1") && File.ReadAllText(exe) == "old version");
+    Directory.Delete(folder, true);
+}
+
 // No HTTP calls: exercise the exact GitHub response decoder.
 byte[] ReleaseJson(string value) => System.Text.Encoding.UTF8.GetBytes(value);
 var sampleListing = ReleaseJson("""

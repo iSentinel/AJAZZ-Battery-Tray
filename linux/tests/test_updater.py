@@ -1,6 +1,9 @@
 """Tests for the update rules (no network is used)."""
 
 import hashlib
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -54,14 +57,16 @@ class ChoiceTests(unittest.TestCase):
 class DownloadRuleTests(unittest.TestCase):
     """Checksum file, fixed addresses and trusted hosts."""
 
-    def test_package_entry(self):
+    def test_package_name_and_hash(self):
         digest = hashlib.sha256(b"x").hexdigest()
+        name = updater.package_name("v0.4.0-beta.2")
+        self.assertEqual(name, "ajazz-linux_0.4.0b2_all.deb")
         sums = (f"{digest}  ajazz-linux-source.tar.gz\n"
-                f"{digest}  ajazz-linux_0.4.0b2_all.deb\n")
-        self.assertEqual(updater.package_entry(sums),
-                         ("ajazz-linux_0.4.0b2_all.deb", digest))
-        self.assertIsNone(updater.package_entry(f"{digest}  ../evil.deb"))
-        self.assertIsNone(updater.package_entry("xyz  ajazz-linux_1_all.deb"))
+                f"{digest}  {name}\n")
+        self.assertEqual(updater.package_hash(sums, name), digest)
+        self.assertIsNone(updater.package_hash(sums + sums, name))
+        self.assertIsNone(updater.package_hash(f"xyz  {name}", name))
+        self.assertIsNone(updater.package_hash(sums, "other.deb"))
 
     def test_fixed_address(self):
         self.assertEqual(
@@ -90,14 +95,65 @@ class DownloadRuleTests(unittest.TestCase):
         self.assertEqual(update, updater.Update("v99.0.0", None))
         self.assertTrue(update.page.endswith("/releases/tag/v99.0.0"))
 
-    def test_failed_install_raises(self):
+    def test_failed_install_raises_and_cleans_up(self):
+        folder = Path(tempfile.mkdtemp())
+        package = folder / "ajazz-linux_9.0.0_all.deb"
+        package.write_bytes(b"x")
+        update = updater.Update("v9.0.0", package, "0" * 64)
         failed = mock.Mock(returncode=126)
         with mock.patch.object(updater.subprocess, "run",
                                return_value=failed), \
                 mock.patch.object(updater.os, "execv") as restart:
             with self.assertRaises(updater.UpdateError):
-                updater.install_and_restart(Path("/tmp/x.deb"))
+                updater.install_and_restart(update)
         restart.assert_not_called()
+        self.assertFalse(folder.exists())
+
+
+class RootScriptTests(unittest.TestCase):
+    """Run the root install script as a normal user with fake tools.
+
+    ``dpkg-deb`` and ``apt-get`` are replaced by small scripts, so the
+    test checks that the package is verified again right before install.
+    """
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        self.log = self.dir / "apt.log"
+        self._tool("apt-get", f'echo "$@" >> "{self.log}"')
+        # Fake package fields: name from $PKG_NAME, version 9.0.0b1.
+        self._tool("dpkg-deb", '[ "$3" = Package ] && echo "$PKG_NAME" '
+                               '|| echo 9.0.0b1')
+        self.package = self.dir / "ajazz-linux_9.0.0b1_all.deb"
+        self.package.write_bytes(b"package bytes")
+        self.digest = hashlib.sha256(b"package bytes").hexdigest()
+
+    def _tool(self, name, body):
+        path = self.dir / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+
+    def _run(self, digest, name="ajazz-linux"):
+        update = updater.Update("v9.0.0-beta.1", self.package, digest)
+        command = updater.install_command(update)[1:]  # without pkexec
+        env = dict(os.environ, PKG_NAME=name,
+                   PATH=f"{self.dir}:{os.environ['PATH']}")
+        return subprocess.run(command, env=env, check=False).returncode
+
+    def test_verified_package_is_installed(self):
+        self.assertEqual(self._run(self.digest), 0)
+        self.assertIn("install -y", self.log.read_text())
+
+    def test_changed_package_is_refused(self):
+        self.package.write_bytes(b"replaced after the check")
+        self.assertNotEqual(self._run(self.digest), 0)
+        self.assertFalse(self.log.exists())
+
+    def test_other_package_name_is_refused(self):
+        self.assertNotEqual(self._run(self.digest, name="evil"), 0)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

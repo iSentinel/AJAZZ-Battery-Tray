@@ -14,16 +14,32 @@
 A checksum protects against a damaged download. It is not a publisher
 signature: it proves the file matches the release, not who built it.
 
+Right before installing, each system checks the file again in a place
+nobody else can change it at that moment, so a file swapped after the
+first check is refused:
+- Windows opens the file so other programs cannot change it, checks the
+  SHA-256 again and uses only that open copy.
+- Linux runs the install step as root: it copies the package into a new
+  root-only folder, checks SHA-256, package name and version there, and
+  only then calls `apt-get`.
+- macOS checks the unpacked app's bundle ID, `AJAZZReleaseTag` and code
+  seal (`codesign --verify --deep --strict`) before offering it.
+
 ## Windows details
 - Installed copy (the folder contains `unins000.exe`): the tray runs
   `AJAZZBatteryTray-Setup-win-x64.exe /VERYSILENT ... /relaunch=1`.
   Windows asks for administrator permission, the setup closes the tray,
   installs the new version and starts it again.
-- Portable copy: the running EXE is renamed to `AJAZZBatteryTray.exe.old`,
-  the new `AJAZZBatteryTray-win-x64.exe` takes its name and is started with
-  `--after-update <old process id>`. The new copy waits for the old one to
-  close and removes the `.old` file. The folder must be writable.
-- Downloads go to `%TEMP%\AJAZZBatteryTray-update\<tag>`. Only HTTPS
+- Portable copy: the running EXE is renamed to `AJAZZBatteryTray.exe.old`
+  (the backup), the checked new file is written in its place and started
+  with `--after-update <old process id>`. If writing or starting fails, the
+  old EXE is put back. The new copy waits for the old one to close and
+  deletes the backup only after its tray has started. If the new version
+  ever fails to start, rename `AJAZZBatteryTray.exe.old` back by hand.
+  The folder must be writable.
+- Downloads go to a new folder with a random name under
+  `%LOCALAPPDATA%\AJAZZBatteryTray\updates`, deleted when the update is
+  declined or fails. Only HTTPS
   addresses on `github.com`, `objects.githubusercontent.com` and
   `release-assets.githubusercontent.com` are accepted.
 - **Settings > Update preferences** turns daily checks on or off and selects
@@ -39,9 +55,13 @@ signature: it proves the file matches the release, not who built it.
   `AJAZZReleaseTag`; the release workflow checks that it matches the tag.
 - The tray downloads `AJAZZBatteryTray-macOS-universal.zip`, checks it against
   `AJAZZBatteryTray-macOS-universal.sha256` and unpacks it with `ditto`.
-- After **Restart now** a small shell script waits for the tray to quit,
-  replaces `AJAZZ Battery Tray.app` (the old copy is restored if the move
-  fails) and opens the new version.
+- After **Restart now** `update-helper.sh` (copied out of the bundle
+  first) waits for the tray to quit, moves the old app into a new backup
+  folder with a random name, moves the new app in and opens it. If the
+  move or the start fails, the old app is put back and opened. The backup
+  is deleted only after the new app was opened.
+- Size limits: 4 MiB release list, 1 KiB checksum file, 100 MiB ZIP. The
+  temporary download folder is deleted on decline or failure.
 - The app folder must be writable. If the app runs straight from Downloads
   (macOS then starts it from a temporary read-only copy), the tray opens the
   release page instead. Move the app to `/Applications` first.
@@ -56,13 +76,26 @@ signature: it proves the file matches the release, not who built it.
   **Check for updates** and **Automatically check for updates** (on by
   default, saved as `automatic_updates` in `~/.config/ajazz-linux/settings.json`).
 - Installed from the `.deb` package: the tray downloads the new
-  `ajazz-linux_<version>_all.deb`, checks it against `ajazz-linux-SHA256SUMS`
-  from the same release and, after **Yes**, runs
-  `pkexec apt-get install -y <file>` (the desktop asks for the password).
-  Then the tray starts again with the new version.
+  `ajazz-linux_<version>_all.deb` (exactly the name for that tag), checks it
+  against `ajazz-linux-SHA256SUMS` from the same release and, after **Yes**,
+  runs the root step described above through `pkexec` (the desktop asks
+  for the password). Then the tray starts again with the new version.
 - Other installs (pip, Arch PKGBUILD, Flatpak): the tray only shows a notice
   and opens the release page, because their own package tools update them.
-- Downloads are kept in `~/.cache/ajazz-linux/updates`.
+- Downloads go to a new private folder under `~/.cache/ajazz-linux/updates`
+  and are deleted after the install, on decline or on failure.
+
+## Tests of the failure paths
+- Windows (shared test project): launch failure, missing process and a
+  file changed after the check all restore the old EXE; a successful swap
+  keeps the backup until the start is confirmed; setup runs silently with
+  `/relaunch=1`.
+- Linux (`tests/test_updater.py`): the root step runs with stand-in
+  `apt-get`/`dpkg-deb`; a changed file or another package name is refused.
+- macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
+  rollback after a failed start or move, and backup cleanup.
+- Not yet covered: a real Inno Setup install with `/relaunch=1`, and real
+  installs on physical machines.
 
 ## Not covered
 - The High Sierra edition is a separate app with its own releases and does

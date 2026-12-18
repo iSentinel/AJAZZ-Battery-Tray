@@ -223,6 +223,7 @@ class TrayApp(QObject):
                 self._icon.showMessage("AJAZZ battery", tr(key))
             return
         if result.tag in self._offered and not manual:
+            updater.discard(result)
             return  # do not ask again until the next start
         self._offered.add(result.tag)
         if result.package is None:
@@ -238,9 +239,10 @@ class TrayApp(QObject):
         answer = QMessageBox.question(
             None, "AJAZZ battery", tr("update ready", tag=update.tag))
         if answer != QMessageBox.StandardButton.Yes:
+            updater.discard(update)
             return
         try:
-            updater.install_and_restart(update.package)
+            updater.install_and_restart(update)
         except (OSError, updater.UpdateError) as error:
             logger.error("Update install failed: {}", error)
             QMessageBox.warning(None, "AJAZZ battery",

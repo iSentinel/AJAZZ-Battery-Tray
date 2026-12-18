@@ -8,9 +8,12 @@ How it works:
 2. When the program was installed from the ``.deb`` package, download
    the new ``.deb`` and ``ajazz-linux-SHA256SUMS`` from that release and
    compare the SHA-256 sums. A wrong sum deletes the file.
-3. Only after the user agrees, install the package with
-   ``pkexec apt-get install`` (the desktop asks for the password) and
-   start the program again.
+3. Only after the user agrees, ``pkexec`` (the desktop asks for the
+   password) runs :data:`ROOT_INSTALL_SCRIPT` as root. That script copies
+   the package into its own root-only folder, checks the SHA-256 sum,
+   package name and version there again and only then installs it with
+   ``apt-get``. A file changed after the first check is refused.
+4. The program starts again with the new version.
 
 Other installs (pip, Arch package, Flatpak) only get a notice with the
 release page, because their own package tools update them.
@@ -23,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +51,17 @@ MAX_PACKAGE_BYTES = 50 * 1024 * 1024
 _TAG = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
                   r"(?:-beta\.([1-9]\d*))?")
 _PYTHON_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:b(\d+))?")
-_DEB_NAME = re.compile(r"ajazz-linux_[0-9A-Za-z.+~-]+_all\.deb")
+# Runs as root through pkexec: $1 package, $2 SHA-256, $3 version.
+ROOT_INSTALL_SCRIPT = r"""
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -- "$1" "$work/update.deb"
+echo "$2  $work/update.deb" | sha256sum -c --status
+[ "$(dpkg-deb -f "$work/update.deb" Package)" = "ajazz-linux" ]
+[ "$(dpkg-deb -f "$work/update.deb" Version)" = "$3" ]
+apt-get install -y "$work/update.deb"
+"""
 
 Version = tuple[int, int, int, int | None]
 
@@ -58,10 +72,15 @@ class UpdateError(Exception):
 
 @dataclass(frozen=True)
 class Update:
-    """A newer release; ``package`` is the verified ``.deb`` or None."""
+    """A newer release.
+
+    ``package`` is the verified ``.deb`` (None when this install cannot
+    update itself), ``sha256`` its checksum from the release.
+    """
 
     tag: str
     package: Path | None
+    sha256: str = ""
 
     @property
     def page(self) -> str:
@@ -86,6 +105,20 @@ def installed_tag(version: str = __version__) -> str:
     major, minor, patch, beta = match.groups()
     tag = f"v{major}.{minor}.{patch}"
     return f"{tag}-beta.{beta}" if beta else tag
+
+
+def python_version(tag: str) -> str:
+    """Turn the tag ``v0.4.0-beta.1`` into the package version ``0.4.0b1``."""
+    version = parse_tag(tag)
+    if version is None:
+        raise UpdateError(f"Unsupported release tag: {tag!r}")
+    major, minor, patch, beta = version
+    return f"{major}.{minor}.{patch}" + (f"b{beta}" if beta else "")
+
+
+def package_name(tag: str) -> str:
+    """The only ``.deb`` file name accepted for release ``tag``."""
+    return f"ajazz-linux_{python_version(tag)}_all.deb"
 
 
 def sort_key(version: Version) -> tuple[int, int, int, int, int]:
@@ -117,17 +150,14 @@ def newest_tag(installed: Version, releases: list) -> str | None:
     return best[0] if best else None
 
 
-def package_entry(checksums: str) -> tuple[str, str] | None:
-    """Find ``(file name, sha256)`` of the ``.deb`` in a SHA256SUMS text."""
-    for line in checksums.splitlines():
-        parts = line.split()
-        if len(parts) != 2:
-            continue
-        digest, name = parts[0].lower(), parts[1].lstrip("*")
-        if _DEB_NAME.fullmatch(name) and re.fullmatch(r"[0-9a-f]{64}",
-                                                      digest):
-            return name, digest
-    return None
+def package_hash(checksums: str, name: str) -> str | None:
+    """Return the SHA-256 listed for file ``name`` in a SHA256SUMS text."""
+    found = [parts[0].lower() for parts in map(str.split,
+                                               checksums.splitlines())
+             if len(parts) == 2 and parts[1].lstrip("*") == name]
+    if len(found) != 1 or not re.fullmatch(r"[0-9a-f]{64}", found[0]):
+        return None
+    return found[0]
 
 
 def download_url(tag: str, file_name: str) -> str:
@@ -171,22 +201,32 @@ def cache_dir() -> Path:
     return Path(base) / "ajazz-linux" / "updates"
 
 
-def download_package(tag: str) -> Path:
-    """Download the new ``.deb`` and check it against the release sums."""
+def download_package(tag: str) -> Update:
+    """Download the new ``.deb`` and check it against the release sums.
+
+    The file is saved in a new folder with a random name that only this
+    user can open.
+    """
+    name = package_name(tag)
     sums = fetch(download_url(tag, CHECKSUM_FILE), 64 * 1024)
-    entry = package_entry(sums.decode("ascii", "replace"))
-    if entry is None:
-        raise UpdateError("No .deb package listed in the checksum file.")
-    name, digest = entry
+    digest = package_hash(sums.decode("ascii", "replace"), name)
+    if digest is None:
+        raise UpdateError(f"{name} is not listed in the checksum file.")
     data = fetch(download_url(tag, name), MAX_PACKAGE_BYTES)
     if hashlib.sha256(data).hexdigest() != digest:
         raise UpdateError("Downloaded package does not match its checksum.")
-    folder = cache_dir()
-    folder.mkdir(parents=True, exist_ok=True)
+    cache_dir().mkdir(parents=True, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(prefix="update-", dir=cache_dir()))
     path = folder / name
     path.write_bytes(data)
     logger.info("Update {} downloaded and verified: {}", tag, path)
-    return path
+    return Update(tag, path, digest)
+
+
+def discard(update: Update) -> None:
+    """Delete the downloaded package and its folder (after "No" or failure)."""
+    if update.package is not None:
+        shutil.rmtree(update.package.parent, ignore_errors=True)
 
 
 def check() -> Update | None:
@@ -198,18 +238,26 @@ def check() -> Update | None:
     tag = newest_tag(installed, releases)
     if tag is None:
         return None
-    package = download_package(tag) if installed_from_deb() else None
-    return Update(tag, package)
+    return download_package(tag) if installed_from_deb() else Update(tag, None)
 
 
-def install_and_restart(package: Path) -> None:
+def install_command(update: Update) -> list[str]:
+    """Command that checks the package again as root and installs it."""
+    return ["pkexec", "/bin/sh", "-c", ROOT_INSTALL_SCRIPT, "sh",
+            str(update.package), update.sha256, python_version(update.tag)]
+
+
+def install_and_restart(update: Update) -> None:
     """Install the verified package, then start this program again.
 
     ``pkexec`` shows the desktop password dialog. Does not return when
-    the update succeeds; raises :class:`UpdateError` otherwise.
+    the update succeeds; raises :class:`UpdateError` otherwise (the
+    installed version stays as it was).
     """
-    result = subprocess.run(
-        ["pkexec", "apt-get", "install", "-y", str(package)], check=False)
+    try:
+        result = subprocess.run(install_command(update), check=False)
+    finally:
+        discard(update)
     if result.returncode != 0:
         raise UpdateError(f"Package install failed ({result.returncode}).")
     logger.info("Update installed; restarting")

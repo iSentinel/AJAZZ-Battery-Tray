@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Security.Cryptography;
 
 namespace AjazzBatteryTray;
 
@@ -25,8 +26,11 @@ public static class UpdateInstaller
         "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
     };
 
-    /// <summary>A verified file that is ready to be installed.</summary>
-    public sealed record PreparedUpdate(string Tag, string ArtifactPath, bool InstalledCopy);
+    /// <summary>
+    /// A verified file that is ready to be installed. <paramref name="Sha256"/>
+    /// is checked again right before the file is used.
+    /// </summary>
+    public sealed record PreparedUpdate(string Tag, string ArtifactPath, bool InstalledCopy, byte[] Sha256);
 
     /// <summary>
     /// True when the program was installed with the setup wizard.
@@ -56,11 +60,29 @@ public static class UpdateInstaller
         CancellationToken cancellationToken)
     {
         bool installedCopy = IsInstalledCopy(exePath);
+        // A new folder with a random name inside the user's own
+        // %LOCALAPPDATA%, which other users cannot write to.
+        string folder = Path.Combine(Environment.GetFolderPath(
+            Environment.SpecialFolder.LocalApplicationData), "AJAZZBatteryTray", "updates",
+            Path.GetRandomFileName());
+        Directory.CreateDirectory(folder);
+        try
+        {
+            return await DownloadIntoAsync(folder, tag, installedCopy, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            TryDeleteFolder(folder);
+            throw;
+        }
+    }
+
+    private static async Task<PreparedUpdate> DownloadIntoAsync(string folder, string tag,
+        bool installedCopy, CancellationToken cancellationToken)
+    {
         string artifactName = ArtifactName(installedCopy);
         string manifestName = LocalArtifactVerifier.ManifestName(artifactName)!;
-        // A separate folder per version keeps unrelated files apart.
-        string folder = Path.Combine(Path.GetTempPath(), "AJAZZBatteryTray-update", tag);
-        Directory.CreateDirectory(folder);
         string artifactPath = Path.Combine(folder, artifactName);
         string manifestPath = Path.Combine(folder, manifestName);
         using var client = CreateClient();
@@ -68,14 +90,22 @@ public static class UpdateInstaller
             LocalArtifactVerifier.MaximumManifestBytes, cancellationToken).ConfigureAwait(false);
         await DownloadAsync(client, DownloadUri(tag, artifactName), artifactPath,
             LocalArtifactVerifier.MaximumArtifactBytes, cancellationToken).ConfigureAwait(false);
-        if (!await LocalArtifactVerifier.VerifyAsync(artifactPath, manifestPath, cancellationToken)
-                .ConfigureAwait(false))
-        {
-            File.Delete(artifactPath);
-            throw new InvalidDataException("Downloaded file does not match its checksum.");
-        }
+        // Read the checksum once and keep it in memory from here on.
+        byte[] expected = UpdateRules.ExpectedChecksum(await File.ReadAllTextAsync(manifestPath,
+            System.Text.Encoding.ASCII, cancellationToken).ConfigureAwait(false), artifactName)
+            ?? throw new InvalidDataException("Invalid checksum file.");
+        using (var artifact = File.OpenRead(artifactPath))
+            if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(artifact), expected))
+                throw new InvalidDataException("Downloaded file does not match its checksum.");
         FileLog.Write("INFO", $"Update {tag} downloaded and verified");
-        return new PreparedUpdate(tag, artifactPath, installedCopy);
+        return new PreparedUpdate(tag, artifactPath, installedCopy, expected);
+    }
+
+    /// <summary>Remove a download folder; a failure only leaves files in the user's folder.</summary>
+    public static void TryDeleteFolder(string folder)
+    {
+        try { Directory.Delete(folder, true); }
+        catch (Exception) { /* Locked or already gone. */ }
     }
 
     private static HttpClient CreateClient()
@@ -114,46 +144,78 @@ public static class UpdateInstaller
     /// Start installing the prepared update. Returns true when the current
     /// process must exit so the new version can take its place.
     /// </summary>
-    public static bool Apply(PreparedUpdate update, string exePath)
+    /// <remarks>
+    /// The file is opened so nobody can change it, its SHA-256 sum is checked
+    /// once more, and only this checked copy is used. <paramref name="start"/>
+    /// replaces <see cref="Process.Start(ProcessStartInfo)"/> in tests.
+    /// </remarks>
+    public static bool Apply(PreparedUpdate update, string exePath,
+        Func<ProcessStartInfo, Process?>? start = null)
     {
+        start ??= Process.Start;
+        // FileShare.Read: other programs may read the file but not change or replace it.
+        using var verified = new FileStream(update.ArtifactPath, FileMode.Open, FileAccess.Read,
+            FileShare.Read);
+        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(verified), update.Sha256))
+            throw new InvalidDataException("Update file changed after it was verified.");
+        verified.Position = 0;
         if (update.InstalledCopy)
         {
             // Silent setup closes this program, installs and starts the new version.
-            Process.Start(new ProcessStartInfo(update.ArtifactPath,
+            start(new ProcessStartInfo(update.ArtifactPath,
                 "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS /relaunch=1")
             { UseShellExecute = true });
             return true;
         }
-        // Windows allows renaming a running program, so swap the files in place.
-        string leftover = exePath + LeftoverSuffix;
-        File.Delete(leftover);
-        File.Move(exePath, leftover);
-        try { File.Move(update.ArtifactPath, exePath); }
-        catch
-        {
-            File.Move(leftover, exePath);
-            throw;
-        }
-        Process.Start(new ProcessStartInfo(exePath,
-            $"{AfterUpdateSwitch} {Environment.ProcessId}") { UseShellExecute = false });
+        ReplacePortable(verified, exePath, start);
         return true;
     }
 
     /// <summary>
-    /// Called by a new portable copy: wait until the old process has closed,
-    /// then remove the old file left by <see cref="Apply"/>.
+    /// Windows allows renaming a running program: keep the old file as a
+    /// backup, write the checked new one in its place and start it. Any
+    /// failure puts the old program back.
     /// </summary>
-    public static void FinishAfterUpdate(string[] args, string exePath)
+    private static void ReplacePortable(Stream verified, string exePath,
+        Func<ProcessStartInfo, Process?> start)
+    {
+        string backup = exePath + LeftoverSuffix;
+        File.Delete(backup); // Left by an earlier update that already started fine.
+        File.Move(exePath, backup);
+        try
+        {
+            using (var target = new FileStream(exePath, FileMode.CreateNew, FileAccess.Write))
+                verified.CopyTo(target);
+            if (start(new ProcessStartInfo(exePath, $"{AfterUpdateSwitch} {Environment.ProcessId}")
+                { UseShellExecute = false }) is null)
+                throw new InvalidOperationException("New version did not start.");
+        }
+        catch
+        {
+            File.Delete(exePath);
+            File.Move(backup, exePath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Called by a new portable copy: wait until the old process has closed.
+    /// The backup stays until <see cref="RemoveLeftover"/> confirms a good start.
+    /// </summary>
+    public static void WaitForOldProcess(string[] args)
     {
         if (args.Length == 2 && int.TryParse(args[1], out int oldProcessId))
         {
             try { Process.GetProcessById(oldProcessId).WaitForExit(30_000); }
             catch (ArgumentException) { /* The old process has already closed. */ }
         }
-        RemoveLeftover(exePath);
     }
 
-    /// <summary>Delete the old portable file if an earlier update left it behind.</summary>
+    /// <summary>
+    /// Delete the old portable file once this copy has started successfully.
+    /// If the new version fails to start, the user can rename
+    /// <c>AJAZZBatteryTray.exe.old</c> back to <c>AJAZZBatteryTray.exe</c>.
+    /// </summary>
     public static void RemoveLeftover(string exePath)
     {
         try { File.Delete(exePath + LeftoverSuffix); }

@@ -17,8 +17,16 @@ internal static class UpdateRestartPrompt
         string exePath = Environment.ProcessPath
             ?? throw new InvalidOperationException("Program path is unknown.");
         var update = await UpdateInstaller.PrepareAsync(tag, exePath, cancellationToken);
-        if (cancellationToken.IsCancellationRequested) return false;
-        var answer = MessageBox.Show(UiText.Format("Version {0} is downloaded and verified. Restart now to install it?", tag),
+        string folder = Path.GetDirectoryName(update.ArtifactPath)!;
+        bool exiting = !cancellationToken.IsCancellationRequested && AskAndApply(update, exePath);
+        // A started setup still reads its file, so keep the folder only then.
+        if (!exiting || !update.InstalledCopy) UpdateInstaller.TryDeleteFolder(folder);
+        return exiting;
+    }
+
+    private static bool AskAndApply(UpdateInstaller.PreparedUpdate update, string exePath)
+    {
+        var answer = MessageBox.Show(UiText.Format("Version {0} is downloaded and verified. Restart now to install it?", update.Tag),
             UiText.Get("Check for updates..."), MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (answer != DialogResult.Yes) return false;
         try
@@ -27,8 +35,8 @@ internal static class UpdateRestartPrompt
         }
         catch (Exception error)
         {
-            // Typical reasons: the user declined the Windows permission prompt
-            // or the program folder is read-only.
+            // Typical reasons: the user declined the Windows permission prompt,
+            // the program folder is read-only or the file changed after checking.
             FileLog.Write("WARN", "Update install failed", error);
             MessageBox.Show(UiText.Get("The update could not be installed. Download it from the release page."),
                 UiText.Get("Check for updates..."), MessageBoxButtons.OK, MessageBoxIcon.Warning);

@@ -96,8 +96,19 @@ final class AppUpdater {
     private static let repository = "https://github.com/iSentinel/AJAZZ-Battery-Tray"
     private static let releasesApi =
         "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/releases?per_page=100"
+    // Size limits for the release list, the checksum file and the ZIP.
+    private static let listLimit = 4 * 1024 * 1024
+    private static let manifestLimit = 1024
+    private static let archiveLimit = 100 * 1024 * 1024
     private var timer: Timer?
     private var busy = false
+
+    /// A verified new version waiting in its own temporary folder.
+    struct Download {
+        let tag: String
+        let folder: URL
+        let app: URL
+    }
 
     /// Automatic checks are on unless the user turned them off in Settings.
     var automaticChecks: Bool {
@@ -141,10 +152,10 @@ final class AppUpdater {
         }
     }
 
-    private func finish(_ result: Result<(tag: String, app: URL)?, Error>, manual: Bool) {
+    private func finish(_ result: Result<Download?, Error>, manual: Bool) {
         switch result {
         case .success(let found?):
-            offerRestart(tag: found.tag, newApp: found.app)
+            offerRestart(found)
         case .success(nil):
             if manual { inform(AppText.text("You have the latest version.")) }
         case .failure(let error):
@@ -154,37 +165,56 @@ final class AppUpdater {
     }
 
     /// Background step: find a newer tag, then download and verify it.
-    private static func findAndDownload(after installed: ReleaseTag) throws -> (tag: String, app: URL)? {
-        let list = try download(releasesApi)
+    private static func findAndDownload(after installed: ReleaseTag) throws -> Download? {
+        let list = try download(releasesApi, limit: listLimit)
         let entries = try JSONDecoder().decode([UpdateRules.Entry].self, from: list)
         guard let tag = UpdateRules.newest(installed: installed, entries: entries) else { return nil }
-        return (tag, try downloadAndVerify(tag: tag))
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AJAZZBatteryTray-update-\(UUID().uuidString)")
+        do {
+            return Download(tag: tag, folder: folder,
+                            app: try downloadAndVerify(tag: tag, into: folder))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)  // nothing is left behind
+            throw error
+        }
     }
 
-    /// Download the ZIP and its checksum, compare them and unpack the app.
-    private static func downloadAndVerify(tag: String) throws -> URL {
+    /// Download the ZIP and its checksum, compare them, unpack the app and
+    /// check that it is this app, in the expected version, with an intact seal.
+    private static func downloadAndVerify(tag: String, into folder: URL) throws -> URL {
         let base = repository + "/releases/download/" + tag + "/"
-        let manifest = try download(base + UpdateRules.checksumName)
-        let archive = try download(base + UpdateRules.zipName)
+        let manifest = try download(base + UpdateRules.checksumName, limit: manifestLimit)
+        let archive = try download(base + UpdateRules.zipName, limit: archiveLimit)
         guard let expected = UpdateRules.expectedHash(
                 manifest: String(decoding: manifest, as: UTF8.self),
                 fileName: UpdateRules.zipName),
               UpdateRules.sha256(archive) == expected else {
             throw UpdateError.checksumMismatch
         }
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("AJAZZBatteryTray-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let zip = folder.appendingPathComponent(UpdateRules.zipName)
         try archive.write(to: zip)
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
         let app = folder.appendingPathComponent("AJAZZ Battery Tray.app")
-        guard FileManager.default.fileExists(atPath: app.path) else { throw UpdateError.badArchive }
+        try checkBundle(app, tag: tag)
         return app
     }
 
+    /// The new app must carry the same bundle ID, the release tag and a
+    /// valid code seal (codesign checks that no file inside was changed).
+    private static func checkBundle(_ app: URL, tag: String) throws {
+        guard let bundle = Bundle(url: app),
+              bundle.bundleIdentifier == Bundle.main.bundleIdentifier,
+              bundle.object(forInfoDictionaryKey: "AJAZZReleaseTag") as? String == tag else {
+            throw UpdateError.badArchive
+        }
+        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+    }
+
     /// Download one address and wait for the answer (background thread only).
-    private static func download(_ address: String) throws -> Data {
+    /// Answers larger than `limit` bytes are refused.
+    private static func download(_ address: String, limit: Int) throws -> Data {
         guard let url = URL(string: address) else { throw UpdateError.httpFailure }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("AJAZZBatteryTray-Updater/1.0", forHTTPHeaderField: "User-Agent")
@@ -192,7 +222,7 @@ final class AppUpdater {
         let done = DispatchSemaphore(value: 0)
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let data = data, (response as? HTTPURLResponse)?.statusCode == 200 {
-                box.outcome = .success(data)
+                box.outcome = data.count <= limit ? .success(data) : .failure(UpdateError.tooLarge)
             } else if let error = error {
                 box.outcome = .failure(error)
             }
@@ -203,43 +233,48 @@ final class AppUpdater {
     }
 
     /// Ask to restart; if the app folder cannot be changed, show the release page instead.
-    private func offerRestart(tag: String, newApp: URL) {
+    /// The temporary folder is deleted whenever the update is not started.
+    private func offerRestart(_ update: Download) {
         let current = URL(fileURLWithPath: Bundle.main.bundlePath)
-        let folder = current.deletingLastPathComponent().path
-        guard FileManager.default.isWritableFile(atPath: folder) else {
+        guard FileManager.default.isWritableFile(atPath: current.deletingLastPathComponent().path) else {
+            try? FileManager.default.removeItem(at: update.folder)
             inform(AppText.text("Move the app to the Applications folder to install updates automatically."))
-            NSWorkspace.shared.open(URL(string: Self.repository + "/releases/tag/" + tag)!)
+            NSWorkspace.shared.open(URL(string: Self.repository + "/releases/tag/" + update.tag)!)
             return
         }
         let alert = NSAlert()
-        alert.messageText = AppText.format("Version %@ is downloaded and verified.", tag)
+        alert.messageText = AppText.format("Version %@ is downloaded and verified.", update.tag)
         alert.informativeText = AppText.text("Restart now to install it?")
         alert.addButton(withTitle: AppText.text("Restart now"))
         alert.addButton(withTitle: AppText.text("Later"))
         NSApp.activate(ignoringOtherApps: true)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            try? FileManager.default.removeItem(at: update.folder)
+            return
+        }
         do {
-            try replaceAndRelaunch(current: current, newApp: newApp)
+            try replaceAndRelaunch(current: current, update: update)
             NSApp.terminate(nil)
         } catch {
+            try? FileManager.default.removeItem(at: update.folder)
             inform(AppText.text("The update could not be installed. Download it from the release page."))
         }
     }
 
-    /// A small shell script waits for this app to quit, swaps the app
-    /// folders (restoring the old one on failure) and opens the new version.
-    private func replaceAndRelaunch(current: URL, newApp: URL) throws {
-        let script = """
-        while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
-        mv "$3" "$3.old" || exit 1
-        if mv "$2" "$3"; then rm -rf "$3.old"; else mv "$3.old" "$3"; fi
-        open "$3"
-        """
+    /// Start update-helper.sh (see that file): it waits for this app to quit,
+    /// swaps the app with a backup, opens the new version and restores the
+    /// old one if anything fails. The helper is copied out of the bundle
+    /// first, because the bundle itself is replaced.
+    private func replaceAndRelaunch(current: URL, update: Download) throws {
+        guard let helper = Bundle.main.url(forResource: "update-helper", withExtension: "sh") else {
+            throw UpdateError.badArchive
+        }
+        let copy = update.folder.appendingPathComponent("update-helper.sh")
+        try FileManager.default.copyItem(at: helper, to: copy)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script, "sh",
-                             String(ProcessInfo.processInfo.processIdentifier),
-                             newApp.path, current.path]
+        process.arguments = [copy.path, String(ProcessInfo.processInfo.processIdentifier),
+                             update.app.path, current.path]
         try process.run()
     }
 
@@ -262,6 +297,6 @@ final class AppUpdater {
     }
 
     enum UpdateError: Error {
-        case httpFailure, checksumMismatch, badArchive
+        case httpFailure, tooLarge, checksumMismatch, badArchive
     }
 }
