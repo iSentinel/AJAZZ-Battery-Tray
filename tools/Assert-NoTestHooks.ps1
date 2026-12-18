@@ -6,7 +6,7 @@
     The update test command and test switch are compiled only into CI test
     builds (dotnet publish -p:UpdateSelfTest=true). Release builds must not
     contain them. The single-file EXE keeps .NET text uncompressed (UTF-16),
-    so a plain search of the file is enough.
+    so a search of the file is enough.
 
 .PARAMETER Path
     EXE to check.
@@ -24,9 +24,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $hooks = @('--self-test-portable-update', 'AJAZZ_TEST_FAIL_AFTER_UPDATE')
-$text = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($Path))
+$bytes = [IO.File]::ReadAllBytes($Path)
+# The text can start at an even or an odd byte in the file, so read the
+# file as UTF-16 text from byte 0 and from byte 1.
+$texts = @(
+    [Text.Encoding]::Unicode.GetString($bytes),
+    [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
+)
 foreach ($hook in $hooks) {
-    $found = $text.Contains($hook)
+    $found = ($texts[0].Contains($hook) -or $texts[1].Contains($hook))
     if ($found -ne [bool] $Expected) {
         $state = if ($found) { 'contains' } else { 'lacks' }
         throw "FAIL: $Path $state the update test hook $hook"
