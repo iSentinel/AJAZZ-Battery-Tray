@@ -661,6 +661,52 @@ final class TrayController: NSObject, NSApplicationDelegate {
         @objc private func quit() { NSApp.terminate(nil) }
 }
 
+/// Run ssh-keygen quietly for the signature self-test; true on success.
+func runKeygen(_ arguments: [String]) -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
+    process.arguments = ["-q"] + arguments
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    guard (try? process.run()) != nil else { return false }
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
+/// Self-test of the release signature check with throw-away keys made in
+/// a temporary folder: a signed file passes; a changed file and a file
+/// signed by a key that is not listed are refused.
+func signatureSelfTest() -> Bool {
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ajazz-signature-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let key = folder.appendingPathComponent("key")
+    let other = folder.appendingPathComponent("other")
+    let file = folder.appendingPathComponent("sums")
+    let signature = file.appendingPathExtension("sig")
+    let signers = folder.appendingPathComponent("signers")
+    func sign(with signingKey: URL) -> Bool {
+        try? FileManager.default.removeItem(at: signature)
+        return runKeygen(["-Y", "sign", "-f", signingKey.path, "-n", "ajazz-release", file.path])
+    }
+    func accepted() -> Bool {
+        AppUpdater.signatureIsValid(file: file, signature: signature, signers: signers)
+    }
+    guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+          (try? Data("abc  file.zip\n".utf8).write(to: file)) != nil,
+          runKeygen(["-t", "ed25519", "-N", "", "-f", key.path]),
+          runKeygen(["-t", "ed25519", "-N", "", "-f", other.path]),
+          let publicKey = try? String(contentsOf: key.appendingPathExtension("pub"), encoding: .utf8),
+          (try? Data("ajazz-release namespaces=\"ajazz-release\" \(publicKey)".utf8)
+            .write(to: signers)) != nil,
+          sign(with: key) else { return false }
+    let signedAccepted = accepted()
+    try? Data("changed  file.zip\n".utf8).write(to: file)
+    let changedRefused = !accepted()
+    let foreignRefused = sign(with: other) && !accepted()
+    return signedAccepted && changedRefused && foreignRefused
+}
+
 if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
     print("AJAZZ Battery Tray for macOS (experimental 2.4 GHz/8K HID)")
     print("Usage: AJAZZBatteryTray [--help] [--diagnose] [--self-test]")
@@ -796,7 +842,8 @@ if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-
         UpdateRules.expectedHash(manifest: "\(zipHash)  \(UpdateRules.zipName)\n",
                                  fileName: UpdateRules.zipName) == zipHash &&
         UpdateRules.expectedHash(manifest: "\(zipHash)  other.zip",
-                                 fileName: UpdateRules.zipName) == nil
+                                 fileName: UpdateRules.zipName) == nil &&
+        signatureSelfTest()
     let valid = localizationValid && bluetoothValid && alertTests && updateValid &&
                 selectedTests && jumpTests &&
                 chartValid && historyValid &&

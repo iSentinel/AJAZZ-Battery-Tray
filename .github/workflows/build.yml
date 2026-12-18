@@ -62,13 +62,27 @@ jobs:
       - name: Test updating from an older build, with rollback
         shell: pwsh
         run: |
-          # Build an older copy (lower version) to upgrade from; nothing is published.
+          # Two test builds that contain the update test commands
+          # (-p:UpdateSelfTest=true): an older copy to upgrade from and a
+          # copy of the current version. Nothing is published.
           $ErrorActionPreference = 'Stop'
           dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj `
             -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
-            -p:DebugType=None -p:Version=0.0.1-beta.1 -o dist/old
+            -p:DebugType=None -p:UpdateSelfTest=true -p:Version=0.0.1-beta.1 -o dist/old
           if ($LASTEXITCODE -ne 0) { throw 'Old publish failed' }
+          dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=false `
+            -p:DebugType=None -p:UpdateSelfTest=true -o dist/test-new
+          if ($LASTEXITCODE -ne 0) { throw 'Test publish failed' }
+          # The release EXE must not contain the test commands.
+          function Test-HasTestCommand([string] $Path) {
+            $text = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($Path))
+            $text.Contains('--self-test-portable-update')
+          }
+          if (-not (Test-HasTestCommand 'dist/test-new/AJAZZBatteryTray.exe')) { throw 'Test build lacks the test command' }
+          if (Test-HasTestCommand 'dist/app/AJAZZBatteryTray.exe') { throw 'Release build contains the update test command' }
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
                     "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
             Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -83,7 +97,7 @@ jobs:
           & $iscc "/DAppVersion=0.0.1-beta.1" "/DAppSourceDir=$oldDir" '/Fold-setup' 'installer\AJAZZBatteryTray.iss'
           if ($LASTEXITCODE -ne 0) { throw 'Old setup compilation failed' }
           ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
-            -NewExe dist/app/AJAZZBatteryTray.exe `
+            -NewExe dist/test-new/AJAZZBatteryTray.exe `
             -OldSetup dist/installer/old-setup.exe `
             -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
       - name: Verify opt-in Windows HID diagnostic watchdog

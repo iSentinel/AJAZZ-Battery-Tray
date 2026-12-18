@@ -26,6 +26,7 @@ lipo -create "$ROOT/dist/mac/ajazz-arm64" "$ROOT/dist/mac/ajazz-x86_64" \
 chmod +x "$APP/Contents/MacOS/AJAZZBatteryTray"
 # The updater copies this helper out of the bundle before replacing it.
 install -m 755 "$ROOT/macos/update-helper.sh" "$APP/Contents/Resources/update-helper.sh"
+install -m 644 "$ROOT/macos/release-signers" "$APP/Contents/Resources/release-signers"
 sh "$ROOT/macos/test-update-helper.sh"
 codesign --force --deep --sign - "$APP"
 plutil -lint "$APP/Contents/Info.plist"

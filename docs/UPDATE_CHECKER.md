@@ -11,8 +11,11 @@
 4. The tray asks: "Version X is downloaded and verified. Restart now?".
    Only after **Yes** is the new version installed and started.
 
-A checksum protects against a damaged download. It is not a publisher
-signature: it proves the file matches the release, not who built it.
+A checksum protects against a damaged download. On its own it is not a
+publisher signature: it proves the file matches the release, not who
+built it. On macOS and Linux the checksum file is therefore also signed
+with the project's release key (see below). On Windows the checksum is
+the only check for now, because the EXE has no publisher certificate.
 
 Right before installing, each system checks the file again in a place
 nobody else can change it at that moment, so a file swapped after the
@@ -26,8 +29,10 @@ first check is refused:
   `/usr/share/ajazz-linux/release-signers`, then SHA-256, package name,
   version for the tag and that the version is newer, and only then calls
   `apt-get`.
-- macOS checks the unpacked app's bundle ID, `AJAZZReleaseTag` and code
-  seal (`codesign --verify --deep --strict`) before offering it.
+- macOS first checks the publisher signature of the checksum file, then
+  the SHA-256 of the ZIP, then the unpacked app's bundle ID,
+  `AJAZZReleaseTag` and code seal (`codesign --verify --deep --strict`)
+  before offering it.
 
 ## Windows details
 - Installed copy (the folder contains `unins000.exe`): the tray runs
@@ -41,7 +46,8 @@ first check is refused:
   the update is refused instead.
 - The new copy waits for the old one to close. Its start counts as
   confirmed after it has run for 10 seconds; only then is the backup
-  deleted. If it fails before that, it renames itself to `.failed`, puts
+  deleted. A normal start also waits these 10 seconds before deleting a
+  backup, so a crash right after an update never loses the old version. If it fails before that, it renames itself to `.failed`, puts
   the backup back and starts the old version.
 - A setup that does not start (for example, the Windows permission prompt
   was declined) is reported as an error; the tray keeps running.
@@ -61,22 +67,30 @@ first check is refused:
 ## macOS details
 - The release tag of the build is stored in `Info.plist` under
   `AJAZZReleaseTag`; the release workflow checks that it matches the tag.
-- The tray downloads `AJAZZBatteryTray-macOS-universal.zip`, checks it against
-  `AJAZZBatteryTray-macOS-universal.sha256` and unpacks it with `ditto`.
+- The tray downloads `AJAZZBatteryTray-macOS-universal.sha256` and its
+  signature `AJAZZBatteryTray-macOS-universal.sha256.sig`, and checks the
+  signature with `/usr/bin/ssh-keygen -Y verify` against the public key in
+  the app (`Contents/Resources/release-signers`). Only then it downloads
+  `AJAZZBatteryTray-macOS-universal.zip`, checks it against the checksum
+  file and unpacks it with `ditto`. A release without a valid signature
+  is never installed automatically.
 - After **Restart now** `update-helper.sh` (copied out of the bundle
   first) waits for the tray to quit, moves the old app into a new backup
   folder with a random name, moves the new app in and opens it. The new
   app must still be running 5 seconds later. If the move, the start or
   this check fails, the old app is put back and opened. The backup is
   deleted only after the check passed.
-- Size limits: 4 MiB release list, 1 KiB checksum file, 100 MiB ZIP. The
+- Size limits: 4 MiB release list, 1 KiB checksum file, 4 KiB signature,
+  100 MiB ZIP. A download is stopped as soon as it passes its limit. The
   temporary download folder is deleted on decline or failure.
 - The app folder must be writable. If the app runs straight from Downloads
   (macOS then starts it from a temporary read-only copy), the tray opens the
   release page instead. Move the app to `/Applications` first.
 - A beta build follows beta releases; a stable build only stable releases.
 - **Check for updates...** in the menu bar checks on request.
-  **Settings > Automatically check for updates** turns daily checks off.
+  **Settings > Automatically check for updates** turns daily checks off;
+  an automatic check that is already running is stopped and its download
+  deleted.
 - The app is not notarized by Apple, so macOS may warn the first time a
   manually downloaded version is opened.
 
@@ -94,21 +108,30 @@ first check is refused:
 - Downloads go to a new private folder under `~/.cache/ajazz-linux/updates`
   and are deleted after the install, on decline or on failure.
 
-## Release signing key (Linux)
+## Release signing key (macOS and Linux)
 
-The release workflow signs `ajazz-linux-SHA256SUMS` with the secret
-`RELEASE_SIGNING_KEY` (`ssh-keygen -Y sign`, namespace `ajazz-release`)
-and publishes `ajazz-linux-SHA256SUMS.sig`. It fails without the secret
-and checks the signature against `linux/packaging/release-signers`.
+The release workflow signs `AJAZZBatteryTray-macOS-universal.sha256` and
+`ajazz-linux-SHA256SUMS` with the secret `RELEASE_SIGNING_KEY`
+(`ssh-keygen -Y sign`, namespace `ajazz-release`) and publishes the
+`.sig` files. It fails without the secret and checks the signatures
+against `macos/release-signers` and `linux/packaging/release-signers`.
 Current key fingerprint: `SHA256:t6BT7j+c4JJoN8GwD+mp1q6k/29PwG1vUpEIaqWnhh0`.
 
 To change the key: create a new one with
 `ssh-keygen -t ed25519 -C ajazz-release -N "" -f ajazz-release`, store the
 private file with `gh secret set RELEASE_SIGNING_KEY < ajazz-release`, and
-replace the key line in `linux/packaging/release-signers` with
+replace the key line in `macos/release-signers` and
+`linux/packaging/release-signers` with
 `ajazz-release namespaces="ajazz-release" <contents of ajazz-release.pub>`.
 Installed versions trust only the key they shipped with, so after a key
 change the next version must be installed by hand once.
+
+## Test commands are not in release builds
+
+The Windows test command `--self-test-portable-update` and the test
+switch `AJAZZ_TEST_FAIL_AFTER_UPDATE` exist only in CI test builds
+(`dotnet publish -p:UpdateSelfTest=true`). The CI build checks that the
+release EXE does not contain them.
 
 ## Tests of the failure paths
 - Windows (shared test project): launch failure, missing process and a
@@ -118,7 +141,9 @@ change the next version must be installed by hand once.
 - Linux (`tests/test_updater.py`): the root step runs with stand-in
   `apt-get`/`dpkg-deb`; a changed file or another package name is refused.
 - macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
-  rollback after a failed start or move, and backup cleanup.
+  rollback after a failed start or move, and backup cleanup. The app's
+  `--self-test` also checks that a signed checksum file is accepted and a
+  changed one or one signed with another key is refused.
 - End-to-end in CI, from an older build to the current one:
   - Windows (`tools/Test-WindowsUpdate.ps1`): portable upgrade with a
     confirmed start and deleted backup; rollback when the new copy fails

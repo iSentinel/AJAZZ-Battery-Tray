@@ -1,4 +1,6 @@
+#if UPDATE_SELF_TEST
 using System.Security.Cryptography;
+#endif
 using System.Threading;
 using System.Windows.Forms;
 
@@ -6,6 +8,11 @@ namespace AjazzBatteryTray;
 
 internal static class Program
 {
+#if UPDATE_SELF_TEST
+    // Everything between "#if UPDATE_SELF_TEST" and "#endif" exists only in
+    // the test builds made by CI (dotnet publish -p:UpdateSelfTest=true).
+    // Release builds do not contain these test commands.
+
     /// <summary>
     /// Test-only command for CI: apply a local file as a portable update of
     /// this EXE, exactly as the tray does after a verified download.
@@ -14,6 +21,7 @@ internal static class Program
 
     /// <summary>Set to 1 in CI to make a freshly updated copy fail before its start is confirmed.</summary>
     private const string FailAfterUpdateTest = "AJAZZ_TEST_FAIL_AFTER_UPDATE";
+#endif
 
     [STAThread]
     private static void Main(string[] args)
@@ -26,11 +34,13 @@ internal static class Program
             UpdateInstaller.WaitForOldProcess(args);
             args = Array.Empty<string>();
         }
+#if UPDATE_SELF_TEST
         if (args.Length == 2 && args[0] == PortableUpdateTest)
         {
             Environment.ExitCode = RunPortableUpdateTest(args[1], exePath);
             return;
         }
+#endif
         if (args.Length > 0)
         {
             Environment.ExitCode = WindowsHidDiagnostics.Run(args);
@@ -56,8 +66,10 @@ internal static class Program
         TrayAppContext context;
         try
         {
+#if UPDATE_SELF_TEST
             if (afterUpdate && Environment.GetEnvironmentVariable(FailAfterUpdateTest) == "1")
                 throw new InvalidOperationException("Simulated start failure (CI test).");
+#endif
             context = new TrayAppContext();
         }
         catch (Exception error) when (afterUpdate)
@@ -71,26 +83,25 @@ internal static class Program
     }
 
     /// <summary>
-    /// Delete the backup of the previous version once this copy is known to work:
-    /// right away for a normal start, after a short healthy run after an update.
+    /// Delete the backup of the previous version only after this copy has
+    /// run without problems for a short time. This also applies to a normal
+    /// start: an earlier start right after an update may have crashed, and
+    /// the backup is then the only working version.
     /// </summary>
     private static void ConfirmStart(bool afterUpdate, string exePath)
     {
-        if (!afterUpdate)
-        {
-            UpdateInstaller.RemoveLeftover(exePath);
-            return;
-        }
         var timer = new System.Windows.Forms.Timer { Interval = UpdateInstaller.ConfirmAfterMilliseconds };
         timer.Tick += (_, _) =>
         {
             timer.Dispose();
             UpdateInstaller.RemoveLeftover(exePath);
-            FileLog.Write("INFO", "Update confirmed: new version is running");
+            if (afterUpdate)
+                FileLog.Write("INFO", "Update confirmed: new version is running");
         };
         timer.Start();
     }
 
+#if UPDATE_SELF_TEST
     /// <summary>Hash the given file locally and install it as a portable update (CI only).</summary>
     private static int RunPortableUpdateTest(string artifactPath, string exePath)
     {
@@ -108,4 +119,5 @@ internal static class Program
             return 2;
         }
     }
+#endif
 }

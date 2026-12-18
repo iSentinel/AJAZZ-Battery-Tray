@@ -22,9 +22,10 @@
               fails and leaves the installed version working. Uninstalls.
 
 .PARAMETER OldExe
-    Older portable EXE (built with a lower -p:Version).
+    Older portable EXE, a test build (dotnet publish -p:UpdateSelfTest=true
+    with a lower -p:Version). Release builds lack the test commands.
 .PARAMETER NewExe
-    Newer portable EXE.
+    Newer portable EXE, also a test build (-p:UpdateSelfTest=true).
 .PARAMETER OldSetup
     Setup built from OldExe. Omit together with NewSetup to skip the setup part.
 .PARAMETER NewSetup
@@ -32,7 +33,7 @@
 
 .EXAMPLE
     ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
-        -NewExe dist/app/AJAZZBatteryTray.exe `
+        -NewExe dist/test-new/AJAZZBatteryTray.exe `
         -OldSetup dist/installer/old-setup.exe `
         -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
 #>
