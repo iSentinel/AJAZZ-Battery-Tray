@@ -208,15 +208,16 @@ function Test-PortablePowerLoss {
 }
 
 function Test-PortableInvalidProgram {
-    # The new file is a damaged program (the first megabyte of a real one)
-    # that Windows refuses to start; the helper must put the old version
-    # back. A file without any program header is not used: Windows may
-    # treat it as an old DOS program and wait on a message box.
+    # The new file is a damaged program: it starts with the program mark
+    # "MZ" but has no valid program header, so Windows refuses to start it.
+    # The helper must put the old version back.
     $dir = New-PortableFolder
     $exe = Join-Path $dir "$Name.exe"
     $garbage = Join-Path $dir 'new-version.exe'
-    $bytes = [IO.File]::ReadAllBytes($NewExe)
-    [IO.File]::WriteAllBytes($garbage, $bytes[0..1048575])
+    $bytes = New-Object byte[] 65536
+    $bytes[0] = 0x4D
+    $bytes[1] = 0x5A
+    [IO.File]::WriteAllBytes($garbage, $bytes)
     $code = Invoke-Program $exe @('--self-test-portable-update', $garbage)
     Assert-True ($code -eq 0) "old portable copy handed over a file that is not a program (exit code: $code)"
     $oldVersion = Get-ProductVersion $OldExe

@@ -85,6 +85,7 @@ internal static class Program
     {
         if (args.Length < 3 || !File.Exists(args[1]) || !int.TryParse(args[2], out int processId))
             return false;
+        PortableUpdate.SuppressErrorDialogs();
         if (args[0] == PortableUpdate.FinishUpdateSwitch && args.Length == 4 &&
             args[3].Length == 64 && args[3].All(Uri.IsHexDigit))
             Environment.ExitCode = PortableUpdate.FinishUpdate(args[1], processId,

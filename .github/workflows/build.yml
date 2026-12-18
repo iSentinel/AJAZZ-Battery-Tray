@@ -62,6 +62,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
       - name: Test updating from an older build, with rollback
         shell: pwsh
+        # A hang must end as a normal failure with its log, not hold the runner.
+        timeout-minutes: 25
         run: |
           # Two test builds that contain the update test commands
           # (-p:UpdateSelfTest=true): an older copy to upgrade from and a
