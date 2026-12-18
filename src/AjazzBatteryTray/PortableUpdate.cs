@@ -235,8 +235,9 @@ public static class PortableUpdate
         /// <summary>
         /// Put <paramref name="source"/> in place of <paramref name="target"/>
         /// in one step: the target is either the old or the new file, never
-        /// missing. Tries again for about two seconds while another program
-        /// (for example a virus scanner) still holds one of the files.
+        /// missing. Tries again for about ten seconds while another program
+        /// (for example a virus scanner, or Windows just after the tray has
+        /// closed) still holds one of the files.
         /// </summary>
         public static void Replace(string source, string target)
         {
@@ -247,7 +248,7 @@ public static class PortableUpdate
                     MoveInOneStep(source, target);
                     return;
                 }
-                catch (IOException) when (attempt < 10)
+                catch (IOException) when (attempt < 50)
                 {
                     Thread.Sleep(200);
                 }
