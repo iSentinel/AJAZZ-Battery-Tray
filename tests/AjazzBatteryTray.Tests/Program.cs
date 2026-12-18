@@ -1258,6 +1258,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         File.WriteAllText(exe, "old version");
         File.WriteAllBytes(artifact, newBytes);
         File.Delete(exe + UpdateInstaller.LeftoverSuffix);
+        File.Delete(exe + UpdateInstaller.PendingSuffix);
     }
     bool Throws(Action action)
     {
@@ -1269,7 +1270,8 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     bool launchFailure = Throws(() => UpdateInstaller.Apply(update, exe,
         _ => throw new System.ComponentModel.Win32Exception(2)));
     Check("Update launch failure restores the old program", launchFailure &&
-        File.ReadAllText(exe) == "old version" && !File.Exists(exe + UpdateInstaller.LeftoverSuffix));
+        File.ReadAllText(exe) == "old version" && !File.Exists(exe + UpdateInstaller.LeftoverSuffix) &&
+        !File.Exists(exe + UpdateInstaller.PendingSuffix));
 
     Reset();
     bool noProcess = Throws(() => UpdateInstaller.Apply(update, exe, _ => null));
@@ -1290,9 +1292,12 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         File.ReadAllText(exe) == "new version" &&
         File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "old version" &&
         started?.Arguments.StartsWith(UpdateInstaller.AfterUpdateSwitch) == true);
+    Check("Update start counts as unconfirmed until the new copy confirms it",
+        UpdateInstaller.StartWasNotConfirmed(exe));
     UpdateInstaller.RemoveLeftover(exe);
     Check("Update backup is removed after a confirmed start",
-        !File.Exists(exe + UpdateInstaller.LeftoverSuffix));
+        !File.Exists(exe + UpdateInstaller.LeftoverSuffix) &&
+        !UpdateInstaller.StartWasNotConfirmed(exe));
 
     Reset();
     File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "older backup");
@@ -1310,7 +1315,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         File.ReadAllText(exe) == "old version" &&
         File.ReadAllText(exe + UpdateInstaller.FailedSuffix) == "new version" &&
         !File.Exists(exe + UpdateInstaller.LeftoverSuffix) && restarted?.FileName == exe &&
-        restarted.Arguments == "");
+        restarted.Arguments == "" && !File.Exists(exe + UpdateInstaller.PendingSuffix));
     Check("Update rollback without backup does nothing",
         !UpdateInstaller.RollBackFailedStart(exe, _ => null) && File.ReadAllText(exe) == "old version");
 

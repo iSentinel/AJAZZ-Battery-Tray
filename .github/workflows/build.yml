@@ -8,6 +8,7 @@ on:
       - 'tests/**'
       - 'tools/Measure-TrayResources.ps1'
       - 'tools/Test-WindowsUpdate.ps1'
+      - 'tools/Assert-NoTestHooks.ps1'
       - 'installer/**'
       - '.github/workflows/build.yml'
   pull_request:
@@ -77,12 +78,8 @@ jobs:
             -p:DebugType=None -p:UpdateSelfTest=true -o dist/test-new
           if ($LASTEXITCODE -ne 0) { throw 'Test publish failed' }
           # The release EXE must not contain the test commands.
-          function Test-HasTestCommand([string] $Path) {
-            $text = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($Path))
-            $text.Contains('--self-test-portable-update')
-          }
-          if (-not (Test-HasTestCommand 'dist/test-new/AJAZZBatteryTray.exe')) { throw 'Test build lacks the test command' }
-          if (Test-HasTestCommand 'dist/app/AJAZZBatteryTray.exe') { throw 'Release build contains the update test command' }
+          ./tools/Assert-NoTestHooks.ps1 dist/test-new/AJAZZBatteryTray.exe -Expected
+          ./tools/Assert-NoTestHooks.ps1 dist/app/AJAZZBatteryTray.exe
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
                     "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
             Where-Object { Test-Path $_ } | Select-Object -First 1
