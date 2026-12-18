@@ -322,6 +322,54 @@ Check("Changed revision drops the old model",
 Check("Changed revision takes the new answer",
     ReceiverIdentity.KeptModel("AJAZZ AJ159 APEX", true, true, "AJAZZ AJ179 APEX") == "AJAZZ AJ179 APEX");
 
+// Dock swap A -> B -> A under one key, run through the same cache the
+// reader uses and the same KeptModel rule the receiver monitor uses.
+// (ReadAll and ReceiverMonitor need Windows HID and WinForms, so the
+// test drives their two decision pieces in the same order they do.)
+MouseModelCache swapCache = new();
+string? shownModel = null;
+ushort? shownRevision = null;
+int questions = 0;
+void SwapPoll(ushort? revision, string? mouseAnswer, bool sampled = true)
+{
+    if (!sampled) return;  // scheduled skip: neither part runs
+    string? reported = swapCache.Lookup("dock", revision);
+    if (reported is null && mouseAnswer is not null)
+    {
+        questions++;
+        reported = mouseAnswer;
+        swapCache.Remember("dock", revision, reported);
+    }
+    bool changed = revision.HasValue && revision != shownRevision;
+    shownModel = ReceiverIdentity.KeptModel(shownModel, true, changed, reported);
+    shownRevision = revision ?? shownRevision;
+}
+SwapPoll(0x0002, "AJAZZ AJ179 APEX");
+SwapPoll(0x0002, "AJAZZ AJ179 APEX");
+Check("Same dock asked once", questions == 1 && shownModel == "AJAZZ AJ179 APEX");
+SwapPoll(0x0002, null, sampled: false);
+Check("Scheduled skip keeps the model", shownModel == "AJAZZ AJ179 APEX");
+SwapPoll(0x0300, "AJAZZ AJ159 APEX");
+Check("Dock B is asked and shown", questions == 2 && shownModel == "AJAZZ AJ159 APEX");
+SwapPoll(0x0002, null);  // dock A back, its mouse asleep
+Check("Dock A back is not shown with its old answer", shownModel is null &&
+    swapCache.Lookup("dock", 0x0002) is null);
+SwapPoll(0x0002, "AJAZZ AJ179 APEX");
+Check("Dock A is asked again", questions == 3 && shownModel == "AJAZZ AJ179 APEX");
+SwapPoll(null, null);  // revision unreadable in this poll
+Check("Unknown revision drops the cache entry",
+    swapCache.Lookup("dock", 0x0002) is null);
+MouseModelCache unknownCache = new();
+unknownCache.Remember("dock", null, "AJAZZ AJ179 APEX");
+Check("Nothing kept for an unknown revision", unknownCache.Lookup("dock", null) is null);
+MouseModelCache goneCache = new();
+goneCache.Remember("a", 0x0002, "AJAZZ AJ179 APEX");
+goneCache.Remember("b", 0x0300, "AJAZZ AJ159 APEX");
+goneCache.ForgetMissing(new[] { "b" });
+Check("Missing receiver forgotten, present one kept",
+    goneCache.Lookup("a", 0x0002) is null &&
+    goneCache.Lookup("b", 0x0300) == "AJAZZ AJ159 APEX");
+
 // The identity question goes only to a re-checked dock command interface.
 Check("Dock endpoint accepted", MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x3151, 0x5007));
 Check("Other usage rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x01, 65, 0x3151, 0x5007));

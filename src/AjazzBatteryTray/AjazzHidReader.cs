@@ -26,10 +26,8 @@ public sealed class AjazzHidReader
     private const int ModelReadDelayMs = 80;
     private const int ModelReadAttempts = 5;
 
-    // Model name per receiver, asked once while the receiver stays plugged
-    // in. The key includes the USB revision: Windows can give two docks
-    // plugged into the same port the same path, and so the same key.
-    private readonly Dictionary<string, string> _models = new();
+    // Model per receiver, asked once while the same dock stays plugged in.
+    private readonly MouseModelCache _models = new();
 
     public sealed record Batch(Reading Summary, IReadOnlyList<ReceiverReading> Receivers);
 
@@ -73,7 +71,7 @@ public sealed class AjazzHidReader
                     reading = null;
                 }
                 reading ??= new Reading(true, null, "HID collection unavailable");
-                string? model = ModelFor($"{key}/{revision}", path, reading,
+                string? model = ModelFor(key, revision, path, reading,
                     captureProtocol);
                 receivers.Add(new ReceiverReading(key,
                     revision, reading with { Attempts = trace.ToArray() },
@@ -84,7 +82,7 @@ public sealed class AjazzHidReader
                 attempts.AddRange(trace);
             }
 
-            ForgetUnplugged(receivers);
+            _models.ForgetMissing(receivers.Select(x => x.Key));
             Reading summary = Primary(receivers)?.Reading
                 ?? new Reading(paths.Count > 0, null, paths.Count > 0
                     ? "Receiver found; mouse may be asleep" : "Receiver not found");
@@ -138,31 +136,19 @@ public sealed class AjazzHidReader
     /// Ask an awake mouse once for its model and remember the answer
     /// for this receiver. Returns null while the model is not known.
     /// </summary>
-    private string? ModelFor(string cacheKey, string path, Reading reading,
-        bool captureProtocol)
+    private string? ModelFor(string key, ushort? revision, string path,
+        Reading reading, bool captureProtocol)
     {
-        if (_models.TryGetValue(cacheKey, out string? known)) return known;
+        if (_models.Lookup(key, revision) is string known) return known;
         // Ask only in normal polling and only right after the mouse sent
         // its charge: a sleeping mouse cannot answer, and diagnostic
         // captures must keep showing the battery messages alone.
         if (captureProtocol || !reading.Percent.HasValue) return null;
         string? model = QueryModel(path);
         if (model is null) return null;
-        _models[cacheKey] = model;
+        _models.Remember(key, revision, model);
         FileLog.Write("INFO", "Mouse model reported: " + model);
         return model;
-    }
-
-    /// <summary>
-    /// Forget the model of a receiver that was not found in this poll, so
-    /// a different dock plugged in later is asked again.
-    /// </summary>
-    private void ForgetUnplugged(IReadOnlyList<ReceiverReading> receivers)
-    {
-        HashSet<string> present = receivers.Select(x => x.Key + "/").ToHashSet();
-        foreach (string cached in _models.Keys.ToArray())
-            if (!present.Contains(cached[..(cached.IndexOf('/') + 1)]))
-                _models.Remove(cached);
     }
 
     /// <summary>
