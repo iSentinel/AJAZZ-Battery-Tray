@@ -73,7 +73,15 @@ function Invoke-Program([string] $Path, [string[]] $Arguments) {
     # exit code of a program that finishes very quickly.
     $null = $process.Handle
     if (-not $process.WaitForExit(300000)) { throw "$Path did not finish in 5 minutes" }
+    if ($process.ExitCode -ne 0) { Show-CrashDetails }
     $process.ExitCode
+}
+
+function Show-CrashDetails {
+    # A .NET program that crashes writes the error to the Windows event log.
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime' } `
+        -MaxEvents 2 -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host $_.Message }
 }
 
 function New-PortableFolder {
