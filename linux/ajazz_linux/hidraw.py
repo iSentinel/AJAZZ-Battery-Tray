@@ -13,8 +13,8 @@ sent unless :func:`ajazz_linux.protocol.is_approved_request` agrees.
 """
 
 import fcntl
-import os
 import re
+import struct
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,11 +29,18 @@ SYSFS_HIDRAW = Path("/sys/class/hidraw")
 # In descriptor bytes that is "06 FF FF" followed by "09 02".
 VENDOR_USAGE_BYTES = bytes.fromhex("06FFFF0902")
 
-# ioctl codes from <linux/hidraw.h>: _IOC(READ|WRITE, 'H', nr, length).
+# ioctl codes from <linux/hidraw.h>: _IOC(direction, 'H', nr, length).
+_IOC_READ = 2
 _IOC_READ_WRITE = 3
 _HIDRAW_TYPE = ord("H")
 _SET_FEATURE_NR = 0x06
 _GET_FEATURE_NR = 0x07
+# HIDIOCGRDESCSIZE, HIDIOCGRDESC and HIDIOCGRAWINFO: ask the open file
+# which device it is (report descriptor, bus/vendor/product).
+_DESCRIPTOR_SIZE_NR = 0x01
+_DESCRIPTOR_NR = 0x02
+_RAW_INFO_NR = 0x03
+_MAX_DESCRIPTOR = 4096  # HID_MAX_DESCRIPTOR_SIZE in the kernel
 
 
 @dataclass(frozen=True)
@@ -51,10 +58,11 @@ class HidrawDevice:
     product: int = protocol.DOCK_PRODUCT_ID
 
 
-def _ioctl_code(number: int, length: int) -> int:
-    """Build a hidraw feature ioctl request code for ``length`` bytes."""
+def _ioctl_code(number: int, length: int,
+                direction: int = _IOC_READ_WRITE) -> int:
+    """Build a hidraw ioctl request code for ``length`` bytes."""
     return (
-        (_IOC_READ_WRITE << 30)
+        (direction << 30)
         | (length << 16)
         | (_HIDRAW_TYPE << 8)
         | number
@@ -122,6 +130,45 @@ def find_docks(sysfs_root: Path = SYSFS_HIDRAW) -> list[HidrawDevice]:
     return found
 
 
+def _device_ids(fd: int) -> tuple[int, int]:
+    """Return ``(vendor, product)`` of the open hidraw file ``fd``."""
+    info = bytearray(8)  # struct hidraw_devinfo: u32 bus, s16, s16
+    fcntl.ioctl(fd, _ioctl_code(_RAW_INFO_NR, 8, _IOC_READ), info, True)
+    _bus, vendor, product = struct.unpack("<Ihh", info)
+    return vendor & 0xFFFF, product & 0xFFFF
+
+
+def _descriptor(fd: int) -> bytes:
+    """Return the report descriptor of the open hidraw file ``fd``."""
+    size = bytearray(4)
+    fcntl.ioctl(fd, _ioctl_code(_DESCRIPTOR_SIZE_NR, 4, _IOC_READ),
+                size, True)
+    length = min(int.from_bytes(size, "little"), _MAX_DESCRIPTOR)
+    buffer = bytearray(4 + _MAX_DESCRIPTOR)  # u32 size + data
+    buffer[:4] = length.to_bytes(4, "little")
+    code = _ioctl_code(_DESCRIPTOR_NR, len(buffer), _IOC_READ)
+    fcntl.ioctl(fd, code, buffer, True)
+    return bytes(buffer[4:4 + length])
+
+
+def check_endpoint(fd: int, product: int) -> None:
+    """Make sure the open file is the expected dock or mouse interface.
+
+    The file itself is asked (not ``/sys``), so the answer is about
+    exactly the device that will receive the messages.
+
+    Raises:
+        PermissionError: If it is another device or another interface.
+        OSError: If the device cannot answer (for example unplugged).
+    """
+    ids = _device_ids(fd)
+    if ids != (protocol.VENDOR_ID, product):
+        raise PermissionError(
+            f"unexpected device {ids[0]:04x}:{ids[1]:04x}, nothing sent")
+    if VENDOR_USAGE_BYTES not in _descriptor(fd):
+        raise PermissionError("not the command interface, nothing sent")
+
+
 class FeatureChannel:
     """Open ``hidraw`` file that can send and read feature reports.
 
@@ -130,29 +177,41 @@ class FeatureChannel:
         with FeatureChannel(Path("/dev/hidraw3")) as channel:
             channel.send(report)
 
-    While the file is open, the device lock is held (see
+    While the channel is open, the device lock is held (see
     :mod:`ajazz_linux.device_lock`), so no other program can talk to
-    the same device in between.
+    the same device in between. All messages go through the locked
+    file itself; the path is never opened a second time.
     """
 
-    def __init__(self, node: Path) -> None:
-        """Remember the device path; the file is opened on ``__enter__``."""
+    def __init__(self, node: Path, product: int | None = None) -> None:
+        """Remember the device; the file is opened on ``__enter__``.
+
+        Args:
+            node: Device file, for example ``/dev/hidraw3``.
+            product: Expected USB product ID. When given, the open file
+                is checked to be that AJAZZ device and its command
+                interface before anything is sent.
+        """
         self._node = node
+        self._product = product
         self._fd: int | None = None
         self._cleanup = ExitStack()
 
     def __enter__(self) -> "FeatureChannel":
-        """Take the device lock, then open the device file.
+        """Take the device lock and use the locked file for messages.
 
         Raises:
             device_lock.DeviceBusy: If another program keeps the device
                 busy (it is an ``OSError``, like a failed open).
+            device_lock.DeviceReplaced: If another device took the name.
+            PermissionError: If the file is not the expected device.
         """
         with ExitStack() as stack:
-            stack.enter_context(device_lock.transaction(self._node))
-            self._fd = os.open(self._node, os.O_RDWR)
-            stack.callback(os.close, self._fd)
+            fd = stack.enter_context(device_lock.transaction(self._node))
+            if self._product is not None:
+                check_endpoint(fd, self._product)
             # Everything worked: keep the lock and the file until exit.
+            self._fd = fd
             self._cleanup = stack.pop_all()
         return self
 

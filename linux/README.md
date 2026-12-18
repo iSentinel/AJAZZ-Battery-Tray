@@ -157,7 +157,11 @@ belongs to the device, so it works between a desktop session and an
 SSH login, between users and for the Flatpak copy (it sees the same
 `/dev`). If another program keeps the device busy for more than
 10 seconds, nothing is sent and the action fails with "used by
-another program".
+another program". All messages of one exchange go through the same
+locked file. Before sending, the tool asks that file which device it
+is (AJAZZ vendor and product ID, command interface). If the device was
+unplugged and something else now has its `/dev/hidrawN` name, nothing
+is sent.
 
 Warnings: a pop-up appears once when the charge drops to 50%, 25% and
 10%, once when it is back to 100% after charging, and once when a

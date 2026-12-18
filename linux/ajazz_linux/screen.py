@@ -162,7 +162,7 @@ def show(device: HidrawDevice, messages: list[bytes]) -> bool:
     The dock answers the header with byte 1 (message) set to 1.
     """
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             reply = _send_and_read(channel, messages[0])
             if reply[1] != protocol.PICTURE_HEADER_COMMAND or reply[2] != 1:
                 logger.warning("{}: dock did not accept the picture",
@@ -187,7 +187,7 @@ def show_clock(device: HidrawDevice) -> bool:
         ``True`` when the dock confirmed (answer ``ac aa aa 55 55``).
     """
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             reply = _send_and_read(channel,
                                    protocol.build_screen_clock_request())
     except OSError as error:

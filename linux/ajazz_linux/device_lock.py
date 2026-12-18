@@ -22,6 +22,14 @@ Rules:
   a battery read, a whole picture upload, or "read settings, write,
   read back". :class:`ajazz_linux.hidraw.FeatureChannel` takes the
   lock too, so even a single message is never mixed with another.
+* The transaction gives back the open, locked file. Messages must go
+  through that same file (``FeatureChannel`` does this), never through
+  a second ``open()`` of the path: if the device was unplugged and a
+  different one got the same ``/dev/hidrawN`` name, a new ``open()``
+  would reach the new device, which is not the one that was locked.
+* Each time the lock is taken (also in a nested ``with``), the path is
+  checked to still lead to the locked file. If it does not (device
+  replaced), :class:`DeviceReplaced` is raised and nothing is sent.
 * The lock can be taken again by the same thread (nested calls are
   fine). Other threads and other processes wait.
 * If the device stays busy longer than ``wait`` seconds,
@@ -57,6 +65,14 @@ _held: dict[str, list[int]] = {}
 _registry_guard = threading.Lock()
 
 
+class DeviceReplaced(OSError):
+    """The device file now belongs to another device than the locked one.
+
+    Happens when the device is unplugged and something else is plugged
+    in under the same name during a transaction.
+    """
+
+
 class DeviceBusy(OSError):
     """Another program (or thread) is using the device right now.
 
@@ -71,29 +87,62 @@ def _thread_lock(key: str) -> threading.RLock:
         return _thread_locks.setdefault(key, threading.RLock())
 
 
+def check_same_device(fd: int, node: Path) -> None:
+    """Make sure the path ``node`` still leads to the open file ``fd``.
+
+    Raises:
+        DeviceReplaced: If the path now leads to another file, or to
+            nothing (the device was unplugged).
+    """
+    try:
+        now = os.stat(node)
+    except FileNotFoundError:
+        raise DeviceReplaced(f"{node} was unplugged") from None
+    opened = os.fstat(fd)
+    if (now.st_dev, now.st_ino, now.st_rdev) != (
+            opened.st_dev, opened.st_ino, opened.st_rdev):
+        raise DeviceReplaced(f"{node} now belongs to another device")
+
+
+def _wait_for_flock(fd: int, node: Path, deadline: float) -> None:
+    """Lock the open file ``fd``, trying again until ``deadline``.
+
+    Raises:
+        DeviceBusy: If another process keeps the lock past ``deadline``.
+        OSError: If locking fails for another reason.
+    """
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise DeviceBusy(f"{node} is used by another program")
+            time.sleep(RETRY_PAUSE)
+
+
 def _lock_device(node: Path, deadline: float) -> int:
     """Open ``node`` and lock it; return the open file descriptor.
 
     Raises:
         DeviceBusy: If another process keeps the lock past ``deadline``.
-        OSError: If the device file cannot be opened (unplugged, no
-            permission).
+        DeviceReplaced: If the device changed while waiting.
+        OSError: If the device file cannot be opened or locked.
     """
     fd = os.open(node, os.O_RDWR | os.O_CLOEXEC)
-    while True:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return fd
-        except BlockingIOError:
-            if time.monotonic() >= deadline:
-                os.close(fd)
-                raise DeviceBusy(f"{node} is used by another program")
-            time.sleep(RETRY_PAUSE)
+    try:
+        _wait_for_flock(fd, node, deadline)
+        # The wait can be long: check nobody swapped the device meanwhile.
+        check_same_device(fd, node)
+    except BaseException:  # any failure: do not leave the file open
+        os.close(fd)
+        raise
+    return fd
 
 
 @contextmanager
 def transaction(node: Path,
-                wait: float | None = None) -> Iterator[None]:
+                wait: float | None = None) -> Iterator[int]:
     """Keep other threads and processes away from ``node`` meanwhile.
 
     Args:
@@ -101,8 +150,13 @@ def transaction(node: Path,
         wait: Seconds to wait if the device is busy
             (:data:`DEFAULT_WAIT` when not given).
 
+    Yields:
+        The open, locked device file (a file descriptor). Use it for
+        every message of the transaction; it is closed at the end.
+
     Raises:
         DeviceBusy: If the device is still busy after ``wait`` seconds.
+        DeviceReplaced: If the path no longer leads to the locked file.
         OSError: If the device file cannot be opened.
     """
     wait = DEFAULT_WAIT if wait is None else wait
@@ -112,18 +166,34 @@ def transaction(node: Path,
     if not local.acquire(timeout=max(wait, 0)):
         raise DeviceBusy(f"{node} is used by another task of this program")
     try:
-        entry = _held.get(key)
-        if entry is None:  # first (outer) transaction in this thread
-            entry = _held[key] = [_lock_device(Path(key), deadline), 0]
-            logger.trace("{}: device lock taken", key)
-        entry[1] += 1
+        entry = _enter(key, deadline)
         try:
-            yield
+            yield entry[0]
         finally:
-            entry[1] -= 1
-            if entry[1] == 0:  # outer transaction ends: free the device
-                del _held[key]
-                os.close(entry[0])  # closing the file releases the lock
-                logger.trace("{}: device lock released", key)
+            _leave(key, entry)
     finally:
         local.release()
+
+
+def _enter(key: str, deadline: float) -> list[int]:
+    """Count one more transaction on ``key``; lock it if it is the first.
+
+    Called with the thread lock of ``key`` held.
+    """
+    entry = _held.get(key)
+    if entry is None:  # first (outer) transaction in this thread
+        entry = _held[key] = [_lock_device(Path(key), deadline), 0]
+        logger.trace("{}: device lock taken", key)
+    else:  # nested: the path must still lead to the locked file
+        check_same_device(entry[0], Path(key))
+    entry[1] += 1
+    return entry
+
+
+def _leave(key: str, entry: list[int]) -> None:
+    """Count one transaction less; free the device after the outer one."""
+    entry[1] -= 1
+    if entry[1] == 0:
+        del _held[key]
+        os.close(entry[0])  # closing the file releases the lock
+        logger.trace("{}: device lock released", key)

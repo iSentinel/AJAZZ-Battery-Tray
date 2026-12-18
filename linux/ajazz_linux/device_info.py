@@ -201,7 +201,7 @@ def read_info(device: HidrawDevice) -> list[InfoAnswer]:
     answers: list[InfoAnswer] = []
     through_dock = device.product == protocol.DOCK_PRODUCT_ID
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             for command in protocol.INFO_COMMANDS:
                 answers.append(_ask(channel, command, through_dock))
     except OSError as error:
@@ -213,7 +213,7 @@ def ask_one(device: HidrawDevice, command: int) -> InfoAnswer:
     """Ask one read-only question (``0xD3``, ``0xD4``...) and decode it."""
     through_dock = device.product == protocol.DOCK_PRODUCT_ID
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             return _ask(channel, command, through_dock)
     except OSError as error:
         logger.warning("{}: read failed: {}", device.node, error)

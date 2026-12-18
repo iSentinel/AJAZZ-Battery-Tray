@@ -131,7 +131,7 @@ def _send_write(device: HidrawDevice, message: bytes) -> bool:
                        "again", device.node)
         return False
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             channel.send(message)
     except OSError as error:
         logger.warning("{}: setting not sent: {}", device.node, error)

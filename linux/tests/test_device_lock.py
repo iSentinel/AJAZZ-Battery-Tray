@@ -148,5 +148,101 @@ class TwoProgramsTests(LockTestCase):
         send_write.assert_not_called()
 
 
+class ReplacedDeviceTests(LockTestCase):
+    """Messages never go to a device other than the locked one."""
+
+    def replace_node(self):
+        """Put a new file under the same name (like unplug and replug)."""
+        newcomer = self.folder / "newcomer"
+        newcomer.write_bytes(b"")
+        newcomer.replace(self.node)
+
+    def test_nested_transaction_refuses_a_replaced_device(self):
+        with device_lock.transaction(self.node):
+            self.replace_node()
+            with self.assertRaises(device_lock.DeviceReplaced):
+                with device_lock.transaction(self.node):
+                    pass
+
+    def test_channel_uses_the_locked_file(self):
+        with device_lock.transaction(self.node) as locked:
+            with hidraw.FeatureChannel(self.node) as channel:
+                self.assertEqual(channel._fd, locked)
+
+    def test_channel_refuses_a_replaced_device(self):
+        with device_lock.transaction(self.node):
+            self.replace_node()
+            with self.assertRaises(device_lock.DeviceReplaced):
+                with hidraw.FeatureChannel(self.node):
+                    pass
+
+    def test_replaced_while_waiting_closes_the_file(self):
+        opened = []
+        real_open = os.open
+
+        def remember_open(*args, **kwargs):
+            opened.append(real_open(*args, **kwargs))
+            return opened[-1]
+
+        with mock.patch.object(device_lock.os, "open", remember_open), \
+                mock.patch.object(device_lock, "_wait_for_flock",
+                                  side_effect=lambda *_: self.replace_node()):
+            with self.assertRaises(device_lock.DeviceReplaced):
+                with device_lock.transaction(self.node):
+                    pass
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])  # already closed
+
+    def test_unexpected_lock_error_closes_the_file(self):
+        opened = []
+        real_open = os.open
+
+        def remember_open(*args, **kwargs):
+            opened.append(real_open(*args, **kwargs))
+            return opened[-1]
+
+        with mock.patch.object(device_lock.os, "open", remember_open), \
+                mock.patch.object(device_lock.fcntl, "flock",
+                                  side_effect=OSError(5, "I/O error")):
+            with self.assertRaises(OSError):
+                with device_lock.transaction(self.node):
+                    pass
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])  # already closed
+
+
+class EndpointCheckTests(LockTestCase):
+    """The open file is asked which device it is before sending."""
+
+    def test_ioctl_codes_match_kernel_header(self):
+        read = hidraw._IOC_READ
+        self.assertEqual(hidraw._ioctl_code(0x01, 4, read), 0x80044801)
+        self.assertEqual(hidraw._ioctl_code(0x02, 4100, read), 0x90044802)
+        self.assertEqual(hidraw._ioctl_code(0x03, 8, read), 0x80084803)
+
+    def check(self, ids, descriptor):
+        """Run check_endpoint with a fake device answer."""
+        with mock.patch.object(hidraw, "_device_ids", return_value=ids), \
+                mock.patch.object(hidraw, "_descriptor",
+                                  return_value=descriptor):
+            hidraw.check_endpoint(0, 0x5007)
+
+    def test_expected_dock_interface_passes(self):
+        self.check((0x3151, 0x5007), hidraw.VENDOR_USAGE_BYTES)
+
+    def test_other_device_is_refused(self):
+        with self.assertRaises(PermissionError):
+            self.check((0x046D, 0xC52B), hidraw.VENDOR_USAGE_BYTES)
+
+    def test_other_interface_is_refused(self):
+        with self.assertRaises(PermissionError):
+            self.check((0x3151, 0x5007), bytes.fromhex("05010906A101"))
+
+    def test_file_that_is_no_hid_device_is_refused(self):
+        with self.assertRaises(OSError):
+            with hidraw.FeatureChannel(self.node, 0x5007):
+                pass
+
+
 if __name__ == "__main__":
     unittest.main()
