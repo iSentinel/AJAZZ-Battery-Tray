@@ -70,6 +70,8 @@ internal static class Program
             FileLog.Write("WARN", "Updated version ended before confirming its start");
             return false;
         }
+        if (!afterUpdate)
+            UpdateInstaller.CleanUpInterruptedUpdate(exePath);
         ApplicationConfiguration.Initialize();
         FileLog.Write("INFO", "Application started");
         TrayAppContext context;

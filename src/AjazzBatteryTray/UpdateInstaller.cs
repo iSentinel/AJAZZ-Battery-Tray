@@ -30,6 +30,9 @@ public static class UpdateInstaller
     /// </summary>
     public const string PendingSuffix = ".pending";
 
+    /// <summary>Suffix of the complete new file written next to the EXE before the swap.</summary>
+    public const string StagedSuffix = ".new";
+
     /// <summary>
     /// A new portable copy must run this long before its start counts as
     /// confirmed and the backup of the old version is deleted.
@@ -184,40 +187,92 @@ public static class UpdateInstaller
                 throw new InvalidOperationException("Setup did not start.");
             return true;
         }
-        ReplacePortable(verified, exePath, start);
+        ReplacePortable(verified, update.Sha256, exePath, start);
         return true;
     }
 
     /// <summary>
-    /// Windows allows renaming a running program: keep the old file as a
-    /// backup, write the checked new one in its place and start it. Any
-    /// failure puts the old program back. An existing backup is never
+    /// Replace the running portable EXE so that an interruption at any
+    /// moment (crash, killed process, power loss) leaves a state the next
+    /// start can repair:
+    /// 1. the checked new file is written in full next to the EXE
+    ///    (<c>.new</c>), flushed to disk and checked again;
+    /// 2. the <c>.pending</c> marker is written: an update is in progress;
+    /// 3. the files are swapped in one step, keeping the old EXE as
+    ///    <c>.old</c>, and the new version is started.
+    /// Any failure puts the old program back. An existing backup is never
     /// deleted here: it may be the last version known to work.
     /// </summary>
-    private static void ReplacePortable(Stream verified, string exePath,
+    private static void ReplacePortable(Stream verified, byte[] sha256, string exePath,
         Func<ProcessStartInfo, Process?> start)
     {
         string backup = exePath + LeftoverSuffix;
         if (File.Exists(backup))
             throw new InvalidOperationException("A backup from an earlier update still exists.");
         LoadAllLibraries();
-        File.Move(exePath, backup);
+        string staged = exePath + StagedSuffix;
+        WriteToDisk(staged, verified);
+        if (!CryptographicOperations.FixedTimeEquals(HashFile(staged), sha256))
+        {
+            File.Delete(staged);
+            throw new InvalidDataException("Update file was not written correctly.");
+        }
+        WriteMarker(exePath + PendingSuffix);
+        SwapFiles(staged, exePath, backup);
         try
         {
-            using (var target = new FileStream(exePath, FileMode.CreateNew, FileAccess.Write))
-                verified.CopyTo(target);
-            // Written before the start, so even a crash in the first moment is noticed.
-            File.WriteAllText(exePath + PendingSuffix, "");
             if (start(new ProcessStartInfo(exePath, $"{AfterUpdateSwitch} {Environment.ProcessId}")
                 { UseShellExecute = false }) is null)
                 throw new InvalidOperationException("New version did not start.");
         }
         catch
         {
+            SwapFiles(backup, exePath, null); // the old EXE takes its place again
             File.Delete(exePath + PendingSuffix);
-            File.Delete(exePath);
-            File.Move(backup, exePath);
             throw;
+        }
+    }
+
+    /// <summary>Write the stream to a new file and make sure it is on the disk.</summary>
+    private static void WriteToDisk(string path, Stream content)
+    {
+        File.Delete(path); // a half-written file from an interrupted update
+        using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write,
+            FileShare.None, 81920, FileOptions.WriteThrough);
+        content.CopyTo(target);
+        target.Flush(true);
+    }
+
+    /// <summary>Create an empty marker file and make sure it is on the disk.</summary>
+    private static void WriteMarker(string path) =>
+        WriteToDisk(path, Stream.Null);
+
+    private static byte[] HashFile(string path)
+    {
+        using var file = File.OpenRead(path);
+        return SHA256.HashData(file);
+    }
+
+    /// <summary>
+    /// Put <paramref name="replacement"/> in place of <paramref name="destination"/>
+    /// in one step (Windows ReplaceFile). The old destination becomes
+    /// <paramref name="backup"/>, or is deleted when that is null. If the
+    /// file system cannot do this, two renames are used; each of them is
+    /// done in one step, and the next start repairs a stop between them.
+    /// </summary>
+    private static void SwapFiles(string replacement, string destination, string? backup)
+    {
+        try
+        {
+            File.Replace(replacement, destination, backup, ignoreMetadataErrors: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or PlatformNotSupportedException)
+        {
+            FileLog.Write("WARN", "One-step file replacement failed; using two renames", error);
+            if (backup is null) File.Delete(destination);
+            else File.Move(destination, backup);
+            File.Move(replacement, destination);
         }
     }
 
@@ -275,8 +330,9 @@ public static class UpdateInstaller
         if (!File.Exists(backup)) return false;
         string failed = exePath + FailedSuffix;
         File.Delete(failed);
-        File.Move(exePath, failed); // Allowed even while the failed copy still runs.
-        File.Move(backup, exePath);
+        // One step: the old EXE takes its place, the failed one becomes .failed.
+        // Allowed even while the failed copy still runs.
+        SwapFiles(backup, exePath, failed);
         File.Delete(exePath + PendingSuffix);
         FileLog.Write("WARN", "New version failed to start; previous version restored");
         (start ?? Process.Start)(new ProcessStartInfo(exePath) { UseShellExecute = false });
@@ -290,6 +346,22 @@ public static class UpdateInstaller
     /// </summary>
     public static bool StartWasNotConfirmed(string exePath) =>
         File.Exists(exePath + PendingSuffix) && File.Exists(exePath + LeftoverSuffix);
+
+    /// <summary>
+    /// Remove what an update left when it was interrupted before the swap
+    /// (the EXE is then still the old version): the staged <c>.new</c> file
+    /// and a marker without a backup. Called at a normal start.
+    /// </summary>
+    public static void CleanUpInterruptedUpdate(string exePath)
+    {
+        try
+        {
+            File.Delete(exePath + StagedSuffix);
+            if (!File.Exists(exePath + LeftoverSuffix))
+                File.Delete(exePath + PendingSuffix);
+        }
+        catch (Exception) { /* Still locked or read-only; try again on next start. */ }
+    }
 
     /// <summary>
     /// Delete the old portable file once this copy has started successfully.

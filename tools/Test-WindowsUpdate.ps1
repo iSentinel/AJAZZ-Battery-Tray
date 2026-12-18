@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Runs on a Windows CI machine (needs administrator rights for the setup
-    part). Nothing is downloaded or published. Four parts:
+    part). Nothing is downloaded or published. Five parts:
 
     Portable  The old EXE installs the new one through the same code the
               tray uses (--self-test-portable-update). Checks that the new
@@ -18,6 +18,9 @@
     Crash     Same, but the new copy is killed before it confirms its
               start. Checks that the next normal start puts the old
               version back and runs it.
+    Copy      The state after a power loss while the new file was written
+              (half-written .new file and marker). Checks that the next
+              start keeps the old version and removes the leftovers.
     Setup     Installs the old setup, then runs the new setup with the
               tray's update command line (/relaunch=1) while the tray quits,
               like a real update. Checks the new version keeps running from
@@ -108,6 +111,7 @@ function Test-PortableUpgrade {
     Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'new portable version keeps running'
     Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $NewExe)) 'portable EXE has the new version'
     Assert-True (-not (Test-Path "$exe.old")) 'backup deleted after confirmed start'
+    Assert-True (-not (Test-Path "$exe.new")) 'no staged file left after the update'
     Stop-AllTrays
 }
 
@@ -149,6 +153,23 @@ function Test-PortableCrashRecovery {
     Stop-AllTrays
 }
 
+function Test-PortableInterruptedCopy {
+    # State after a power loss while the new file was being written next to
+    # the EXE: a half-written .new file and the update marker.
+    $dir = New-PortableFolder
+    $exe = Join-Path $dir "$Name.exe"
+    $bytes = [IO.File]::ReadAllBytes($NewExe)
+    [IO.File]::WriteAllBytes("$exe.new", $bytes[0..1048575])
+    New-Item -ItemType File -Path "$exe.pending" | Out-Null
+    Start-Process -FilePath $exe | Out-Null
+    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE untouched after an interrupted copy'
+    Assert-True (-not (Test-Path "$exe.new")) 'half-written file removed at the next start'
+    Assert-True (-not (Test-Path "$exe.pending")) 'marker without backup removed at the next start'
+    Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'old version runs after an interrupted copy'
+    Stop-AllTrays
+}
+
 function Test-SetupUpgrade {
     $installed = Join-Path $env:ProgramFiles "AJAZZ Battery Tray\$Name.exe"
     $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
@@ -183,5 +204,6 @@ Stop-AllTrays
 Test-PortableUpgrade
 Test-PortableRollback
 Test-PortableCrashRecovery
+Test-PortableInterruptedCopy
 if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
 Write-Host 'PASS: Windows update end-to-end tests'

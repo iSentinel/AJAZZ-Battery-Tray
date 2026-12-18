@@ -32,21 +32,34 @@ first check is refused:
   `AJAZZBatteryTray-Setup-win-x64.exe /VERYSILENT ... /relaunch=1`.
   Windows asks for administrator permission, the setup closes the tray,
   installs the new version and starts it again.
-- Portable copy: the running EXE is renamed to `AJAZZBatteryTray.exe.old`
-  (the backup), the checked new file is written in its place and started
-  with `--after-update <old process id>`. If writing or starting fails, the
-  old EXE is put back. An existing backup is never deleted by an update;
-  the update is refused instead.
+- Portable copy, in this order, so that an interruption at any moment
+  (crash, killed process, power loss) can be repaired:
+  1. The checked new file is written in full next to the EXE as
+     `AJAZZBatteryTray.exe.new`, flushed to disk and checked again.
+  2. An empty marker `AJAZZBatteryTray.exe.pending` is written: an update
+     is in progress.
+  3. The files are swapped in one step (Windows `ReplaceFile`): the new
+     file takes the EXE's place, the old EXE becomes `AJAZZBatteryTray.exe.old`
+     (the backup). The new copy is started with `--after-update <old process id>`.
+  If starting fails, the old EXE is swapped back the same way. An existing
+  backup is never deleted by an update; the update is refused instead.
 - The new copy waits for the old one to close. Its start counts as
-  confirmed after it has run for 10 seconds; only then is the backup
-  deleted. A normal start also waits these 10 seconds before deleting a
-  backup, so a crash right after an update never loses the old version.
-- Until the start is confirmed, an empty marker file
-  `AJAZZBatteryTray.exe.pending` stays next to the EXE. If the new copy
-  crashes or is killed before confirming, the next normal start finds the
-  marker and the backup, keeps the new file as `.failed`, puts the backup
-  back and starts the old version. If it fails before that, it renames itself to `.failed`, puts
-  the backup back and starts the old version.
+  confirmed after it has run for 10 seconds; only then are the backup and
+  the marker deleted. A normal start also waits these 10 seconds before
+  deleting a backup.
+- If it fails before that, it keeps itself as `.failed`, swaps the backup
+  back in one step and starts the old version.
+- Repair at the next normal start:
+  - marker and backup found (the new copy crashed or was killed before
+    confirming): the new file is kept as `.failed`, the backup is put back
+    and started;
+  - a `.new` file or a marker without a backup (the update stopped before
+    the swap, the EXE is still the old one): these leftovers are deleted.
+- If the file system cannot swap in one step, two renames are used. A stop
+  exactly between them leaves no `AJAZZBatteryTray.exe` at all, so nothing
+  can start to repair it; the old version is then `AJAZZBatteryTray.exe.old`
+  and the new one `AJAZZBatteryTray.exe.new`. Rename either back to
+  `AJAZZBatteryTray.exe` by hand.
 - A setup that does not start (for example, the Windows permission prompt
   was declined) is reported as an error; the tray keeps running.
 - Downloads go to a new folder with a random name under
@@ -131,7 +144,8 @@ publishing; a release EXE that contains them stops the release.
   - Windows (`tools/Test-WindowsUpdate.ps1`): portable upgrade with a
     confirmed start and deleted backup; rollback when the new copy fails
     before confirming; rollback at the next start after the new copy was
-    killed before confirming; setup upgrade from an older installer with
+    killed before confirming; a start after a copy interrupted by power
+    loss keeps the old version and removes the leftovers; setup upgrade from an older installer with
     `/relaunch=1`, new version still running after 20 s; a setup blocked by
     the running tray fails and leaves the installed version working;
     uninstall exit code.
