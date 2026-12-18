@@ -24,6 +24,13 @@ public static class ReceiverIdentity
         return first;
     }
 
+    /// <summary>
+    /// Label of a receiver: the mouse model when the mouse has named
+    /// itself, otherwise a guess from the receiver's USB revision.
+    /// </summary>
+    public static string Label(ushort? revision, string? model)
+        => model ?? Label(revision);
+
     /// <summary>Provisional labels based on the owner's observed USB revisions.</summary>
     public static string Label(ushort? revision) => revision switch
     {

@@ -13,6 +13,8 @@ internal sealed class ReceiverMonitor : IDisposable
         internal string? Alias { get; set; }
         internal string DisplayLabel => DeviceAliasRules.DisplayName(Label, Alias);
         internal ushort? Revision { get; set; }
+        // Mouse model reported by the mouse itself; null until it answers.
+        internal string? Model { get; set; }
         internal BatteryHistory History { get; }
         internal AlertPolicy Alerts { get; } = new();
         internal ConnectionAlertPolicy Connection { get; } = new();
@@ -27,6 +29,7 @@ internal sealed class ReceiverMonitor : IDisposable
             Key = item.Key;
             Label = label;
             Revision = item.Revision;
+            Model = item.Model;
             Reading = item.Reading;
             History = new BatteryHistory("ajazz-" + item.Key + "-history.csv");
         }
@@ -123,23 +126,28 @@ internal sealed class ReceiverMonitor : IDisposable
     {
         if (_states.TryGetValue(item.Key, out State? state))
         {
-            if (!state.Revision.HasValue && item.Revision.HasValue)
+            bool newRevision = !state.Revision.HasValue && item.Revision.HasValue;
+            bool newModel = state.Model is null && item.Model is not null;
+            if (newRevision || newModel)
             {
-                state.Revision = item.Revision;
-                state.Label = UniqueLabel(item.Revision);
+                state.Revision ??= item.Revision;
+                state.Model ??= item.Model;
+                // Pick the label without counting this receiver's old one.
+                state.Label = "";
+                state.Label = UniqueLabel(state.Revision, state.Model);
                 state.Window?.Dispose();
                 state.Window = null;
             }
             return state;
         }
-        state = new State(item, UniqueLabel(item.Revision));
+        state = new State(item, UniqueLabel(item.Revision, item.Model));
         _states.Add(item.Key, state);
         return state;
     }
 
-    private string UniqueLabel(ushort? revision)
+    private string UniqueLabel(ushort? revision, string? model)
     {
-        string label = ReceiverIdentity.Label(revision);
+        string label = ReceiverIdentity.Label(revision, model);
         string unique = label;
         int index = 2;
         while (_states.Values.Any(x => x.Label == unique))

@@ -13,8 +13,21 @@ public sealed class AjazzHidReader
         IReadOnlyList<string>? Attempts = null);
 
     /// <summary>One receiver, identified locally; never export Key.</summary>
+    /// <param name="Model">Mouse model the mouse reported, or null when not known yet.</param>
     public sealed record ReceiverReading(string Key, ushort? Revision, Reading Reading,
-        bool Sampled = true, DateTimeOffset? MeasuredAt = null, long CompletedTick = 0);
+        bool Sampled = true, DateTimeOffset? MeasuredAt = null, long CompletedTick = 0,
+        string? Model = null);
+
+    // Mouse identity question through the dock (same steps as the web
+    // driver and the Linux tool): how often and how many times to check
+    // that the mouse has answered, then how many times to read the answer.
+    private const int ModelReadyDelayMs = 30;
+    private const int ModelReadyAttempts = 30;
+    private const int ModelReadDelayMs = 80;
+    private const int ModelReadAttempts = 5;
+
+    // Model name per receiver key, asked once per program run.
+    private readonly Dictionary<string, string> _models = new();
 
     public sealed record Batch(Reading Summary, IReadOnlyList<ReceiverReading> Receivers);
 
@@ -58,9 +71,11 @@ public sealed class AjazzHidReader
                     reading = null;
                 }
                 reading ??= new Reading(true, null, "HID collection unavailable");
+                string? model = ModelFor(key, path, reading, captureProtocol);
                 receivers.Add(new ReceiverReading(key,
                     revision, reading with { Attempts = trace.ToArray() },
-                    MeasuredAt: DateTimeOffset.UtcNow, CompletedTick: Environment.TickCount64));
+                    MeasuredAt: DateTimeOffset.UtcNow, CompletedTick: Environment.TickCount64,
+                    Model: model));
                 if (captureProtocol)
                     trace.Add($"  Receiver result: {reading.Percent?.ToString() ?? "unavailable"}; {reading.Details}");
                 attempts.AddRange(trace);
@@ -113,6 +128,90 @@ public sealed class AjazzHidReader
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Ask an awake mouse once for its model and remember the answer
+    /// for this receiver. Returns null while the model is not known.
+    /// </summary>
+    private string? ModelFor(string key, string path, Reading reading,
+        bool captureProtocol)
+    {
+        if (_models.TryGetValue(key, out string? known)) return known;
+        // Ask only in normal polling and only right after the mouse sent
+        // its charge: a sleeping mouse cannot answer, and diagnostic
+        // captures must keep showing the battery messages alone.
+        if (captureProtocol || !reading.Percent.HasValue) return null;
+        string? model = QueryModel(path);
+        if (model is null) return null;
+        _models[key] = model;
+        FileLog.Write("INFO", "Mouse model reported: " + model);
+        return model;
+    }
+
+    /// <summary>
+    /// Send the read-only identity question through the dock: ask, wait
+    /// until the dock says the mouse answered, fetch the answer, decode it.
+    /// </summary>
+    private static string? QueryModel(string path)
+    {
+        try
+        {
+            using SafeFileHandle handle = HidNative.Open(path);
+            if (handle.IsInvalid || !HidNative.TryGetCaps(handle, out var caps))
+                return null;
+            int length = caps.FeatureReportByteLength;
+            if (length is < 65 or > 256 ||
+                !HidNative.SendApprovedFeature(handle, MouseModel.IdentityRequest(length)) ||
+                !WaitDockReady(handle, length) ||
+                !HidNative.SendApprovedFeature(handle, MouseModel.FetchRequest(length)))
+                return null;
+            for (int attempt = 0; attempt < ModelReadAttempts; attempt++)
+            {
+                Thread.Sleep(ModelReadDelayMs);
+                if (ReadEither(handle, length, reply => MouseModel.Parse(reply)) is string model)
+                    return model;
+            }
+        }
+        catch (Exception error)
+        {
+            FileLog.Write("WARN", "Mouse model query failed", error);
+        }
+        return null;
+    }
+
+    /// <summary>Repeat the battery status request until the dock's "ready" flag is set.</summary>
+    private static bool WaitDockReady(SafeFileHandle handle, int length)
+    {
+        byte[] poll = new byte[length];
+        poll[1] = 0xF7;
+        for (int attempt = 0; attempt < ModelReadyAttempts; attempt++)
+        {
+            if (!HidNative.SendApprovedFeature(handle, poll)) return false;
+            Thread.Sleep(ModelReadyDelayMs);
+            if (ReadEither(handle, length,
+                    status => MouseModel.IsDockReady(status) ? "ready" : null) is not null)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Read a feature report as report 05 and then as report 00 (Windows
+    /// has returned useful data for both) and decode it with <paramref name="decode"/>.
+    /// </summary>
+    private static string? ReadEither(SafeFileHandle handle, int length,
+        Func<byte[], string?> decode)
+    {
+        foreach (byte reportId in new byte[] { 0x05, 0x00 })
+        {
+            byte[] buffer = new byte[length];
+            buffer[0] = reportId;
+            if (HidNative.HidD_GetFeature(handle, buffer, length) &&
+                decode(buffer) is string value)
+                return value;
+        }
+        return null;
     }
 
     private static Reading? QueryPath(string path, List<string> attempts, out ushort? revision,

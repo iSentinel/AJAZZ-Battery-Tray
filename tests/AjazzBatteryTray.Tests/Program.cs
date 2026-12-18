@@ -301,6 +301,31 @@ Check("Shared rev0002 cannot prove AJ179 or AJ159 model",
     !ReceiverIdentity.Label(0x0002).Contains("AJ179"));
 Check("Unknown revision remains generic", ReceiverIdentity.Label(0x4321) == "AJAZZ (rev. 4321)");
 Check("Missing revision remains generic", ReceiverIdentity.Label(null) == "AJAZZ (unknown revision)");
+Check("Mouse-reported model wins over revision guess",
+    ReceiverIdentity.Label(0x0002, "AJAZZ AJ179 APEX") == "AJAZZ AJ179 APEX");
+Check("Revision guess used until the mouse answers",
+    ReceiverIdentity.Label(0x0002, null) == ReceiverIdentity.Label(0x0002));
+
+// Identity answers seen on Linux (report ID byte first, then the message).
+byte[] IdentityReply(byte reportId, string message)
+{
+    byte[] reply = new byte[65];
+    reply[0] = reportId;
+    Convert.FromHexString(message).CopyTo(reply, 1);
+    return reply;
+}
+Check("AJ179 identity names the model",
+    MouseModel.Parse(IdentityReply(0x00, "8F3C070000050070")) == "AJAZZ AJ179 APEX");
+Check("AJ159 identity names the model",
+    MouseModel.Parse(IdentityReply(0x05, "8FDB060000060070")) == "AJAZZ AJ159 APEX");
+Check("Unknown model keeps its number",
+    MouseModel.Parse(IdentityReply(0x00, "8F34120000050070")) == "AJAZZ mouse (model 1234)");
+Check("Battery status is not an identity answer",
+    MouseModel.Parse(IdentityReply(0x00, "0001004801000102")) is null);
+Check("Empty identity echo is not a model",
+    MouseModel.Parse(IdentityReply(0x00, "8F")) is null);
+Check("Dock ready flag", MouseModel.IsDockReady(IdentityReply(0x00, "01004801000102")) &&
+    !MouseModel.IsDockReady(IdentityReply(0x00, "00004801000102")));
 
 Check("CPU load computes busy fraction", HostMetricsRules.CpuLoad(40, 60, 40) == 60);
 Check("CPU idle is legitimate zero", HostMetricsRules.CpuLoad(100, 100, 0) == 0);
@@ -818,6 +843,20 @@ damagedClock[11] = 2;
 Check("impossible date rejected", !HidFeaturePolicy.IsApproved(damagedClock));
 telemetry[5] = 42;
 Check("nonzero telemetry payload blocked", !HidFeaturePolicy.IsApproved(telemetry));
+
+// Read-only mouse identity question and its fetch step through the dock.
+Check("identity question allowed",
+    HidFeaturePolicy.IsApproved(MouseModel.IdentityRequest(65)));
+Check("fetch step allowed", HidFeaturePolicy.IsApproved(MouseModel.FetchRequest(65)));
+byte[] damagedIdentity = MouseModel.IdentityRequest(65);
+damagedIdentity[8] = 0;
+Check("identity with wrong check byte blocked", !HidFeaturePolicy.IsApproved(damagedIdentity));
+damagedIdentity = MouseModel.IdentityRequest(65);
+damagedIdentity[20] = 1;
+Check("identity with extra data blocked", !HidFeaturePolicy.IsApproved(damagedIdentity));
+byte[] damagedFetch = MouseModel.FetchRequest(65);
+damagedFetch[3] = 1;
+Check("fetch with extra data blocked", !HidFeaturePolicy.IsApproved(damagedFetch));
 
 bool AllowedCommand(byte opcode)
 {
