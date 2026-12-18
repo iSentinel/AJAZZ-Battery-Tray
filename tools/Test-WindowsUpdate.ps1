@@ -22,7 +22,7 @@
     Power     The helper and the new copy are both killed after the
               replacement, like a power loss. Checks that the next normal
               start puts the old version back and runs it.
-    Invalid   The new file is not a program Windows can start. Checks that
+    Invalid   The new file is a damaged program Windows cannot start. Checks that
               the helper puts the old version back and runs it.
     Copy      The state after a power loss while the new file was written
               (half-written .new file and marker). Checks that the next
@@ -208,12 +208,15 @@ function Test-PortablePowerLoss {
 }
 
 function Test-PortableInvalidProgram {
-    # The new file is not a program Windows can start; the helper must put
-    # the old version back.
+    # The new file is a damaged program (the first megabyte of a real one)
+    # that Windows refuses to start; the helper must put the old version
+    # back. A file without any program header is not used: Windows may
+    # treat it as an old DOS program and wait on a message box.
     $dir = New-PortableFolder
     $exe = Join-Path $dir "$Name.exe"
     $garbage = Join-Path $dir 'new-version.exe'
-    [IO.File]::WriteAllBytes($garbage, [byte[]](1..65536 | ForEach-Object { $_ % 251 }))
+    $bytes = [IO.File]::ReadAllBytes($NewExe)
+    [IO.File]::WriteAllBytes($garbage, $bytes[0..1048575])
     $code = Invoke-Program $exe @('--self-test-portable-update', $garbage)
     Assert-True ($code -eq 0) "old portable copy handed over a file that is not a program (exit code: $code)"
     $oldVersion = Get-ProductVersion $OldExe
