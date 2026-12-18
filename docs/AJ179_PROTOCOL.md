@@ -75,3 +75,10 @@ the next run answered normally.
   try. At the end all answers were byte-identical to the first read.
 
 Nothing on the AJ179 is known to be missing compared with the AJ159.
+
+## Windows tray (2026-12-18)
+
+With the build of PR 403 on the owner's Windows PC, the tray named the
+receivers from the mouse identity answer: "AJAZZ AJ159 APEX" for the
+rev 0300 dock and "AJAZZ AJ179 APEX" for the rev 0002 dock (battery
+77 %), instead of "model unverified".
