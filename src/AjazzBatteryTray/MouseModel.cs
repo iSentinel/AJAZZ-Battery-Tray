@@ -46,6 +46,18 @@ public static class MouseModel
         return report;
     }
 
+    /// <summary>
+    /// True when an opened HID collection is the dock's command interface:
+    /// vendor page FFFF usage 2, a usable feature report size, and USB ID
+    /// 3151:5007. Checked again right before the identity question, because
+    /// the dock can be unplugged or replaced between two openings.
+    /// </summary>
+    public static bool IsDockEndpoint(ushort usagePage, ushort usage,
+        int featureLength, ushort? vendorId, ushort? productId)
+        => usagePage == 0xFFFF && usage == 0x02 &&
+           featureLength is >= 65 and <= 256 &&
+           vendorId == 0x3151 && productId == 0x5007;
+
     /// <summary>True only for the exact identity question built above.</summary>
     public static bool IsIdentityRequest(ReadOnlySpan<byte> report)
         => report[1] == IdentityCommand && report[8] == IdentityCheck &&

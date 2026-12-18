@@ -31,6 +31,23 @@ public static class ReceiverIdentity
     public static string Label(ushort? revision, string? model)
         => model ?? Label(revision);
 
+    /// <summary>
+    /// Mouse model to keep for a receiver after one poll.
+    /// </summary>
+    /// <param name="known">Model shown until now, or null.</param>
+    /// <param name="present">False when the receiver was not found in this poll.</param>
+    /// <param name="revisionChanged">True when the dock under this key reports another USB revision.</param>
+    /// <param name="reported">Model the mouse answered in this poll, or null.</param>
+    /// <remarks>
+    /// A removed receiver, or a different dock under the same key, may now
+    /// hold another mouse, so its old model is dropped and the label goes
+    /// back to "model unverified" until the mouse answers again. A poll
+    /// that skipped this receiver (scheduled skip) keeps the known model.
+    /// </remarks>
+    public static string? KeptModel(string? known, bool present,
+        bool revisionChanged, string? reported)
+        => !present || revisionChanged ? reported : reported ?? known;
+
     /// <summary>Provisional labels based on the owner's observed USB revisions.</summary>
     public static string Label(ushort? revision) => revision switch
     {

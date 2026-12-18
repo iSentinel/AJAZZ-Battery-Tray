@@ -98,6 +98,14 @@ internal sealed class ReceiverMonitor : IDisposable
             {
                 State missing = _states[missingKey];
                 missing.Present = false;
+                // The dock was removed: whatever comes back under this key
+                // must name its mouse again before the model is shown.
+                if (missing.Model is not null)
+                {
+                    missing.Model = ReceiverIdentity.KeptModel(missing.Model,
+                        present: false, revisionChanged: false, reported: null);
+                    Relabel(missing);
+                }
                 missing.Reading = AbsentReading;
                 missing.ScheduledSkip = false;
                 missing.MeasuredAt = null;
@@ -127,24 +135,31 @@ internal sealed class ReceiverMonitor : IDisposable
         if (_states.TryGetValue(item.Key, out State? state))
         {
             // A different dock can come back under the same key (same USB
-            // port), so a new revision or a new model replaces the old one.
+            // port), so a new revision replaces the old model.
             bool newRevision = item.Revision.HasValue && item.Revision != state.Revision;
-            bool newModel = item.Model is not null && item.Model != state.Model;
-            if (newRevision || newModel)
+            string? model = ReceiverIdentity.KeptModel(state.Model, present: true,
+                newRevision, item.Model);
+            if (newRevision || model != state.Model)
             {
                 state.Revision = item.Revision ?? state.Revision;
-                state.Model = item.Model;
-                // Pick the label without counting this receiver's old one.
-                state.Label = "";
-                state.Label = UniqueLabel(state.Revision, state.Model);
-                state.Window?.Dispose();
-                state.Window = null;
+                state.Model = model;
+                Relabel(state);
             }
             return state;
         }
         state = new State(item, UniqueLabel(item.Revision, item.Model));
         _states.Add(item.Key, state);
         return state;
+    }
+
+    /// <summary>Recompute the label after a revision or model change.</summary>
+    private void Relabel(State state)
+    {
+        // Pick the label without counting this receiver's old one.
+        state.Label = "";
+        state.Label = UniqueLabel(state.Revision, state.Model);
+        state.Window?.Dispose();
+        state.Window = null;
     }
 
     private string UniqueLabel(ushort? revision, string? model)

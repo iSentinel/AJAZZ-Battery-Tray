@@ -176,9 +176,17 @@ public sealed class AjazzHidReader
             using SafeFileHandle handle = HidNative.Open(path);
             if (handle.IsInvalid || !HidNative.TryGetCaps(handle, out var caps))
                 return null;
+            var ids = HidNative.GetAttributes(handle);
             int length = caps.FeatureReportByteLength;
-            if (length is < 65 or > 256 ||
-                !HidNative.SendApprovedFeature(handle, MouseModel.IdentityRequest(length)) ||
+            // The path may now lead to another device (unplugged or
+            // replaced since the battery poll): check it again first.
+            if (!MouseModel.IsDockEndpoint(caps.UsagePage, caps.Usage, length,
+                    ids?.VendorID, ids?.ProductID))
+            {
+                FileLog.Write("WARN", "Mouse model query skipped: not the dock interface");
+                return null;
+            }
+            if (!HidNative.SendApprovedFeature(handle, MouseModel.IdentityRequest(length)) ||
                 !WaitDockReady(handle, length) ||
                 !HidNative.SendApprovedFeature(handle, MouseModel.FetchRequest(length)))
                 return null;

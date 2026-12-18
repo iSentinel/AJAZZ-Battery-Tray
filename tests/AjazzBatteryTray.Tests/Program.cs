@@ -306,6 +306,31 @@ Check("Mouse-reported model wins over revision guess",
 Check("Revision guess used until the mouse answers",
     ReceiverIdentity.Label(0x0002, null) == ReceiverIdentity.Label(0x0002));
 
+// Model kept across polls: detect AJ179, remove the dock, a same-revision
+// dock returns while the mouse sleeps -> "model unverified" again.
+string? keptModel = ReceiverIdentity.KeptModel(null, true, false, "AJAZZ AJ179 APEX");
+Check("Model learned from the first answer", keptModel == "AJAZZ AJ179 APEX");
+Check("Scheduled skip keeps the model",
+    ReceiverIdentity.KeptModel(keptModel, true, false, null) == keptModel);
+keptModel = ReceiverIdentity.KeptModel(keptModel, false, false, null);
+Check("Removed dock drops the model", keptModel is null);
+keptModel = ReceiverIdentity.KeptModel(keptModel, true, false, null);
+Check("Returned dock with sleeping mouse stays unverified",
+    keptModel is null && ReceiverIdentity.Label(0x0002, keptModel).Contains("model unverified"));
+Check("Changed revision drops the old model",
+    ReceiverIdentity.KeptModel("AJAZZ AJ159 APEX", true, true, null) is null);
+Check("Changed revision takes the new answer",
+    ReceiverIdentity.KeptModel("AJAZZ AJ159 APEX", true, true, "AJAZZ AJ179 APEX") == "AJAZZ AJ179 APEX");
+
+// The identity question goes only to a re-checked dock command interface.
+Check("Dock endpoint accepted", MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x3151, 0x5007));
+Check("Other usage rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x01, 65, 0x3151, 0x5007));
+Check("Other usage page rejected", !MouseModel.IsDockEndpoint(0x000C, 0x02, 65, 0x3151, 0x5007));
+Check("Too short report rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 64, 0x3151, 0x5007));
+Check("Other product rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x3151, 0x4026));
+Check("Other vendor rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x05AC, 0x5007));
+Check("Unreadable USB ID rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, null, null));
+
 // Identity answers seen on Linux (report ID byte first, then the message).
 byte[] IdentityReply(byte reportId, string message)
 {
