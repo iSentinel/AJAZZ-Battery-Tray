@@ -66,7 +66,8 @@ ssh-keygen -q -t ed25519 -N "" -C other -f "$WORK/other"
 OLD=$(build 0.0.1b1)
 NEW=$(build "$NEW_VERSION")
 BROKEN=$(build 9.9.9b1 broken)
-sudo apt-get install -y "$OLD" > /dev/null
+# Start from the old version, also when a newer one is already installed.
+sudo apt-get install -y --allow-downgrades "$OLD" > /dev/null
 [ "$(installed)" = 0.0.1b1 ] || fail "old package not installed"
 trust_test_key
 NEW_TAG=$(tag_for "$NEW_VERSION")
