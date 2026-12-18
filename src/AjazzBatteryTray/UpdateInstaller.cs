@@ -193,6 +193,7 @@ public static class UpdateInstaller
         string backup = exePath + LeftoverSuffix;
         if (File.Exists(backup))
             throw new InvalidOperationException("A backup from an earlier update still exists.");
+        LoadAllLibraries();
         File.Move(exePath, backup);
         try
         {
@@ -207,6 +208,35 @@ public static class UpdateInstaller
             File.Delete(exePath);
             File.Move(backup, exePath);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// The portable EXE is one file that holds all program libraries, and
+    /// .NET reads a library from that file the first time it is needed.
+    /// Once the file is swapped, a library needed later (for example to
+    /// start the new version or to show an error) would be read from the
+    /// new file and fail. So every library is loaded before the swap.
+    /// </summary>
+    private static void LoadAllLibraries()
+    {
+        var seen = new HashSet<string>();
+        var pending = new Stack<System.Reflection.Assembly>();
+        pending.Push(typeof(UpdateInstaller).Assembly);
+        while (pending.Count > 0)
+        {
+            foreach (var name in pending.Pop().GetReferencedAssemblies())
+            {
+                if (!seen.Add(name.FullName))
+                    continue;
+                try { pending.Push(System.Reflection.Assembly.Load(name)); }
+                catch (Exception error) when (error is FileNotFoundException
+                    or FileLoadException or BadImageFormatException)
+                {
+                    // Not part of this build (for example, a library for
+                    // another system); it can never be needed here.
+                }
+            }
         }
     }
 
