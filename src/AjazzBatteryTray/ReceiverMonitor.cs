@@ -126,12 +126,14 @@ internal sealed class ReceiverMonitor : IDisposable
     {
         if (_states.TryGetValue(item.Key, out State? state))
         {
-            bool newRevision = !state.Revision.HasValue && item.Revision.HasValue;
-            bool newModel = state.Model is null && item.Model is not null;
+            // A different dock can come back under the same key (same USB
+            // port), so a new revision or a new model replaces the old one.
+            bool newRevision = item.Revision.HasValue && item.Revision != state.Revision;
+            bool newModel = item.Model is not null && item.Model != state.Model;
             if (newRevision || newModel)
             {
-                state.Revision ??= item.Revision;
-                state.Model ??= item.Model;
+                state.Revision = item.Revision ?? state.Revision;
+                state.Model = item.Model;
                 // Pick the label without counting this receiver's old one.
                 state.Label = "";
                 state.Label = UniqueLabel(state.Revision, state.Model);
