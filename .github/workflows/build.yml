@@ -7,6 +7,8 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'tools/Measure-TrayResources.ps1'
+      - 'tools/Test-WindowsUpdate.ps1'
+      - 'installer/**'
       - '.github/workflows/build.yml'
   pull_request:
   workflow_dispatch:
@@ -57,12 +59,16 @@ jobs:
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
             -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
-      - name: Test silent update install with relaunch (Inno Setup)
+      - name: Test updating from an older build, with rollback
         shell: pwsh
         run: |
-          # Same command line the tray uses for an installed copy:
-          # silent install must start the tray again only with /relaunch=1.
+          # Build an older copy (lower version) to upgrade from; nothing is published.
           $ErrorActionPreference = 'Stop'
+          dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=false `
+            -p:DebugType=None -p:Version=0.0.1-beta.1 -o dist/old
+          if ($LASTEXITCODE -ne 0) { throw 'Old publish failed' }
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
                     "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
             Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -72,30 +78,14 @@ jobs:
             $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           }
           & $iscc 'installer\AJAZZBatteryTray.iss'
-          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-          $setup = (Resolve-Path 'dist/installer/AJAZZBatteryTray-Setup-win-x64.exe').Path
-          $common = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS')
-          function Count-Tray { @(Get-Process AJAZZBatteryTray -ErrorAction SilentlyContinue).Count }
-          # WaitForExit waits for setup only; "Start-Process -Wait" would also
-          # wait for the relaunched tray, which keeps running.
-          function Run-Setup($arguments) {
-            $process = Start-Process $setup -ArgumentList $arguments -PassThru
-            if (-not $process.WaitForExit(300000)) { throw 'Setup did not finish in 5 minutes' }
-            $process.ExitCode
-          }
-          $code = Run-Setup $common
-          if ($code -ne 0) { throw "Plain silent install failed: $code" }
-          Start-Sleep -Seconds 5
-          if ((Count-Tray) -ne 0) { throw 'Tray started without /relaunch=1' }
-          $code = Run-Setup ($common + '/relaunch=1')
-          if ($code -ne 0) { throw "Update install failed: $code" }
-          $started = $false
-          foreach ($i in 1..20) { if ((Count-Tray) -gt 0) { $started = $true; break }; Start-Sleep 1 }
-          Get-Process AJAZZBatteryTray -ErrorAction SilentlyContinue | Stop-Process -Force
-          $uninstaller = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray\unins000.exe'
-          $uninstall = Start-Process $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES') -PassThru
-          $uninstall.WaitForExit(300000) | Out-Null
-          if (-not $started) { throw 'Tray was not started again after /relaunch=1' }
+          if ($LASTEXITCODE -ne 0) { throw 'New setup compilation failed' }
+          $oldDir = (Resolve-Path 'dist/old').Path
+          & $iscc "/DAppVersion=0.0.1-beta.1" "/DAppSourceDir=$oldDir" '/Fold-setup' 'installer\AJAZZBatteryTray.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Old setup compilation failed' }
+          ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
+            -NewExe dist/app/AJAZZBatteryTray.exe `
+            -OldSetup dist/installer/old-setup.exe `
+            -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
       - name: Verify opt-in Windows HID diagnostic watchdog
         shell: pwsh
         run: |

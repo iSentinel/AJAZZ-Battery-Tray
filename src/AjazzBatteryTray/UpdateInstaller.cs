@@ -20,6 +20,15 @@ public static class UpdateInstaller
     /// <summary>Suffix of the old portable file kept until the new copy starts.</summary>
     public const string LeftoverSuffix = ".old";
 
+    /// <summary>Suffix given to a new portable file that failed to start.</summary>
+    public const string FailedSuffix = ".failed";
+
+    /// <summary>
+    /// A new portable copy must run this long before its start counts as
+    /// confirmed and the backup of the old version is deleted.
+    /// </summary>
+    public const int ConfirmAfterMilliseconds = 10_000;
+
     // GitHub redirects release downloads to these hosts.
     private static readonly HashSet<string> TrustedHosts = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -162,9 +171,10 @@ public static class UpdateInstaller
         if (update.InstalledCopy)
         {
             // Silent setup closes this program, installs and starts the new version.
-            start(new ProcessStartInfo(update.ArtifactPath,
-                "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS /relaunch=1")
-            { UseShellExecute = true });
+            if (start(new ProcessStartInfo(update.ArtifactPath,
+                    "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS /relaunch=1")
+                { UseShellExecute = true }) is null)
+                throw new InvalidOperationException("Setup did not start.");
             return true;
         }
         ReplacePortable(verified, exePath, start);
@@ -174,13 +184,15 @@ public static class UpdateInstaller
     /// <summary>
     /// Windows allows renaming a running program: keep the old file as a
     /// backup, write the checked new one in its place and start it. Any
-    /// failure puts the old program back.
+    /// failure puts the old program back. An existing backup is never
+    /// deleted here: it may be the last version known to work.
     /// </summary>
     private static void ReplacePortable(Stream verified, string exePath,
         Func<ProcessStartInfo, Process?> start)
     {
         string backup = exePath + LeftoverSuffix;
-        File.Delete(backup); // Left by an earlier update that already started fine.
+        if (File.Exists(backup))
+            throw new InvalidOperationException("A backup from an earlier update still exists.");
         File.Move(exePath, backup);
         try
         {
@@ -209,6 +221,25 @@ public static class UpdateInstaller
             try { Process.GetProcessById(oldProcessId).WaitForExit(30_000); }
             catch (ArgumentException) { /* The old process has already closed. */ }
         }
+    }
+
+    /// <summary>
+    /// Called when a new portable copy failed before its start was confirmed:
+    /// keep the failed file as <c>.failed</c>, put the backup back and start
+    /// the old version. Returns false when there is no backup to restore.
+    /// </summary>
+    public static bool RollBackFailedStart(string exePath,
+        Func<ProcessStartInfo, Process?>? start = null)
+    {
+        string backup = exePath + LeftoverSuffix;
+        if (!File.Exists(backup)) return false;
+        string failed = exePath + FailedSuffix;
+        File.Delete(failed);
+        File.Move(exePath, failed); // Allowed even while the failed copy still runs.
+        File.Move(backup, exePath);
+        FileLog.Write("WARN", "New version failed to start; previous version restored");
+        (start ?? Process.Start)(new ProcessStartInfo(exePath) { UseShellExecute = false });
+        return true;
     }
 
     /// <summary>

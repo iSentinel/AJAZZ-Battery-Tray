@@ -57,6 +57,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ./dist/ajazz-linux_*_all.deb
           cd / && ajazz-linux --help
+      - name: Test updating from an older package, with refusals and failed install
+        run: sh packaging/test-upgrade.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ajazz-linux-deb

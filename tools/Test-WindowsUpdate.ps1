@@ -1,0 +1,148 @@
+<#
+.SYNOPSIS
+    End-to-end test of the Windows updater: upgrade from an older build to
+    a newer one and roll back when the new version fails to start.
+
+.DESCRIPTION
+    Runs on a Windows CI machine (needs administrator rights for the setup
+    part). Nothing is downloaded or published. Three parts:
+
+    Portable  The old EXE installs the new one through the same code the
+              tray uses (--self-test-portable-update). Checks that the new
+              version keeps running, reports the new version and deletes
+              the backup only after its start was confirmed.
+    Rollback  Same, but the new copy is told to fail before it confirms its
+              start (AJAZZ_TEST_FAIL_AFTER_UPDATE=1). Checks that the old EXE
+              is back, the failed file is kept as .failed and the old
+              version runs again.
+    Setup     Installs the old setup, then runs the new setup with the
+              tray's update command line (/relaunch=1) while the tray quits,
+              like a real update. Checks the new version keeps running from
+              Program Files, then that a setup blocked by the running tray
+              fails and leaves the installed version working. Uninstalls.
+
+.PARAMETER OldExe
+    Older portable EXE (built with a lower -p:Version).
+.PARAMETER NewExe
+    Newer portable EXE.
+.PARAMETER OldSetup
+    Setup built from OldExe. Omit together with NewSetup to skip the setup part.
+.PARAMETER NewSetup
+    Setup built from NewExe.
+
+.EXAMPLE
+    ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
+        -NewExe dist/app/AJAZZBatteryTray.exe `
+        -OldSetup dist/installer/old-setup.exe `
+        -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
+#>
+param(
+    [Parameter(Mandatory)] [string] $OldExe,
+    [Parameter(Mandatory)] [string] $NewExe,
+    [string] $OldSetup,
+    [string] $NewSetup
+)
+$ErrorActionPreference = 'Stop'
+$Name = 'AJAZZBatteryTray'
+# The new copy confirms its start after 10 seconds; wait a little longer.
+$ConfirmWaitSeconds = 20
+
+function Get-ProductVersion([string] $Path) {
+    # "0.4.0-beta.1+commit" -> "0.4.0-beta.1"
+    ((Get-Item -LiteralPath $Path).VersionInfo.ProductVersion -split '\+')[0]
+}
+
+function Get-TrayProcesses([string] $Path) {
+    @(Get-Process $Name -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Path })
+}
+
+function Stop-AllTrays {
+    Get-Process $Name -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Seconds 1
+}
+
+function Assert-True([bool] $Condition, [string] $Message) {
+    if (-not $Condition) { throw "FAIL: $Message" }
+    Write-Host "PASS: $Message"
+}
+
+function Invoke-Program([string] $Path, [string[]] $Arguments) {
+    # WaitForExit waits for this process only, not for programs it starts.
+    $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+    if (-not $process.WaitForExit(300000)) { throw "$Path did not finish in 5 minutes" }
+    $process.ExitCode
+}
+
+function New-PortableFolder {
+    $dir = Join-Path $env:RUNNER_TEMP ('ajazz-update-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    Copy-Item $OldExe (Join-Path $dir "$Name.exe")
+    Copy-Item $NewExe (Join-Path $dir 'new-version.exe')
+    $dir
+}
+
+function Test-PortableUpgrade {
+    $dir = New-PortableFolder
+    $exe = Join-Path $dir "$Name.exe"
+    $code = Invoke-Program $exe @('--self-test-portable-update', (Join-Path $dir 'new-version.exe'))
+    Assert-True ($code -eq 0) 'old portable copy applied the update'
+    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'new portable version keeps running'
+    Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $NewExe)) 'portable EXE has the new version'
+    Assert-True (-not (Test-Path "$exe.old")) 'backup deleted after confirmed start'
+    Stop-AllTrays
+}
+
+function Test-PortableRollback {
+    $dir = New-PortableFolder
+    $exe = Join-Path $dir "$Name.exe"
+    $env:AJAZZ_TEST_FAIL_AFTER_UPDATE = '1'
+    try {
+        $code = Invoke-Program $exe @('--self-test-portable-update', (Join-Path $dir 'new-version.exe'))
+    } finally {
+        Remove-Item Env:AJAZZ_TEST_FAIL_AFTER_UPDATE
+    }
+    Assert-True ($code -eq 0) 'old portable copy applied the failing update'
+    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored after failed start'
+    Assert-True ((Get-ProductVersion "$exe.failed") -eq (Get-ProductVersion $NewExe)) 'failed new EXE kept as .failed'
+    Assert-True (-not (Test-Path "$exe.old")) 'no backup left after rollback'
+    Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'old version runs again'
+    Stop-AllTrays
+}
+
+function Test-SetupUpgrade {
+    $installed = Join-Path $env:ProgramFiles "AJAZZ Battery Tray\$Name.exe"
+    $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
+    Assert-True ((Invoke-Program $OldSetup $silent) -eq 0) 'old setup installed'
+    Assert-True ((Get-ProductVersion $installed) -eq (Get-ProductVersion $OldExe)) 'old version in Program Files'
+    Start-Process $installed | Out-Null
+    Start-Sleep -Seconds 3
+    # Same command line as the tray; the tray quits right after starting setup.
+    $setup = Start-Process $NewSetup -ArgumentList ($silent + @('/CLOSEAPPLICATIONS', '/relaunch=1')) -PassThru
+    Get-TrayProcesses $installed | Stop-Process -Force
+    if (-not $setup.WaitForExit(300000)) { throw 'New setup did not finish' }
+    Assert-True ($setup.ExitCode -eq 0) 'new setup upgraded the old version'
+    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Assert-True ((Get-TrayProcesses $installed).Count -eq 1) 'upgraded tray started again and keeps running'
+    Assert-True ((Get-ProductVersion $installed) -eq (Get-ProductVersion $NewExe)) 'Program Files has the new version'
+    Test-SetupBlocked $installed $silent
+    Stop-AllTrays
+    $uninstaller = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray\unins000.exe'
+    Assert-True ((Invoke-Program $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES')) -eq 0) 'uninstall succeeded'
+    Assert-True (-not (Test-Path $installed)) 'program removed by uninstall'
+}
+
+function Test-SetupBlocked([string] $Installed, [string[]] $Silent) {
+    # The running tray keeps its EXE locked; setup must give up and roll back.
+    $code = Invoke-Program $OldSetup ($Silent + @('/NOCLOSEAPPLICATIONS', '/relaunch=1'))
+    Assert-True ($code -ne 0) "blocked setup reports failure (exit $code)"
+    Assert-True ((Get-ProductVersion $Installed) -eq (Get-ProductVersion $NewExe)) 'installed version unchanged after failed setup'
+    Assert-True ((Get-TrayProcesses $Installed).Count -eq 1) 'installed tray still running after failed setup'
+}
+
+Stop-AllTrays
+Test-PortableUpgrade
+Test-PortableRollback
+if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
+Write-Host 'PASS: Windows update end-to-end tests'

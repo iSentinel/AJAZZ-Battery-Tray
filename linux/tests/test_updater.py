@@ -1,8 +1,6 @@
 """Tests for the update rules (no network is used)."""
 
 import hashlib
-import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,7 +97,7 @@ class DownloadRuleTests(unittest.TestCase):
         folder = Path(tempfile.mkdtemp())
         package = folder / "ajazz-linux_9.0.0_all.deb"
         package.write_bytes(b"x")
-        update = updater.Update("v9.0.0", package, "0" * 64)
+        update = updater.Update("v9.0.0", package)
         failed = mock.Mock(returncode=126)
         with mock.patch.object(updater.subprocess, "run",
                                return_value=failed), \
@@ -110,50 +108,24 @@ class DownloadRuleTests(unittest.TestCase):
         self.assertFalse(folder.exists())
 
 
-class RootScriptTests(unittest.TestCase):
-    """Run the root install script as a normal user with fake tools.
+class ReleaseKeyTests(unittest.TestCase):
+    """Automatic install stays off without a release key."""
 
-    ``dpkg-deb`` and ``apt-get`` are replaced by small scripts, so the
-    test checks that the package is verified again right before install.
-    """
+    def test_signer_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "signers")
+            self.assertFalse(updater.has_release_key(path))
+            path.write_text("# comment only\n\n")
+            self.assertFalse(updater.has_release_key(path))
+            path.write_text('ajazz-release namespaces="x" ssh-ed25519 AAA\n')
+            self.assertTrue(updater.has_release_key(path))
 
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.dir = Path(folder.name)
-        self.log = self.dir / "apt.log"
-        self._tool("apt-get", f'echo "$@" >> "{self.log}"')
-        # Fake package fields: name from $PKG_NAME, version 9.0.0b1.
-        self._tool("dpkg-deb", '[ "$3" = Package ] && echo "$PKG_NAME" '
-                               '|| echo 9.0.0b1')
-        self.package = self.dir / "ajazz-linux_9.0.0b1_all.deb"
-        self.package.write_bytes(b"package bytes")
-        self.digest = hashlib.sha256(b"package bytes").hexdigest()
-
-    def _tool(self, name, body):
-        path = self.dir / name
-        path.write_text(f"#!/bin/sh\n{body}\n")
-        path.chmod(0o755)
-
-    def _run(self, digest, name="ajazz-linux"):
-        update = updater.Update("v9.0.0-beta.1", self.package, digest)
-        command = updater.install_command(update)[1:]  # without pkexec
-        env = dict(os.environ, PKG_NAME=name,
-                   PATH=f"{self.dir}:{os.environ['PATH']}")
-        return subprocess.run(command, env=env, check=False).returncode
-
-    def test_verified_package_is_installed(self):
-        self.assertEqual(self._run(self.digest), 0)
-        self.assertIn("install -y", self.log.read_text())
-
-    def test_changed_package_is_refused(self):
-        self.package.write_bytes(b"replaced after the check")
-        self.assertNotEqual(self._run(self.digest), 0)
-        self.assertFalse(self.log.exists())
-
-    def test_other_package_name_is_refused(self):
-        self.assertNotEqual(self._run(self.digest, name="evil"), 0)
-        self.assertFalse(self.log.exists())
+    def test_install_command_uses_fixed_helper(self):
+        update = updater.Update("v1.0.0", Path("/x/ajazz-linux_1.0.0_all.deb"))
+        self.assertEqual(updater.install_command(update), [
+            "pkexec", "/usr/libexec/ajazz-linux/install-update",
+            "/x/ajazz-linux_1.0.0_all.deb", "/x/ajazz-linux-SHA256SUMS",
+            "/x/ajazz-linux-SHA256SUMS.sig", "v1.0.0"])
 
 
 if __name__ == "__main__":

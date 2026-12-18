@@ -2,8 +2,8 @@ Package: ajazz-linux
 Version: @VERSION@
 Architecture: all
 Maintainer: AJAZZ Battery Tray project <noreply@users.noreply.github.com>
-Depends: python3 (>= 3.10), python3-loguru
-Recommends: python3-pyqt6, bluez
+Depends: python3 (>= 3.10), python3-loguru, openssh-client
+Recommends: python3-pyqt6, bluez, pkexec | policykit-1
 Section: utils
 Priority: optional
 Homepage: https://github.com/iSentinel/AJAZZ-Battery-Tray

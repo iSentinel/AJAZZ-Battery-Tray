@@ -13,10 +13,13 @@
 #   /usr/lib/systemd/user/ajazz-linux.service    optional background service
 #   /usr/share/applications/ajazz-linux*.desktop  menu entries (tray, window)
 #   /usr/share/plasma/plasmoids/org.ajazz.battery  Plasma 6 panel widget
+#   /usr/libexec/ajazz-linux/install-update      root helper for updates
+#   /usr/share/polkit-1/actions/...policy          lets pkexec run that helper
+#   /usr/share/ajazz-linux/release-signers         public release signing key
 set -eu
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
 
@@ -43,6 +46,15 @@ done
 install -d "$ROOT/usr/lib/systemd/user"
 sed 's|%h/.local/bin/ajazz-linux|/usr/bin/ajazz-linux|' \
     systemd/ajazz-linux.service > "$ROOT/usr/lib/systemd/user/ajazz-linux.service"
+
+# Update helper: fixed root-owned program that pkexec may run, its polkit
+# rule and the public release key it trusts (see packaging/install-update).
+install -D -m 755 packaging/install-update \
+    "$ROOT/usr/libexec/ajazz-linux/install-update"
+install -D -m 644 packaging/polkit/io.github.isentinel.ajazz-linux.policy \
+    "$ROOT/usr/share/polkit-1/actions/io.github.isentinel.ajazz-linux.policy"
+install -D -m 644 packaging/release-signers \
+    "$ROOT/usr/share/ajazz-linux/release-signers"
 
 # Plasma widget (used only on KDE Plasma 6).
 install -d "$ROOT/usr/share/plasma/plasmoids"

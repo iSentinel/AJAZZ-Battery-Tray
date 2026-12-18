@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -5,33 +6,105 @@ namespace AjazzBatteryTray;
 
 internal static class Program
 {
+    /// <summary>
+    /// Test-only command for CI: apply a local file as a portable update of
+    /// this EXE, exactly as the tray does after a verified download.
+    /// </summary>
+    private const string PortableUpdateTest = "--self-test-portable-update";
+
+    /// <summary>Set to 1 in CI to make a freshly updated copy fail before its start is confirmed.</summary>
+    private const string FailAfterUpdateTest = "AJAZZ_TEST_FAIL_AFTER_UPDATE";
+
     [STAThread]
     private static void Main(string[] args)
     {
-        if (args.Length > 0 && args[0] == UpdateInstaller.AfterUpdateSwitch)
+        string exePath = Environment.ProcessPath ?? "";
+        bool afterUpdate = args.Length > 0 && args[0] == UpdateInstaller.AfterUpdateSwitch;
+        if (afterUpdate)
         {
             // A portable copy was just replaced: wait for the old one, then start normally.
             UpdateInstaller.WaitForOldProcess(args);
             args = Array.Empty<string>();
+        }
+        if (args.Length == 2 && args[0] == PortableUpdateTest)
+        {
+            Environment.ExitCode = RunPortableUpdateTest(args[1], exePath);
+            return;
         }
         if (args.Length > 0)
         {
             Environment.ExitCode = WindowsHidDiagnostics.Run(args);
             return;
         }
+        // The old version may only be started after this copy released the mutex.
+        if (!RunSingleInstance(afterUpdate, exePath))
+            UpdateInstaller.RollBackFailedStart(exePath);
+    }
+
+    /// <summary>Run the tray once per user; returns false when a fresh update failed to start.</summary>
+    private static bool RunSingleInstance(bool afterUpdate, string exePath)
+    {
         using Mutex singleInstance = new(true, "Local\\AJAZZBatteryTray_AJ179_APEX", out bool first);
         if (!first)
         {
             MessageBox.Show("AJAZZ Battery Tray is already running.",
                 "AJAZZ Battery Tray", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
+            return true;
         }
-
         ApplicationConfiguration.Initialize();
         FileLog.Write("INFO", "Application started");
-        var context = new TrayAppContext();
-        // The tray started, so the backup of an earlier version is no longer needed.
-        UpdateInstaller.RemoveLeftover(Environment.ProcessPath ?? "");
+        TrayAppContext context;
+        try
+        {
+            if (afterUpdate && Environment.GetEnvironmentVariable(FailAfterUpdateTest) == "1")
+                throw new InvalidOperationException("Simulated start failure (CI test).");
+            context = new TrayAppContext();
+        }
+        catch (Exception error) when (afterUpdate)
+        {
+            FileLog.Write("ERROR", "Updated version failed to start", error);
+            return false;
+        }
+        ConfirmStart(afterUpdate, exePath);
         Application.Run(context);
+        return true;
+    }
+
+    /// <summary>
+    /// Delete the backup of the previous version once this copy is known to work:
+    /// right away for a normal start, after a short healthy run after an update.
+    /// </summary>
+    private static void ConfirmStart(bool afterUpdate, string exePath)
+    {
+        if (!afterUpdate)
+        {
+            UpdateInstaller.RemoveLeftover(exePath);
+            return;
+        }
+        var timer = new System.Windows.Forms.Timer { Interval = UpdateInstaller.ConfirmAfterMilliseconds };
+        timer.Tick += (_, _) =>
+        {
+            timer.Dispose();
+            UpdateInstaller.RemoveLeftover(exePath);
+            FileLog.Write("INFO", "Update confirmed: new version is running");
+        };
+        timer.Start();
+    }
+
+    /// <summary>Hash the given file locally and install it as a portable update (CI only).</summary>
+    private static int RunPortableUpdateTest(string artifactPath, string exePath)
+    {
+        byte[] hash;
+        using (var artifact = File.OpenRead(artifactPath)) hash = SHA256.HashData(artifact);
+        var update = new UpdateInstaller.PreparedUpdate("v0.0.0", artifactPath, false, hash);
+        try
+        {
+            return UpdateInstaller.Apply(update, exePath) ? 0 : 1;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine("Update failed: " + error.Message);
+            return 2;
+        }
     }
 }

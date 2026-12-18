@@ -1335,9 +1335,23 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
 
     Reset();
     File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "older backup");
+    bool keptBackup = Throws(() => UpdateInstaller.Apply(update, exe,
+        _ => System.Diagnostics.Process.GetCurrentProcess()));
+    Check("Update never deletes an existing backup", keptBackup &&
+        File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "older backup" &&
+        File.ReadAllText(exe) == "old version");
+
+    Reset();
     UpdateInstaller.Apply(update, exe, _ => System.Diagnostics.Process.GetCurrentProcess());
-    Check("Update replaces a stale backup from an earlier update",
-        File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "old version");
+    System.Diagnostics.ProcessStartInfo? restarted = null;
+    bool restoredOld = UpdateInstaller.RollBackFailedStart(exe, info => { restarted = info; return null; });
+    Check("Update failed start restores and restarts the old version", restoredOld &&
+        File.ReadAllText(exe) == "old version" &&
+        File.ReadAllText(exe + UpdateInstaller.FailedSuffix) == "new version" &&
+        !File.Exists(exe + UpdateInstaller.LeftoverSuffix) && restarted?.FileName == exe &&
+        restarted.Arguments == "");
+    Check("Update rollback without backup does nothing",
+        !UpdateInstaller.RollBackFailedStart(exe, _ => null) && File.ReadAllText(exe) == "old version");
 
     Reset();
     var setup = update with { InstalledCopy = true };
@@ -1346,6 +1360,8 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Check("Update runs the checked setup silently with relaunch",
         started?.FileName == artifact && started.Arguments.Contains("/VERYSILENT") &&
         started.Arguments.Contains("/relaunch=1") && File.ReadAllText(exe) == "old version");
+    Check("Update refuses a setup that did not start",
+        Throws(() => UpdateInstaller.Apply(setup, exe, _ => null)));
     Directory.Delete(folder, true);
 }
 

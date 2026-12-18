@@ -3,6 +3,7 @@
 # Runs on macOS and Linux; "open" is replaced by /usr/bin/true or false.
 # Usage: sh macos/test-update-helper.sh
 set -eu
+export AJAZZ_CONFIRM_SECONDS=0 AJAZZ_CHECK=true
 HELPER="$(cd "$(dirname "$0")" && pwd)/update-helper.sh"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -35,5 +36,11 @@ if AJAZZ_OPEN=true sh "$HELPER" 999999 "$WORK/apps/missing.app" "$WORK/apps/A.ap
   2>/dev/null; then fail "missing new app reported success"; fi
 [ "$(cat "$WORK/apps/A.app/version")" = old ] || fail "old app not restored after failed move"
 [ "$(leftovers)" = 0 ] || fail "backup kept after failed move"
+
+setup
+if AJAZZ_OPEN=true AJAZZ_CHECK=false sh "$HELPER" 999999 "$WORK/apps/download/A.app" \
+  "$WORK/apps/A.app" 2>/dev/null; then fail "app that quit at once reported success"; fi
+[ "$(cat "$WORK/apps/A.app/version")" = old ] || fail "old app not restored after failed health check"
+[ "$(leftovers)" = 0 ] || fail "backup kept after failed health check"
 
 echo "PASS: update helper replaces, rolls back and cleans up"

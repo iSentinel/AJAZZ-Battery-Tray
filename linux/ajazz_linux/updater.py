@@ -5,14 +5,16 @@ How it works:
 1. Ask GitHub for the list of releases and pick one newer than this
    version (a beta version also follows beta releases, a stable one
    only stable releases).
-2. When the program was installed from the ``.deb`` package, download
-   the new ``.deb`` and ``ajazz-linux-SHA256SUMS`` from that release and
-   compare the SHA-256 sums. A wrong sum deletes the file.
+2. When the program was installed from the ``.deb`` package and a
+   release key is installed, download the new ``.deb``,
+   ``ajazz-linux-SHA256SUMS`` and its signature ``.sig`` into a new
+   private folder and compare the SHA-256 sum (an early check only).
 3. Only after the user agrees, ``pkexec`` (the desktop asks for the
-   password) runs :data:`ROOT_INSTALL_SCRIPT` as root. That script copies
-   the package into its own root-only folder, checks the SHA-256 sum,
-   package name and version there again and only then installs it with
-   ``apt-get``. A file changed after the first check is refused.
+   password) runs the fixed helper :data:`HELPER`, installed by the
+   package and owned by root. As root it checks the signature against
+   the release key, the SHA-256, package name, version and that the
+   version is newer, and only then calls ``apt-get``. See
+   ``packaging/install-update``.
 4. The program starts again with the new version.
 
 Other installs (pip, Arch package, Flatpak) only get a notice with the
@@ -51,17 +53,10 @@ MAX_PACKAGE_BYTES = 50 * 1024 * 1024
 _TAG = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
                   r"(?:-beta\.([1-9]\d*))?")
 _PYTHON_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:b(\d+))?")
-# Runs as root through pkexec: $1 package, $2 SHA-256, $3 version.
-ROOT_INSTALL_SCRIPT = r"""
-set -eu
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-cp -- "$1" "$work/update.deb"
-echo "$2  $work/update.deb" | sha256sum -c --status
-[ "$(dpkg-deb -f "$work/update.deb" Package)" = "ajazz-linux" ]
-[ "$(dpkg-deb -f "$work/update.deb" Version)" = "$3" ]
-apt-get install -y "$work/update.deb"
-"""
+SIGNATURE_FILE = "ajazz-linux-SHA256SUMS.sig"
+# Installed by the .deb package and owned by root.
+HELPER = Path("/usr/libexec/ajazz-linux/install-update")
+RELEASE_SIGNERS = Path("/usr/share/ajazz-linux/release-signers")
 
 Version = tuple[int, int, int, int | None]
 
@@ -74,13 +69,13 @@ class UpdateError(Exception):
 class Update:
     """A newer release.
 
-    ``package`` is the verified ``.deb`` (None when this install cannot
-    update itself), ``sha256`` its checksum from the release.
+    ``package`` is the downloaded ``.deb`` (None when this install
+    cannot update itself). The checksum list and its signature lie in
+    the same folder.
     """
 
     tag: str
     package: Path | None
-    sha256: str = ""
 
     @property
     def page(self) -> str:
@@ -188,11 +183,24 @@ def fetch(url: str, limit: int) -> bytes:
     return data
 
 
+def has_release_key(path: Path = RELEASE_SIGNERS) -> bool:
+    """True when the signer file holds at least one key line."""
+    try:
+        lines = path.read_text(encoding="ascii").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return any(line.strip() and not line.startswith("#") for line in lines)
+
+
 def installed_from_deb() -> bool:
-    """True when this program runs from the ``.deb`` package."""
+    """True when this ``.deb`` install can update itself.
+
+    Needs the package's own folder, the root helper, ``pkexec`` and a
+    release key; otherwise the tray only shows a notice.
+    """
     here = Path(__file__).resolve().parent
-    return here == DEB_PACKAGE_DIR and all(
-        shutil.which(tool) for tool in ("pkexec", "apt-get"))
+    return (here == DEB_PACKAGE_DIR and HELPER.is_file()
+            and shutil.which("pkexec") is not None and has_release_key())
 
 
 def cache_dir() -> Path:
@@ -209,6 +217,7 @@ def download_package(tag: str) -> Update:
     """
     name = package_name(tag)
     sums = fetch(download_url(tag, CHECKSUM_FILE), 64 * 1024)
+    signature = fetch(download_url(tag, SIGNATURE_FILE), 4096)
     digest = package_hash(sums.decode("ascii", "replace"), name)
     if digest is None:
         raise UpdateError(f"{name} is not listed in the checksum file.")
@@ -217,10 +226,12 @@ def download_package(tag: str) -> Update:
         raise UpdateError("Downloaded package does not match its checksum.")
     cache_dir().mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="update-", dir=cache_dir()))
+    (folder / CHECKSUM_FILE).write_bytes(sums)
+    (folder / SIGNATURE_FILE).write_bytes(signature)
     path = folder / name
     path.write_bytes(data)
-    logger.info("Update {} downloaded and verified: {}", tag, path)
-    return Update(tag, path, digest)
+    logger.info("Update {} downloaded: {}", tag, path)
+    return Update(tag, path)
 
 
 def discard(update: Update) -> None:
@@ -242,9 +253,11 @@ def check() -> Update | None:
 
 
 def install_command(update: Update) -> list[str]:
-    """Command that checks the package again as root and installs it."""
-    return ["pkexec", "/bin/sh", "-c", ROOT_INSTALL_SCRIPT, "sh",
-            str(update.package), update.sha256, python_version(update.tag)]
+    """Run the fixed root helper on the downloaded files."""
+    folder = update.package.parent
+    return ["pkexec", str(HELPER), str(update.package),
+            str(folder / CHECKSUM_FILE), str(folder / SIGNATURE_FILE),
+            update.tag]
 
 
 def install_and_restart(update: Update) -> None:

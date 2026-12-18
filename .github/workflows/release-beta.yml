@@ -171,6 +171,24 @@ jobs:
             --exclude='build' --exclude='*.egg-info' linux \
             protocol/fixtures/dock_battery_replies.json LICENSE
           (cd release && sha256sum * > ajazz-linux-SHA256SUMS)
+      - name: Sign the Linux checksum list for automatic updates
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          # The tray installs an update only when this signature matches
+          # the public key in packaging/release-signers.
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::Secret RELEASE_SIGNING_KEY is missing; see docs/UPDATE_CHECKER.md."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/release-key"
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key")
+          ssh-keygen -q -Y sign -f "$key" -n ajazz-release release/ajazz-linux-SHA256SUMS
+          rm -f "$key"
+          ssh-keygen -Y verify -f packaging/release-signers -I ajazz-release \
+            -n ajazz-release -s release/ajazz-linux-SHA256SUMS.sig \
+            < release/ajazz-linux-SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: linux-release
@@ -282,6 +300,7 @@ jobs:
             io.github.isentinel.AjazzLinux.yml
             ajazz-linux-source.tar.gz
             ajazz-linux-SHA256SUMS
+            ajazz-linux-SHA256SUMS.sig
           )
           if [ -f dist/release/ajazz-linux.flatpak ]; then
             (cd dist/release && sha256sum ajazz-linux.flatpak > ajazz-linux.flatpak.sha256)

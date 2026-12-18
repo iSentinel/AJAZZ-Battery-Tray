@@ -19,9 +19,13 @@ nobody else can change it at that moment, so a file swapped after the
 first check is refused:
 - Windows opens the file so other programs cannot change it, checks the
   SHA-256 again and uses only that open copy.
-- Linux runs the install step as root: it copies the package into a new
-  root-only folder, checks SHA-256, package name and version there, and
-  only then calls `apt-get`.
+- Linux runs only the fixed helper `/usr/libexec/ajazz-linux/install-update`
+  as root (installed and owned by the package, allowed by its own polkit
+  rule). It copies the files into a new root-only folder, checks the
+  **release signature** against the public key in
+  `/usr/share/ajazz-linux/release-signers`, then SHA-256, package name,
+  version for the tag and that the version is newer, and only then calls
+  `apt-get`.
 - macOS checks the unpacked app's bundle ID, `AJAZZReleaseTag` and code
   seal (`codesign --verify --deep --strict`) before offering it.
 
@@ -33,10 +37,14 @@ first check is refused:
 - Portable copy: the running EXE is renamed to `AJAZZBatteryTray.exe.old`
   (the backup), the checked new file is written in its place and started
   with `--after-update <old process id>`. If writing or starting fails, the
-  old EXE is put back. The new copy waits for the old one to close and
-  deletes the backup only after its tray has started. If the new version
-  ever fails to start, rename `AJAZZBatteryTray.exe.old` back by hand.
-  The folder must be writable.
+  old EXE is put back. An existing backup is never deleted by an update;
+  the update is refused instead.
+- The new copy waits for the old one to close. Its start counts as
+  confirmed after it has run for 10 seconds; only then is the backup
+  deleted. If it fails before that, it renames itself to `.failed`, puts
+  the backup back and starts the old version.
+- A setup that does not start (for example, the Windows permission prompt
+  was declined) is reported as an error; the tray keeps running.
 - Downloads go to a new folder with a random name under
   `%LOCALAPPDATA%\AJAZZBatteryTray\updates`, deleted when the update is
   declined or fails. Only HTTPS
@@ -57,9 +65,10 @@ first check is refused:
   `AJAZZBatteryTray-macOS-universal.sha256` and unpacks it with `ditto`.
 - After **Restart now** `update-helper.sh` (copied out of the bundle
   first) waits for the tray to quit, moves the old app into a new backup
-  folder with a random name, moves the new app in and opens it. If the
-  move or the start fails, the old app is put back and opened. The backup
-  is deleted only after the new app was opened.
+  folder with a random name, moves the new app in and opens it. The new
+  app must still be running 5 seconds later. If the move, the start or
+  this check fails, the old app is put back and opened. The backup is
+  deleted only after the check passed.
 - Size limits: 4 MiB release list, 1 KiB checksum file, 100 MiB ZIP. The
   temporary download folder is deleted on decline or failure.
 - The app folder must be writable. If the app runs straight from Downloads
@@ -85,6 +94,22 @@ first check is refused:
 - Downloads go to a new private folder under `~/.cache/ajazz-linux/updates`
   and are deleted after the install, on decline or on failure.
 
+## Release signing key (Linux)
+
+The release workflow signs `ajazz-linux-SHA256SUMS` with the secret
+`RELEASE_SIGNING_KEY` (`ssh-keygen -Y sign`, namespace `ajazz-release`)
+and publishes `ajazz-linux-SHA256SUMS.sig`. It fails without the secret
+and checks the signature against `linux/packaging/release-signers`.
+Current key fingerprint: `SHA256:t6BT7j+c4JJoN8GwD+mp1q6k/29PwG1vUpEIaqWnhh0`.
+
+To change the key: create a new one with
+`ssh-keygen -t ed25519 -C ajazz-release -N "" -f ajazz-release`, store the
+private file with `gh secret set RELEASE_SIGNING_KEY < ajazz-release`, and
+replace the key line in `linux/packaging/release-signers` with
+`ajazz-release namespaces="ajazz-release" <contents of ajazz-release.pub>`.
+Installed versions trust only the key they shipped with, so after a key
+change the next version must be installed by hand once.
+
 ## Tests of the failure paths
 - Windows (shared test project): launch failure, missing process and a
   file changed after the check all restore the old EXE; a successful swap
@@ -94,8 +119,21 @@ first check is refused:
   `apt-get`/`dpkg-deb`; a changed file or another package name is refused.
 - macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
   rollback after a failed start or move, and backup cleanup.
-- Not yet covered: a real Inno Setup install with `/relaunch=1`, and real
-  installs on physical machines.
+- End-to-end in CI, from an older build to the current one:
+  - Windows (`tools/Test-WindowsUpdate.ps1`): portable upgrade with a
+    confirmed start and deleted backup; rollback when the new copy fails
+    before confirming; setup upgrade from an older installer with
+    `/relaunch=1`, new version still running after 20 s; a setup blocked by
+    the running tray fails and leaves the installed version working;
+    uninstall exit code.
+  - macOS (`macos/test-update-e2e.sh`): real apps in a test Applications
+    folder; upgrade keeps the new version running; a new version that quits
+    at once is rolled back and the old one runs again.
+  - Linux (`linux/packaging/test-upgrade.sh`): real packages and a test key;
+    changed package and foreign signature refused, upgrade works, downgrade
+    refused, a failing package install keeps the working version.
+- Not covered: the download from GitHub inside these tests, the password
+  dialogs (UAC, polkit), and installs on physical machines.
 
 ## Not covered
 - The High Sierra edition is a separate app with its own releases and does
