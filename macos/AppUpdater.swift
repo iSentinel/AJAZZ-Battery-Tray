@@ -46,6 +46,9 @@ enum UpdateRules {
     /// The single release file published for macOS.
     static let zipName = "AJAZZBatteryTray-macOS-universal.zip"
     static let checksumName = "AJAZZBatteryTray-macOS-universal.sha256"
+    /// Publisher signature of the checksum file, made with the project's
+    /// release key (see docs/UPDATE_CHECKER.md).
+    static let signatureName = "AJAZZBatteryTray-macOS-universal.sha256.sig"
 
     /// One release entry from the GitHub list.
     struct Entry: Decodable {
@@ -83,9 +86,79 @@ enum UpdateRules {
     }
 }
 
-/// Carries one download answer out of the network callback.
-private final class DownloadResult: @unchecked Sendable {
-    var outcome: Result<Data, Error> = .failure(AppUpdater.UpdateError.httpFailure)
+/// Downloads one address into memory and stops as soon as the answer
+/// grows past the size limit, so a too large answer is never kept in full.
+/// All callbacks run one after another on the session's own queue.
+private final class LimitedDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    private let done = DispatchSemaphore(value: 0)
+    private var data = Data()
+    private var failure: Error?
+
+    init(limit: Int) { self.limit = limit }
+
+    /// Start the request and wait for the end (background thread only).
+    func run(_ request: URLRequest) throws -> Data {
+        // A private session without cookies or stored logins.
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        session.dataTask(with: request).resume()
+        done.wait()
+        session.finishTasksAndInvalidate()
+        if let failure = failure { throw failure }
+        return data
+    }
+
+    /// Refuse a failed answer, or one that announces a size above the limit.
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
+                    didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        if (response as? HTTPURLResponse)?.statusCode != 200 {
+            failure = AppUpdater.UpdateError.httpFailure
+        } else if response.expectedContentLength > Int64(limit) {
+            failure = AppUpdater.UpdateError.tooLarge
+        }
+        completionHandler(failure == nil ? .allow : .cancel)
+    }
+
+    /// Keep each received piece; stop at once when the limit would be passed.
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive piece: Data) {
+        guard data.count + piece.count <= limit else {
+            failure = AppUpdater.UpdateError.tooLarge
+            dataTask.cancel()
+            return
+        }
+        data.append(piece)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didCompleteWithError error: Error?) {
+        if failure == nil, let error = error { failure = error }
+        done.signal()
+    }
+}
+
+/// Lets the settings switch stop an automatic check that is already running.
+/// Read from the background check, changed on the main thread.
+private final class CheckToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stopped = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
+    }
+
+    func cancel() {
+        lock.lock()
+        stopped = true
+        lock.unlock()
+    }
+
+    /// Stop the background work here if the check was cancelled.
+    func stopIfCancelled() throws {
+        if isCancelled { throw AppUpdater.UpdateError.cancelled }
+    }
 }
 
 /// Checks GitHub releases, downloads a newer macOS build, verifies it and,
@@ -99,9 +172,12 @@ final class AppUpdater {
     // Size limits for the release list, the checksum file and the ZIP.
     private static let listLimit = 4 * 1024 * 1024
     private static let manifestLimit = 1024
+    private static let signatureLimit = 4096
     private static let archiveLimit = 100 * 1024 * 1024
     private var timer: Timer?
     private var busy = false
+    /// The automatic check running now, if any; turning checks off cancels it.
+    private var automaticCheck: CheckToken?
 
     /// A verified new version waiting in its own temporary folder.
     struct Download {
@@ -128,6 +204,9 @@ final class AppUpdater {
     func schedule() {
         timer?.invalidate()
         timer = nil
+        // A running automatic check is stopped; its result is thrown away.
+        automaticCheck?.cancel()
+        automaticCheck = nil
         guard automaticChecks else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in
             self?.check(manual: false)
@@ -143,16 +222,26 @@ final class AppUpdater {
     func check(manual: Bool) {
         guard !busy, let installed = ReleaseTag(Self.installedTag) else { return }
         busy = true
+        let token = CheckToken()
+        if !manual { automaticCheck = token }
         DispatchQueue.global(qos: .utility).async {
-            let result = Result { try Self.findAndDownload(after: installed) }
+            let result = Result { try Self.findAndDownload(after: installed, token: token) }
             DispatchQueue.main.async { [weak self] in
                 self?.busy = false
-                self?.finish(result, manual: manual)
+                self?.finish(result, manual: manual, token: token)
             }
         }
     }
 
-    private func finish(_ result: Result<Download?, Error>, manual: Bool) {
+    private func finish(_ result: Result<Download?, Error>, manual: Bool, token: CheckToken) {
+        if !manual { automaticCheck = nil }
+        if token.isCancelled {
+            // Automatic checks were turned off meanwhile: show nothing, keep nothing.
+            if case .success(let found?) = result {
+                try? FileManager.default.removeItem(at: found.folder)
+            }
+            return
+        }
         switch result {
         case .success(let found?):
             offerRestart(found)
@@ -165,34 +254,47 @@ final class AppUpdater {
     }
 
     /// Background step: find a newer tag, then download and verify it.
-    private static func findAndDownload(after installed: ReleaseTag) throws -> Download? {
+    private static func findAndDownload(after installed: ReleaseTag,
+                                        token: CheckToken) throws -> Download? {
         let list = try download(releasesApi, limit: listLimit)
+        try token.stopIfCancelled()
         let entries = try JSONDecoder().decode([UpdateRules.Entry].self, from: list)
         guard let tag = UpdateRules.newest(installed: installed, entries: entries) else { return nil }
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("AJAZZBatteryTray-update-\(UUID().uuidString)")
         do {
             return Download(tag: tag, folder: folder,
-                            app: try downloadAndVerify(tag: tag, into: folder))
+                            app: try downloadAndVerify(tag: tag, into: folder, token: token))
         } catch {
             try? FileManager.default.removeItem(at: folder)  // nothing is left behind
             throw error
         }
     }
 
-    /// Download the ZIP and its checksum, compare them, unpack the app and
-    /// check that it is this app, in the expected version, with an intact seal.
-    private static func downloadAndVerify(tag: String, into folder: URL) throws -> URL {
+    /// Download the checksum file and its publisher signature and check the
+    /// signature; then download the ZIP, compare it with the checksum, unpack
+    /// the app and check that it is this app, in the expected version, with
+    /// an intact seal.
+    private static func downloadAndVerify(tag: String, into folder: URL,
+                                          token: CheckToken) throws -> URL {
         let base = repository + "/releases/download/" + tag + "/"
-        let manifest = try download(base + UpdateRules.checksumName, limit: manifestLimit)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let manifest = try save(UpdateRules.checksumName, from: base, limit: manifestLimit, in: folder)
+        let signature = try save(UpdateRules.signatureName, from: base,
+                                 limit: signatureLimit, in: folder)
+        guard let signers = Bundle.main.url(forResource: "release-signers", withExtension: nil),
+              signatureIsValid(file: manifest, signature: signature, signers: signers) else {
+            throw UpdateError.badSignature
+        }
+        try token.stopIfCancelled()
         let archive = try download(base + UpdateRules.zipName, limit: archiveLimit)
         guard let expected = UpdateRules.expectedHash(
-                manifest: String(decoding: manifest, as: UTF8.self),
+                manifest: String(decoding: try Data(contentsOf: manifest), as: UTF8.self),
                 fileName: UpdateRules.zipName),
               UpdateRules.sha256(archive) == expected else {
             throw UpdateError.checksumMismatch
         }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try token.stopIfCancelled()
         let zip = folder.appendingPathComponent(UpdateRules.zipName)
         try archive.write(to: zip)
         try run("/usr/bin/ditto", ["-x", "-k", zip.path, folder.path])
@@ -212,24 +314,30 @@ final class AppUpdater {
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
     }
 
+    /// True when `signature` is a valid signature of `file` made with a key
+    /// listed in `signers` (OpenSSH signature, name and purpose
+    /// "ajazz-release"). Only the project's release key is listed there.
+    static func signatureIsValid(file: URL, signature: URL, signers: URL) -> Bool {
+        let arguments = ["-Y", "verify", "-f", signers.path, "-I", "ajazz-release",
+                         "-n", "ajazz-release", "-s", signature.path]
+        return (try? run("/usr/bin/ssh-keygen", arguments, input: file)) != nil
+    }
+
+    /// Download one file of a release into the folder and return its path.
+    private static func save(_ name: String, from base: String, limit: Int,
+                             in folder: URL) throws -> URL {
+        let file = folder.appendingPathComponent(name)
+        try download(base + name, limit: limit).write(to: file)
+        return file
+    }
+
     /// Download one address and wait for the answer (background thread only).
-    /// Answers larger than `limit` bytes are refused.
+    /// Answers larger than `limit` bytes are stopped while they arrive.
     private static func download(_ address: String, limit: Int) throws -> Data {
         guard let url = URL(string: address) else { throw UpdateError.httpFailure }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("AJAZZBatteryTray-Updater/1.0", forHTTPHeaderField: "User-Agent")
-        let box = DownloadResult()
-        let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { data, response, error in
-            if let data = data, (response as? HTTPURLResponse)?.statusCode == 200 {
-                box.outcome = data.count <= limit ? .success(data) : .failure(UpdateError.tooLarge)
-            } else if let error = error {
-                box.outcome = .failure(error)
-            }
-            done.signal()
-        }.resume()
-        done.wait()
-        return try box.outcome.get()
+        return try LimitedDownload(limit: limit).run(request)
     }
 
     /// Ask to restart; if the app folder cannot be changed, show the release page instead.
@@ -287,16 +395,20 @@ final class AppUpdater {
     }
 
     /// Run a system tool and wait for it; a non-zero exit code is an error.
-    private static func run(_ tool: String, _ arguments: [String]) throws {
+    /// `input`, when given, is passed to the tool as its standard input.
+    private static func run(_ tool: String, _ arguments: [String], input: URL? = nil) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: tool)
         process.arguments = arguments
+        if let input = input {
+            process.standardInput = try FileHandle(forReadingFrom: input)
+        }
         try process.run()
         process.waitUntilExit()
         if process.terminationStatus != 0 { throw UpdateError.badArchive }
     }
 
     enum UpdateError: Error {
-        case httpFailure, tooLarge, checksumMismatch, badArchive
+        case httpFailure, tooLarge, checksumMismatch, badArchive, badSignature, cancelled
     }
 }

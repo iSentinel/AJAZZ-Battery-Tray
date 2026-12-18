@@ -8,7 +8,9 @@
   tray; portable copies replace their own EXE. Checks are on by default, and
   beta builds follow the beta channel by default.
 - macOS: new **Check for updates...** menu item and **Automatically check
-  for updates** setting; the release tag is stored in Info.plist.
+  for updates** setting; the release tag is stored in Info.plist. The
+  checksum file of each release is signed with the project's release key,
+  and the app installs only a release with a valid signature.
 
 ## Unreleased — guarded DPI and polling-rate research
 - Document GET-side vendor candidates for DPI stages, active profile,
