@@ -76,17 +76,25 @@ jobs:
           $setup = (Resolve-Path 'dist/installer/AJAZZBatteryTray-Setup-win-x64.exe').Path
           $common = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CLOSEAPPLICATIONS')
           function Count-Tray { @(Get-Process AJAZZBatteryTray -ErrorAction SilentlyContinue).Count }
-          $p = Start-Process $setup -ArgumentList $common -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Plain silent install failed: $($p.ExitCode)" }
+          # WaitForExit waits for setup only; "Start-Process -Wait" would also
+          # wait for the relaunched tray, which keeps running.
+          function Run-Setup($arguments) {
+            $process = Start-Process $setup -ArgumentList $arguments -PassThru
+            if (-not $process.WaitForExit(300000)) { throw 'Setup did not finish in 5 minutes' }
+            $process.ExitCode
+          }
+          $code = Run-Setup $common
+          if ($code -ne 0) { throw "Plain silent install failed: $code" }
           Start-Sleep -Seconds 5
           if ((Count-Tray) -ne 0) { throw 'Tray started without /relaunch=1' }
-          $p = Start-Process $setup -ArgumentList ($common + '/relaunch=1') -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Update install failed: $($p.ExitCode)" }
+          $code = Run-Setup ($common + '/relaunch=1')
+          if ($code -ne 0) { throw "Update install failed: $code" }
           $started = $false
           foreach ($i in 1..20) { if ((Count-Tray) -gt 0) { $started = $true; break }; Start-Sleep 1 }
           Get-Process AJAZZBatteryTray -ErrorAction SilentlyContinue | Stop-Process -Force
           $uninstaller = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray\unins000.exe'
-          Start-Process $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES') -Wait | Out-Null
+          $uninstall = Start-Process $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES') -PassThru
+          $uninstall.WaitForExit(300000) | Out-Null
           if (-not $started) { throw 'Tray was not started again after /relaunch=1' }
       - name: Verify opt-in Windows HID diagnostic watchdog
         shell: pwsh
