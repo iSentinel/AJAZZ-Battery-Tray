@@ -1,0 +1,49 @@
+# Shared protocol fixtures
+
+Versioned sample replies used to check that every decoder gives the same
+answer for the same bytes. They are test data only. A pass here is not
+proof that a real device works.
+
+## Files
+
+| File | Used by |
+| --- | --- |
+| `apex_feature_reports.v1.json` | `tests/AjazzBatteryTray.Tests` (C#) and `rust/crates/ajazz-protocol` (Rust) |
+
+## Format of `apex_feature_reports.v1.json`
+
+Top level:
+
+- `schema`, `version`: name and version of this format. Readers refuse
+  any other value.
+- `reference_parser`: the implementation whose results are expected.
+- `provenance_values`: allowed values for a case's `provenance`.
+- `cases`: list of cases.
+
+Each case:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stable, unique name such as `apex-v1-012`. Never reuse an ID. |
+| `title` | One line saying what the case checks. |
+| `bytes` | Reply bytes in hex, separated by spaces, report ID first. Empty text means an empty reply. |
+| `provenance` | `synthetic` (written by hand) or `sanitized-owner-capture` (real reply prefix with nothing that identifies a device). |
+| `origin` | Where the case came from, usually an existing test. |
+| `expected.battery_percent` | Accepted percentage, or `null` when nothing may be shown. |
+| `expected.reason` | Exact diagnostic text from the reference parser. |
+| `known_drift` | Optional. How another implementation behaves differently today. |
+
+## Adding a case
+
+1. Remove serial numbers, MAC addresses, device paths and anything else
+   that identifies a device before you add real bytes.
+2. Add the case with a new ID at the end of `cases`.
+3. Run both checks:
+
+   ```sh
+   (cd rust && cargo test --workspace --locked)
+   dotnet run -c Release --project tests/AjazzBatteryTray.Tests/AjazzBatteryTray.Tests.csproj
+   ```
+
+Changing what an existing case expects changes the decoding rules. Do it
+in its own reviewed change, together with the parser change.

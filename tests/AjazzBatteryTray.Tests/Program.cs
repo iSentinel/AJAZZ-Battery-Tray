@@ -88,6 +88,11 @@ Check("Protocol reason: zero", BatteryReportParser.DescribeWindowsFeature(new by
 Check("Protocol reason: out of range", BatteryReportParser.DescribeWindowsFeature(new byte[] { 5, 0, 0, 101 }) == "battery field out of range");
 Check("Protocol reason: accepted", BatteryReportParser.DescribeWindowsFeature(new byte[] { 5, 0, 0, 100 }) == "accepted by existing parser");
 
+// Shared fixture corpus: the Rust decoder must give the same answers.
+foreach (var fixture in AjazzBatteryTray.Tests.ProtocolFixtureReplay.Run())
+    Check($"Protocol fixture {fixture.Id}{(fixture.Error is null ? "" : ": " + fixture.Error)}",
+        fixture.Error is null);
+
 // Diagnostic paths expose descriptors only, never the private instance suffix.
 Check("AJ159 alternate receiver metadata", DiagnosticHidIdentity.FromPath(
     "hid#vid_3151&pid_4026&mi_03&col01#private-instance") ==

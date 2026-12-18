@@ -1,3 +1,16 @@
+# Resume — PROTO-01 slice 1: shared fixtures and read-only Rust decoder
+
+- New `fixtures/protocol/apex_feature_reports.v1.json`: 22 versioned
+  feature-report 05 cases taken from existing C#/Swift/ObjC tests,
+  each tagged synthetic or sanitized owner capture.
+- New isolated `rust/` workspace with `ajazz-protocol`: no I/O, no
+  unsafe, no runtime dependencies; follows BatteryReportParser.cs.
+  Rust and C# tests both replay the same corpus.
+- Drift recorded, not fixed: macOS parsers accept stripped `00 00 NN`
+  replies and reject valid F7 replies. Needs hardware evidence first.
+- No production code, CI, release or HID command changes. Rust tests
+  are not in CI yet.
+
 # Resume — beta.60 released; AJ159 physical battery acceptance open
 
 - PR #97 merged e9c1f21acee64e51b7b064a97492e434ad41b52f.
