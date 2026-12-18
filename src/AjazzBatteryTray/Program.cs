@@ -58,18 +58,38 @@ internal static class Program
     }
 
     /// <summary>
+    /// Normal start: wait until no update helper is working, then repair
+    /// what an interrupted update left. Returns false when the last update
+    /// never confirmed its start; the caller then starts the rollback helper.
+    /// </summary>
+    private static bool RepairInterruptedUpdate(string exePath)
+    {
+        using (PortableUpdate.WaitForHelpers())
+        {
+            if (UpdateInstaller.StartWasNotConfirmed(exePath))
+            {
+                FileLog.Write("WARN", "Updated version ended before confirming its start");
+                return false;
+            }
+            UpdateInstaller.CleanUpInterruptedUpdate(exePath);
+        }
+        return true;
+    }
+
+    /// <summary>
     /// Run as the update helper (a copy of this EXE in the temporary folder,
     /// see <see cref="PortableUpdate"/>) when started with a helper command.
     /// Returns false for any other command line.
     /// </summary>
     private static bool RunUpdateHelper(string[] args)
     {
-        if (args.Length != 3 || !File.Exists(args[1]) || !int.TryParse(args[2], out int processId))
+        if (args.Length < 3 || !File.Exists(args[1]) || !int.TryParse(args[2], out int processId))
             return false;
-        if (args[0] == PortableUpdate.FinishUpdateSwitch)
+        if (args[0] == PortableUpdate.FinishUpdateSwitch && args.Length == 4 &&
+            args[3].Length == 64 && args[3].All(Uri.IsHexDigit))
             Environment.ExitCode = PortableUpdate.FinishUpdate(args[1], processId,
-                Process.Start, PortableUpdate.WaitForExit);
-        else if (args[0] == PortableUpdate.FinishRollbackSwitch)
+                Convert.FromHexString(args[3]), Process.Start, PortableUpdate.WaitForExit);
+        else if (args[0] == PortableUpdate.FinishRollbackSwitch && args.Length == 3)
             PortableUpdate.FinishRollback(args[1], processId, Process.Start, PortableUpdate.WaitForExit);
         else
             return false;
@@ -89,14 +109,8 @@ internal static class Program
                 "AJAZZ Battery Tray", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
-        if (!afterUpdate && UpdateInstaller.StartWasNotConfirmed(exePath))
-        {
-            // The updated copy ended before its start was confirmed: go back.
-            FileLog.Write("WARN", "Updated version ended before confirming its start");
+        if (!afterUpdate && !RepairInterruptedUpdate(exePath))
             return false;
-        }
-        if (!afterUpdate)
-            UpdateInstaller.CleanUpInterruptedUpdate(exePath);
         ApplicationConfiguration.Initialize();
         FileLog.Write("INFO", "Application started");
         TrayAppContext context;

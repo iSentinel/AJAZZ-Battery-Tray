@@ -46,12 +46,15 @@ first check is refused:
      `AJAZZBatteryTray.exe.new`, flushes it to disk and checks it again.
   2. The tray copies itself to the temporary folder as
      `AJAZZBatteryTray-update-helper-<id>.exe`, starts that copy with
-     `--finish-update` and quits.
+     `--finish-update <EXE> <process id> <SHA-256 of the new file>` and quits.
   3. The helper waits for the tray to close, copies the old EXE to
      `AJAZZBatteryTray.exe.old` (complete on disk before the next step),
-     writes the empty marker `AJAZZBatteryTray.exe.pending` and puts the new
-     file in place of the EXE in one step (`MoveFileEx` with replace and
-     write-through). Then it starts the new version with `--after-update`.
+     writes the empty marker `AJAZZBatteryTray.exe.pending`, then opens the
+     `.new` file so that nobody else can change, move or delete it, checks
+     its SHA-256 against the sum from step 2 and moves exactly this open file
+     in place of the EXE in one step. A changed file is refused. Then it
+     starts the new version with `--after-update`; a file Windows cannot
+     start counts as a failed start.
   4. The new version confirms its start after 10 seconds by deleting the
      marker, then the backup. If it ends before that (crash, killed), the
      helper keeps it as `.failed`, puts the backup back in one step and
@@ -69,6 +72,15 @@ first check is refused:
     replacement, the EXE is still the old one): these leftovers and old
     helper copies are deleted.
 - A normal start also waits these 10 seconds before deleting a backup.
+- A working helper holds a lock (a named mutex for the Windows session).
+  A normal start waits for it before it looks at these files, so the two
+  never change them at the same time.
+- The helper commands are part of the release build, because they must
+  run there. They only ever swap the EXE with its own `.new`, `.old` and
+  `.failed` files, and `--finish-update` uses the new file only if it
+  matches the SHA-256 it was given. A program that can start the helper
+  with its own sum can also write to the portable folder directly, so this
+  does not open a new way in.
 - A setup that does not start (for example, the Windows permission prompt
   was declined) is reported as an error; the tray keeps running.
 - Downloads go to a new folder with a random name under
@@ -158,7 +170,9 @@ publishing; a release EXE that contains them stops the release.
 ## Tests of the failure paths
 - Windows (shared test project): the tray only stages the file and
   starts the helper; a changed file, a helper that does not start and an
-  existing backup are refused; the helper replaces the EXE and keeps the
+  existing backup are refused; the helper refuses a staged file changed
+  after the check and restores the old version when the new file cannot
+  be started; the helper replaces the EXE and keeps the
   backup until the start is confirmed, restores the old version after a
   failed start and keeps the old EXE when the replacement fails; each
   interrupted state is repaired at the next start; setup runs silently
@@ -175,7 +189,8 @@ publishing; a release EXE that contains them stops the release.
     the helper with a confirmed start and deleted backup; rollback when the
     new copy fails before confirming; rollback by the helper when the new
     copy is killed; rollback at the next start when the helper and the new
-    copy are both killed (power loss); a start after a copy interrupted by
+    copy are both killed (power loss); rollback when the new file is not a
+    program Windows can start; a start after a copy interrupted by
     power loss keeps the old version and removes the leftovers; setup
     upgrade from an older installer with `/relaunch=1`, new version still
     running after 20 s; a setup blocked by the running tray fails and
