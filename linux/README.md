@@ -12,8 +12,8 @@ correctly (89-100%), dock clock set correctly, Bluetooth battery read
 through BlueZ (100%). On 2026-12-18 an AJ179 APEX with its dock
 answered the battery and `info` questions (see
 `docs/AJ179_PROTOCOL.md`), on a USB cable too, and its dock clock
-was set correctly. Its dock screen and settings writes are not tested
-yet. AULA L99 is not tested yet.
+was set correctly. The dock screen, polling rate and DPI writes
+also worked on the AJ179. AULA L99 is not tested yet.
 
 ## What it does
 

@@ -60,12 +60,18 @@ battery status (`f7 ...`) back instead of its answer, most likely
 because the tray program asked for the battery at the same moment;
 the next run answered normally.
 
-## Checked by the owner
+## Checked with the owner (2026-12-18, through the dock)
 
 - Dock clock: after the tray program set it, the dock showed the
-  same time as the computer (2026-12-18).
+  same time as the computer.
+- Dock screen: `ajazz-linux screen --text "AJ179"` showed the text
+  (owner saw it); `screen --clock` brought the clock back (dock
+  answered `ac aa aa 55 55`).
+- Polling rate: `mouse --rate 1000` changed message byte 9 of `0xD3`
+  from `81` to `01`, `mouse --rate 8000` set it back to `81`.
+- DPI stage: `mouse --dpi 400,800,1200,1600,2400,3200 --stage 4` set
+  message byte 2 of `0xD4` to `03`; `--stage 6` set it back to `05`.
+- Every write was confirmed by reading the setting back on the first
+  try. At the end all answers were byte-identical to the first read.
 
-## Not checked yet on the AJ179
-
-- Dock screen picture.
-- Polling rate and DPI writes (`0x53`, `0x54`).
+Nothing on the AJ179 is known to be missing compared with the AJ159.
