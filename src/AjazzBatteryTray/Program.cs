@@ -1,6 +1,7 @@
 #if UPDATE_SELF_TEST
 using System.Security.Cryptography;
 #endif
+using System.Diagnostics;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -27,6 +28,8 @@ internal static class Program
     private static void Main(string[] args)
     {
         string exePath = Environment.ProcessPath ?? "";
+        if (RunUpdateHelper(args))
+            return;
         bool afterUpdate = args.Length > 0 && args[0] == UpdateInstaller.AfterUpdateSwitch;
         if (afterUpdate)
         {
@@ -46,14 +49,36 @@ internal static class Program
             Environment.ExitCode = WindowsHidDiagnostics.Run(args);
             return;
         }
-        // The old version may only be started after this copy released the mutex.
-        if (!RunSingleInstance(afterUpdate, exePath))
-            UpdateInstaller.RollBackFailedStart(exePath);
+        // A failed start right after an update is undone by the update helper,
+        // which is still watching. A start that finds an unconfirmed update
+        // from earlier starts the rollback helper, which waits until this
+        // copy has closed and released the mutex.
+        if (!RunSingleInstance(afterUpdate, exePath) && !afterUpdate)
+            PortableUpdate.StartHelper(exePath, PortableUpdate.FinishRollbackSwitch, Process.Start);
+    }
+
+    /// <summary>
+    /// Run as the update helper (a copy of this EXE in the temporary folder,
+    /// see <see cref="PortableUpdate"/>) when started with a helper command.
+    /// Returns false for any other command line.
+    /// </summary>
+    private static bool RunUpdateHelper(string[] args)
+    {
+        if (args.Length != 3 || !File.Exists(args[1]) || !int.TryParse(args[2], out int processId))
+            return false;
+        if (args[0] == PortableUpdate.FinishUpdateSwitch)
+            Environment.ExitCode = PortableUpdate.FinishUpdate(args[1], processId,
+                Process.Start, PortableUpdate.WaitForExit);
+        else if (args[0] == PortableUpdate.FinishRollbackSwitch)
+            PortableUpdate.FinishRollback(args[1], processId, Process.Start, PortableUpdate.WaitForExit);
+        else
+            return false;
+        return true;
     }
 
     /// <summary>
     /// Run the tray once per user. Returns false when a fresh update failed
-    /// to start, now or before it was confirmed last time; Main then rolls back.
+    /// to start, now or before it was confirmed last time.
     /// </summary>
     private static bool RunSingleInstance(bool afterUpdate, string exePath)
     {

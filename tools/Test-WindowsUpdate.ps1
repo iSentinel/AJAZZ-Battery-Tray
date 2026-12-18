@@ -5,19 +5,23 @@
 
 .DESCRIPTION
     Runs on a Windows CI machine (needs administrator rights for the setup
-    part). Nothing is downloaded or published. Five parts:
+    part). Nothing is downloaded or published. Six parts:
 
     Portable  The old EXE installs the new one through the same code the
-              tray uses (--self-test-portable-update). Checks that the new
-              version keeps running, reports the new version and deletes
-              the backup only after its start was confirmed.
+              tray uses (--self-test-portable-update): it starts the update
+              helper and quits; the helper replaces the EXE. Checks that the
+              new version keeps running, reports the new version and that
+              the backup is deleted only after its start was confirmed.
     Rollback  Same, but the new copy is told to fail before it confirms its
               start (AJAZZ_TEST_FAIL_AFTER_UPDATE=1). Checks that the old EXE
               is back, the failed file is kept as .failed and the old
               version runs again.
     Crash     Same, but the new copy is killed before it confirms its
-              start. Checks that the next normal start puts the old
-              version back and runs it.
+              start. Checks that the helper puts the old version back and
+              runs it.
+    Power     The helper and the new copy are both killed after the
+              replacement, like a power loss. Checks that the next normal
+              start puts the old version back and runs it.
     Copy      The state after a power loss while the new file was written
               (half-written .new file and marker). Checks that the next
               start keeps the old version and removes the leftovers.
@@ -51,8 +55,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Name = 'AJAZZBatteryTray'
-# The new copy confirms its start after 10 seconds; wait a little longer.
-$ConfirmWaitSeconds = 20
+# The helper replaces the EXE once the old copy has closed, and the new copy
+# confirms its start after 10 more seconds; wait a little longer.
+$ConfirmWaitSeconds = 25
 
 function Get-ProductVersion([string] $Path) {
     # "0.3.0-beta.60+commit" -> "0.3.0-beta.60"
@@ -63,9 +68,25 @@ function Get-TrayProcesses([string] $Path) {
     @(Get-Process $Name -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Path })
 }
 
+function Stop-UpdateHelpers {
+    # Helper copies run from the temporary folder as AJAZZBatteryTray-update-helper-<id>.
+    Get-Process "$Name-update-helper-*" -ErrorAction SilentlyContinue | Stop-Process -Force
+}
+
 function Stop-AllTrays {
+    Stop-UpdateHelpers
     Get-Process $Name -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
+}
+
+function Wait-ForNewVersion([string] $Exe) {
+    # Wait until the helper has put the new EXE in place and started it.
+    $newVersion = Get-ProductVersion $NewExe
+    for ($i = 0; $i -lt 60; $i++) {
+        if ((Get-ProductVersion $Exe) -eq $newVersion -and (Get-TrayProcesses $Exe).Count -eq 1) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "FAIL: new version did not start from $Exe"
 }
 
 function Assert-True([bool] $Condition, [string] $Message) {
@@ -138,18 +159,37 @@ function Test-PortableCrashRecovery {
     $exe = Join-Path $dir "$Name.exe"
     $code = Invoke-Program $exe @('--self-test-portable-update', (Join-Path $dir 'new-version.exe'))
     Assert-True ($code -eq 0) "old portable copy applied the update before a crash (exit code: $code)"
-    # Kill the new copy abruptly before it confirms its start (10 s).
-    Start-Sleep -Seconds 3
+    # Kill the new copy abruptly before it confirms its start (10 s);
+    # the helper is still watching and must put the old version back.
+    Wait-ForNewVersion $exe
     Get-TrayProcesses $exe | Stop-Process -Force
-    Start-Sleep -Seconds 1
-    Assert-True (Test-Path "$exe.pending") 'unconfirmed start is still marked after the crash'
-    # The next normal start notices the unconfirmed update and goes back.
-    Start-Process -FilePath $exe | Out-Null
-    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Start-Sleep -Seconds 5
     Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored after a crash'
     Assert-True ((Get-ProductVersion "$exe.failed") -eq (Get-ProductVersion $NewExe)) 'crashed new EXE kept as .failed'
     Assert-True (-not (Test-Path "$exe.pending")) 'crash marker removed after rollback'
     Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'old version runs again after a crash'
+    Stop-AllTrays
+}
+
+function Test-PortablePowerLoss {
+    $dir = New-PortableFolder
+    $exe = Join-Path $dir "$Name.exe"
+    $code = Invoke-Program $exe @('--self-test-portable-update', (Join-Path $dir 'new-version.exe'))
+    Assert-True ($code -eq 0) "old portable copy applied the update before a power loss (exit code: $code)"
+    # Like a power loss: the helper and the new copy both stop at once,
+    # after the replacement and before the start was confirmed.
+    Wait-ForNewVersion $exe
+    Stop-UpdateHelpers
+    Get-TrayProcesses $exe | Stop-Process -Force
+    Start-Sleep -Seconds 1
+    Assert-True ((Test-Path "$exe.pending") -and (Test-Path "$exe.old")) 'marker and backup still there after the power loss'
+    # The next normal start notices the unconfirmed update and goes back.
+    Start-Process -FilePath $exe | Out-Null
+    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored at the next start'
+    Assert-True ((Get-ProductVersion "$exe.failed") -eq (Get-ProductVersion $NewExe)) 'unconfirmed new EXE kept as .failed'
+    Assert-True (-not (Test-Path "$exe.pending")) 'marker removed after rollback at the next start'
+    Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'old version runs after the power loss'
     Stop-AllTrays
 }
 
@@ -204,6 +244,7 @@ Stop-AllTrays
 Test-PortableUpgrade
 Test-PortableRollback
 Test-PortableCrashRecovery
+Test-PortablePowerLoss
 Test-PortableInterruptedCopy
 if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
 Write-Host 'PASS: Windows update end-to-end tests'
