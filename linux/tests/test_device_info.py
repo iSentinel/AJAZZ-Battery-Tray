@@ -72,6 +72,41 @@ class InfoAnswerTests(unittest.TestCase):
         return device_info.parse_info_reply(
             command, answer(command, fields)).text
 
+    def test_identity_names_known_models(self):
+        # Real answers: AJ159 on a cable, AJ179 through its dock.
+        aj159 = captured(bytes.fromhex("8f db 06 00 00 06 00 70"))
+        aj179 = captured(bytes.fromhex("8f 3c 07 00 00 05 00 70"))
+        self.assertEqual(
+            device_info.parse_info_reply(0x8F, aj159).text,
+            "AJ159 APEX (model 0x06DB); bytes db 06 00 00 06 00")
+        self.assertEqual(
+            device_info.parse_info_reply(0x8F, aj179).text,
+            "AJ179 APEX (model 0x073C); bytes 3c 07 00 00 05 00")
+
+    def test_identity_unknown_model(self):
+        text = self.parse(0x8F, {1: 0x34, 2: 0x12, 5: 0x01})
+        self.assertEqual(text, "unknown model (model 0x1234); "
+                               "bytes 34 12 00 00 01 00")
+
+    def test_aj179_dock_answers(self):
+        # Answers of the AJ179 through its dock, 2026-12-18.
+        options = captured(bytes.fromhex(
+            "d3 00 00 00 00 00 00 2c 00 81 02 00 00 00 0c 01"
+            "01 00 00 00 00 00 00 00 03 03 04 07 00 00 00 00"
+            "00 00 00 00 00 00 00 00 14 00 00 00 14 00 00 00"
+            "00 00 64 64 01 00"))
+        dpi = captured(bytes.fromhex(
+            "d4 00 05 06 00 00 00 2b 90 01 20 03 b0 04 40 06"
+            "60 09 80 0c"))
+        self.assertEqual(
+            device_info.parse_info_reply(0xD3, options).text,
+            "polling rate 8000 Hz; ultra-fast mode off (unconfirmed); "
+            "sleep timers 2.4 GHz 20/0, BT 20/0 (unit unconfirmed); "
+            "lift-off 2 mm")
+        self.assertEqual(
+            device_info.parse_info_reply(0xD4, dpi).text,
+            "stage 6 of 6: 400, 800, 1200, 1600, 2400, 3200")
+
     def test_firmware(self):
         self.assertEqual(self.parse(0x80, {1: 0x02, 2: 0x03}), "3.02")
 

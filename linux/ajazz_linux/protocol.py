@@ -68,6 +68,16 @@ INFO_COMMANDS = {
     0xD3: "mouse options",
     0xD4: "DPI table",
 }
+# Mouse model number: bytes 1..2 of the 0x8F "device identity" answer,
+# a 2-byte number stored low byte first. Each model answers with its
+# own number, through the dock and (for the AJ159) on a cable too:
+# AJ159 "8f db 06 ..." (2026-12-13), AJ179 "8f 3c 07 ..." (2026-12-18).
+# The dock's USB revision is not used for this: it belongs to the
+# dock, not to the mouse paired with it.
+MOUSE_MODELS = {
+    0x06DB: "AJ159 APEX",
+    0x073C: "AJ179 APEX",
+}
 # Dock screen picture upload (official Windows program, USB capture):
 # a header with the size and the screen rectangle, then data frames.
 PICTURE_HEADER_COMMAND = 0xA5
