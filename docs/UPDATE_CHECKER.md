@@ -39,37 +39,36 @@ first check is refused:
   `AJAZZBatteryTray-Setup-win-x64.exe /VERYSILENT ... /relaunch=1`.
   Windows asks for administrator permission, the setup closes the tray,
   installs the new version and starts it again.
-- Portable copy, in this order, so that an interruption at any moment
-  (crash, killed process, power loss) can be repaired:
-  1. The checked new file is written in full next to the EXE as
-     `AJAZZBatteryTray.exe.new`, flushed to disk and checked again.
-  2. An empty marker `AJAZZBatteryTray.exe.pending` is written: an update
-     is in progress.
-  3. The files are swapped with two renames: the running EXE becomes
-     `AJAZZBatteryTray.exe.old` (the backup), then the new file becomes
-     `AJAZZBatteryTray.exe`. Each rename is done in one step by the file
-     system. A running EXE can be renamed but not overwritten, so Windows
-     cannot replace it in a single step. The new copy is started with
-     `--after-update <old process id>`.
-  If starting fails, the old EXE is put back the same way. An existing
-  backup is never deleted by an update; the update is refused instead.
-- The new copy waits for the old one to close. Its start counts as
-  confirmed after it has run for 10 seconds; only then are the backup and
-  the marker deleted. A normal start also waits these 10 seconds before
-  deleting a backup.
-- If it fails before that, it keeps itself as `.failed`, puts the backup
-  back and starts the old version.
-- Repair at the next normal start:
-  - marker and backup found (the new copy crashed or was killed before
-    confirming): the new file is kept as `.failed`, the backup is put back
-    and started;
-  - a `.new` file or a marker without a backup (the update stopped before
-    the swap, the EXE is still the old one): these leftovers are deleted.
-- A stop exactly between the two renames (power loss in that moment)
-  leaves no `AJAZZBatteryTray.exe` at all, so nothing can start to repair
-  it. The old version is then `AJAZZBatteryTray.exe.old` and the new one
-  `AJAZZBatteryTray.exe.new`; rename either back to `AJAZZBatteryTray.exe`
-  by hand.
+- Portable copy: a running EXE cannot be overwritten, so the file is
+  replaced by a separate helper after the tray has closed. The EXE is
+  never missing at any moment:
+  1. The tray writes the checked new file in full next to the EXE as
+     `AJAZZBatteryTray.exe.new`, flushes it to disk and checks it again.
+  2. The tray copies itself to the temporary folder as
+     `AJAZZBatteryTray-update-helper-<id>.exe`, starts that copy with
+     `--finish-update` and quits.
+  3. The helper waits for the tray to close, copies the old EXE to
+     `AJAZZBatteryTray.exe.old` (complete on disk before the next step),
+     writes the empty marker `AJAZZBatteryTray.exe.pending` and puts the new
+     file in place of the EXE in one step (`MoveFileEx` with replace and
+     write-through). Then it starts the new version with `--after-update`.
+  4. The new version confirms its start after 10 seconds by deleting the
+     marker, then the backup. If it ends before that (crash, killed), the
+     helper keeps it as `.failed`, puts the backup back in one step and
+     starts the old version.
+  If the replacement fails, the old EXE is unchanged; the helper removes
+  the backup, marker and `.new` file and starts the old version again. An
+  existing backup is never deleted by an update; the update is refused.
+- Repair at the next normal start, for example after a power loss that
+  stopped the helper:
+  - marker and backup found (the new version never confirmed): the tray
+    starts the helper with `--finish-rollback`, which waits for the tray to
+    close, keeps the new file as `.failed` and puts the backup back in one
+    step;
+  - a `.new` file or a marker without a backup (stopped before the
+    replacement, the EXE is still the old one): these leftovers and old
+    helper copies are deleted.
+- A normal start also waits these 10 seconds before deleting a backup.
 - A setup that does not start (for example, the Windows permission prompt
   was declined) is reported as an error; the tray keeps running.
 - Downloads go to a new folder with a random name under
@@ -157,10 +156,13 @@ checks the EXE in the CI build and in the release workflow before
 publishing; a release EXE that contains them stops the release.
 
 ## Tests of the failure paths
-- Windows (shared test project): launch failure, missing process and a
-  file changed after the check all restore the old EXE; a successful swap
-  keeps the backup until the start is confirmed; setup runs silently with
-  `/relaunch=1`.
+- Windows (shared test project): the tray only stages the file and
+  starts the helper; a changed file, a helper that does not start and an
+  existing backup are refused; the helper replaces the EXE and keeps the
+  backup until the start is confirmed, restores the old version after a
+  failed start and keeps the old EXE when the replacement fails; each
+  interrupted state is repaired at the next start; setup runs silently
+  with `/relaunch=1`.
 - Linux (`tests/test_updater.py`): the root step runs with stand-in
   `apt-get`/`dpkg-deb`; a changed file or another package name is refused.
 - macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
@@ -169,14 +171,15 @@ publishing; a release EXE that contains them stops the release.
   changed one or one signed with another key is refused, and that
   cancelling stops a download from a local server that never answers.
 - End-to-end in CI, from an older build to the current one:
-  - Windows (`tools/Test-WindowsUpdate.ps1`): portable upgrade with a
-    confirmed start and deleted backup; rollback when the new copy fails
-    before confirming; rollback at the next start after the new copy was
-    killed before confirming; a start after a copy interrupted by power
-    loss keeps the old version and removes the leftovers; setup upgrade from an older installer with
-    `/relaunch=1`, new version still running after 20 s; a setup blocked by
-    the running tray fails and leaves the installed version working;
-    uninstall exit code.
+  - Windows (`tools/Test-WindowsUpdate.ps1`): portable upgrade through
+    the helper with a confirmed start and deleted backup; rollback when the
+    new copy fails before confirming; rollback by the helper when the new
+    copy is killed; rollback at the next start when the helper and the new
+    copy are both killed (power loss); a start after a copy interrupted by
+    power loss keeps the old version and removes the leftovers; setup
+    upgrade from an older installer with `/relaunch=1`, new version still
+    running after 20 s; a setup blocked by the running tray fails and
+    leaves the installed version working; uninstall exit code.
   - macOS (`macos/test-update-e2e.sh`): real apps in a test Applications
     folder; upgrade keeps the new version running; a new version that quits
     at once is rolled back and the old one runs again.

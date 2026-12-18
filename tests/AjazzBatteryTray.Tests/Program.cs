@@ -1283,7 +1283,8 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Check("Update removes the old portable file", leftoverRemoved);
 }
 
-// Update installer: check the file again before use and roll back failures.
+// Update installer: check the file again before use, replace the portable
+// EXE only from the helper, and repair every interrupted state.
 {
     string folder = Path.Combine(Path.GetTempPath(), "ajazz-apply-test-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(folder);
@@ -1292,113 +1293,140 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     byte[] newBytes = System.Text.Encoding.UTF8.GetBytes("new version");
     byte[] hash = System.Security.Cryptography.SHA256.HashData(newBytes);
     var update = new UpdateInstaller.PreparedUpdate("v9.0.0", artifact, false, hash);
+    string Read(string suffix) => File.Exists(exe + suffix) ? File.ReadAllText(exe + suffix) : "";
+    bool Missing(string suffix) => !File.Exists(exe + suffix);
     void Reset()
     {
         File.WriteAllText(exe, "old version");
         File.WriteAllBytes(artifact, newBytes);
-        File.Delete(exe + UpdateInstaller.LeftoverSuffix);
-        File.Delete(exe + UpdateInstaller.PendingSuffix);
-        File.Delete(exe + UpdateInstaller.StagedSuffix);
+        foreach (string suffix in new[] { UpdateInstaller.LeftoverSuffix, UpdateInstaller.PendingSuffix,
+                     UpdateInstaller.StagedSuffix, UpdateInstaller.FailedSuffix })
+            File.Delete(exe + suffix);
     }
     bool Throws(Action action)
     {
         try { action(); return false; }
         catch (Exception) { return true; }
     }
+    void NoWait(int processId) { }
+    var started = new List<System.Diagnostics.ProcessStartInfo>();
+    System.Diagnostics.Process? Running(System.Diagnostics.ProcessStartInfo info)
+    {
+        started.Add(info);
+        return System.Diagnostics.Process.GetCurrentProcess(); // never ends during the test
+    }
+    System.Diagnostics.Process? Crashing(System.Diagnostics.ProcessStartInfo info)
+    {
+        started.Add(info);
+        return null; // the started program ended at once
+    }
+
+    // The tray only stages the file and starts the helper; the EXE is untouched.
+    Reset();
+    started.Clear();
+    bool exits = UpdateInstaller.Apply(update, exe, Running);
+    Check("Update stages the new file and starts a helper copy, EXE unchanged",
+        exits && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
+        started.Count == 1 && started[0].ArgumentList[0] == PortableUpdate.FinishUpdateSwitch &&
+        started[0].ArgumentList[1] == exe && File.ReadAllText(started[0].FileName) == "old version");
+    File.Delete(started[0].FileName);
 
     Reset();
-    bool launchFailure = Throws(() => UpdateInstaller.Apply(update, exe,
-        _ => throw new System.ComponentModel.Win32Exception(2)));
-    Check("Update launch failure restores the old program", launchFailure &&
-        File.ReadAllText(exe) == "old version" && !File.Exists(exe + UpdateInstaller.LeftoverSuffix) &&
-        !File.Exists(exe + UpdateInstaller.PendingSuffix) && !File.Exists(exe + UpdateInstaller.StagedSuffix));
-
-    Reset();
-    bool noProcess = Throws(() => UpdateInstaller.Apply(update, exe, _ => null));
-    Check("Update without a started process restores the old program",
-        noProcess && File.ReadAllText(exe) == "old version");
+    bool noHelper = Throws(() => UpdateInstaller.Apply(update, exe, Crashing));
+    Check("Update refuses when the helper does not start", noHelper && Read("") == "old version");
 
     Reset();
     File.WriteAllText(artifact, "replaced after check");
-    bool tampered = Throws(() => UpdateInstaller.Apply(update, exe, _ => null));
     Check("Update file changed after verification is refused",
-        tampered && File.ReadAllText(exe) == "old version");
-
-    Reset();
-    System.Diagnostics.ProcessStartInfo? started = null;
-    bool exits = UpdateInstaller.Apply(update, exe, info => { started = info;
-        return System.Diagnostics.Process.GetCurrentProcess(); });
-    Check("Update swaps portable program and keeps a backup", exits &&
-        File.ReadAllText(exe) == "new version" &&
-        File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "old version" &&
-        started?.Arguments.StartsWith(UpdateInstaller.AfterUpdateSwitch) == true);
-    Check("Update start counts as unconfirmed until the new copy confirms it",
-        UpdateInstaller.StartWasNotConfirmed(exe) && !File.Exists(exe + UpdateInstaller.StagedSuffix));
-    UpdateInstaller.RemoveLeftover(exe);
-    Check("Update backup is removed after a confirmed start",
-        !File.Exists(exe + UpdateInstaller.LeftoverSuffix) &&
-        !UpdateInstaller.StartWasNotConfirmed(exe));
+        Throws(() => UpdateInstaller.Apply(update, exe, Running)) && Missing(UpdateInstaller.StagedSuffix));
 
     Reset();
     File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "older backup");
-    bool keptBackup = Throws(() => UpdateInstaller.Apply(update, exe,
-        _ => System.Diagnostics.Process.GetCurrentProcess()));
-    Check("Update never deletes an existing backup", keptBackup &&
-        File.ReadAllText(exe + UpdateInstaller.LeftoverSuffix) == "older backup" &&
-        File.ReadAllText(exe) == "old version");
+    Check("Update never deletes an existing backup",
+        Throws(() => UpdateInstaller.Apply(update, exe, Running)) &&
+        Read(UpdateInstaller.LeftoverSuffix) == "older backup" && Read("") == "old version");
 
+    // Helper: the new version confirms its start by deleting the marker.
     Reset();
-    UpdateInstaller.Apply(update, exe, _ => System.Diagnostics.Process.GetCurrentProcess());
-    System.Diagnostics.ProcessStartInfo? restarted = null;
-    bool restoredOld = UpdateInstaller.RollBackFailedStart(exe, info => { restarted = info; return null; });
-    Check("Update failed start restores and restarts the old version", restoredOld &&
-        File.ReadAllText(exe) == "old version" &&
-        File.ReadAllText(exe + UpdateInstaller.FailedSuffix) == "new version" &&
-        !File.Exists(exe + UpdateInstaller.LeftoverSuffix) && restarted?.FileName == exe &&
-        restarted.Arguments == "" && !File.Exists(exe + UpdateInstaller.PendingSuffix));
-    Check("Update rollback without backup does nothing",
-        !UpdateInstaller.RollBackFailedStart(exe, _ => null) && File.ReadAllText(exe) == "old version");
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int confirmed = PortableUpdate.FinishUpdate(exe, 1, info =>
+    {
+        started.Add(info);
+        bool replaced = Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" &&
+            !Missing(UpdateInstaller.PendingSuffix);
+        if (replaced) UpdateInstaller.RemoveLeftover(exe);
+        return System.Diagnostics.Process.GetCurrentProcess();
+    }, NoWait);
+    Check("Update helper replaces the EXE in one step and keeps the backup until confirmed",
+        confirmed == 0 && Read("") == "new version" && Missing(UpdateInstaller.LeftoverSuffix) &&
+        Missing(UpdateInstaller.StagedSuffix) && started.Count == 1 &&
+        started[0].ArgumentList[0] == UpdateInstaller.AfterUpdateSwitch);
 
-    // Interrupted before the swap: the EXE is still the old one.
+    // Helper: the new version ends before confirming.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int failedStart = PortableUpdate.FinishUpdate(exe, 1, Crashing, NoWait);
+    Check("Update helper restores and restarts the old version after a failed start",
+        failedStart == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
+        started.Count == 2 && started[1].FileName == exe && started[1].ArgumentList.Count == 0);
+
+    // Helper: the replacement itself fails (here: the staged file is gone).
+    Reset();
+    started.Clear();
+    int notReplaced = PortableUpdate.FinishUpdate(exe, 1, Running, NoWait);
+    Check("Update helper keeps the old EXE when the replacement fails",
+        notReplaced == 1 && Read("") == "old version" && Missing(UpdateInstaller.LeftoverSuffix) &&
+        Missing(UpdateInstaller.PendingSuffix) && started.Count == 1 && started[0].ArgumentList.Count == 0);
+
+    // Stopped before the replacement: the EXE is still the old one.
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "half written");
     File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
-    bool rollBackBeforeSwap = UpdateInstaller.StartWasNotConfirmed(exe);
+    bool rollBackBefore = UpdateInstaller.StartWasNotConfirmed(exe);
     UpdateInstaller.CleanUpInterruptedUpdate(exe);
-    Check("Update interrupted before the swap keeps the old program and cleans up",
-        !rollBackBeforeSwap && File.ReadAllText(exe) == "old version" &&
-        !File.Exists(exe + UpdateInstaller.StagedSuffix) &&
-        !File.Exists(exe + UpdateInstaller.PendingSuffix));
+    Check("Update stopped before the replacement keeps the old program and cleans up",
+        !rollBackBefore && Read("") == "old version" && Missing(UpdateInstaller.StagedSuffix) &&
+        Missing(UpdateInstaller.PendingSuffix));
 
-    // Interrupted at the end of a rollback: old EXE back, marker still there.
+    // Helper stopped after the replacement: the next start rolls back.
+    Reset();
+    File.WriteAllText(exe, "new version");
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    bool rollBackAfter = UpdateInstaller.StartWasNotConfirmed(exe);
+    started.Clear();
+    PortableUpdate.FinishRollback(exe, 1, Running, NoWait);
+    Check("Update stopped after the replacement is rolled back at the next start",
+        rollBackAfter && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
+        started.Count == 1 && started[0].FileName == exe);
+
+    // Stopped at the end of a rollback: old EXE back, marker still there.
     Reset();
     File.WriteAllText(exe + UpdateInstaller.FailedSuffix, "new version");
     File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
     bool rollBackAgain = UpdateInstaller.StartWasNotConfirmed(exe);
     UpdateInstaller.CleanUpInterruptedUpdate(exe);
-    Check("Update interrupted at the end of a rollback keeps the old program",
-        !rollBackAgain && File.ReadAllText(exe) == "old version" &&
-        !File.Exists(exe + UpdateInstaller.PendingSuffix));
+    Check("Update stopped at the end of a rollback keeps the old program",
+        !rollBackAgain && Read("") == "old version" && Missing(UpdateInstaller.PendingSuffix));
 
-    // Interrupted after the swap: the next start rolls back.
     Reset();
-    UpdateInstaller.Apply(update, exe, _ => System.Diagnostics.Process.GetCurrentProcess());
-    bool rollBackAfterSwap = UpdateInstaller.StartWasNotConfirmed(exe);
-    UpdateInstaller.CleanUpInterruptedUpdate(exe);
-    Check("Update interrupted after the swap is rolled back at the next start",
-        rollBackAfterSwap && UpdateInstaller.StartWasNotConfirmed(exe) &&
-        UpdateInstaller.RollBackFailedStart(exe, _ => null) && File.ReadAllText(exe) == "old version");
-    File.Delete(exe + UpdateInstaller.FailedSuffix);
+    started.Clear();
+    PortableUpdate.FinishRollback(exe, 1, Running, NoWait);
+    Check("Update rollback without backup does nothing", started.Count == 0 && Read("") == "old version");
 
     Reset();
     var setup = update with { InstalledCopy = true };
-    UpdateInstaller.Apply(setup, exe, info => { started = info;
-        return System.Diagnostics.Process.GetCurrentProcess(); });
+    started.Clear();
+    UpdateInstaller.Apply(setup, exe, Running);
     Check("Update runs the checked setup silently with relaunch",
-        started?.FileName == artifact && started.Arguments.Contains("/VERYSILENT") &&
-        started.Arguments.Contains("/relaunch=1") && File.ReadAllText(exe) == "old version");
+        started.Count == 1 && started[0].FileName == artifact && started[0].Arguments.Contains("/VERYSILENT") &&
+        started[0].Arguments.Contains("/relaunch=1") && Read("") == "old version");
     Check("Update refuses a setup that did not start",
-        Throws(() => UpdateInstaller.Apply(setup, exe, _ => null)));
+        Throws(() => UpdateInstaller.Apply(setup, exe, Crashing)));
     Directory.Delete(folder, true);
 }
 
