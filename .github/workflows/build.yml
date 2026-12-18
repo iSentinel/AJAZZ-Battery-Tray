@@ -7,6 +7,8 @@ on:
       - 'src/**'
       - 'tests/**'
       - 'tools/Measure-TrayResources.ps1'
+      - 'tools/Test-WindowsUpdate.ps1'
+      - 'installer/**'
       - '.github/workflows/build.yml'
   pull_request:
   workflow_dispatch:
@@ -57,6 +59,33 @@ jobs:
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
             -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+      - name: Test updating from an older build, with rollback
+        shell: pwsh
+        run: |
+          # Build an older copy (lower version) to upgrade from; nothing is published.
+          $ErrorActionPreference = 'Stop'
+          dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=false `
+            -p:DebugType=None -p:Version=0.0.1-beta.1 -o dist/old
+          if ($LASTEXITCODE -ne 0) { throw 'Old publish failed' }
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+                    "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc 'installer\AJAZZBatteryTray.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'New setup compilation failed' }
+          $oldDir = (Resolve-Path 'dist/old').Path
+          & $iscc "/DAppVersion=0.0.1-beta.1" "/DAppSourceDir=$oldDir" '/Fold-setup' 'installer\AJAZZBatteryTray.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Old setup compilation failed' }
+          ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
+            -NewExe dist/app/AJAZZBatteryTray.exe `
+            -OldSetup dist/installer/old-setup.exe `
+            -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
       - name: Verify opt-in Windows HID diagnostic watchdog
         shell: pwsh
         run: |

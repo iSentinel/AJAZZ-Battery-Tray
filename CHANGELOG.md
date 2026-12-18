@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — automatic updates from GitHub
+- Windows and macOS: check GitHub releases about a minute after start and
+  daily, download the new version, verify its SHA-256 file and install it
+  after the user agrees to restart.
+- Windows: installed copies update through a silent setup that restarts the
+  tray; portable copies replace their own EXE. Checks are on by default, and
+  beta builds follow the beta channel by default.
+- macOS: new **Check for updates...** menu item and **Automatically check
+  for updates** setting; the release tag is stored in Info.plist.
+
 ## Unreleased — guarded DPI and polling-rate research
 - Document GET-side vendor candidates for DPI stages, active profile,
   polling rate and mouse options, with explicit model uncertainty.

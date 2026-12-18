@@ -18,11 +18,15 @@ for arch in arm64 x86_64; do
     "$ROOT/macos/BatteryHistory.swift" \
     "$ROOT/macos/BatteryHistoryWindow.swift" \
     "$ROOT/macos/BatteryNotifications.swift" \
-    "$ROOT/macos/BluetoothBattery.swift" -o "$ROOT/dist/mac/ajazz-${arch}"
+    "$ROOT/macos/BluetoothBattery.swift" \
+    "$ROOT/macos/AppUpdater.swift" -o "$ROOT/dist/mac/ajazz-${arch}"
 done
 lipo -create "$ROOT/dist/mac/ajazz-arm64" "$ROOT/dist/mac/ajazz-x86_64" \
   -output "$APP/Contents/MacOS/AJAZZBatteryTray"
 chmod +x "$APP/Contents/MacOS/AJAZZBatteryTray"
+# The updater copies this helper out of the bundle before replacing it.
+install -m 755 "$ROOT/macos/update-helper.sh" "$APP/Contents/Resources/update-helper.sh"
+sh "$ROOT/macos/test-update-helper.sh"
 codesign --force --deep --sign - "$APP"
 plutil -lint "$APP/Contents/Info.plist"
 codesign --verify --verbose "$APP"
