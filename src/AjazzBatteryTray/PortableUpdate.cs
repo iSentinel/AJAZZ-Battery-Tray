@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace AjazzBatteryTray;
@@ -215,6 +216,21 @@ public static class PortableUpdate
             FileLog.Write("ERROR", "Could not start " + info.FileName, error);
             return null;
         }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetErrorMode(uint mode);
+
+    /// <summary>
+    /// The helper runs without a window, so Windows must never stop it (or a
+    /// program it starts) with an error message box, for example for a
+    /// damaged EXE. Programs it starts take over this setting.
+    /// </summary>
+    public static void SuppressErrorDialogs()
+    {
+        const uint failCriticalErrors = 0x1, noGpFaultErrorBox = 0x2, noOpenFileErrorBox = 0x8000;
+        if (OperatingSystem.IsWindows())
+            SetErrorMode(failCriticalErrors | noGpFaultErrorBox | noOpenFileErrorBox);
     }
 
     /// <summary>Wait up to 30 seconds for a process to close.</summary>
