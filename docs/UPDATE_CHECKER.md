@@ -1,65 +1,66 @@
-# Windows update checker — foundation
+# Automatic updates from GitHub releases
 
-## Channel rules
-- Stable: actual stable tags only, excluding drafts and GitHub prereleases.
-- Experimental: stable releases and strict beta tags; the beta tag determines
-  the channel regardless of GitHub prerelease=false (our beta releases are Latest).
-- Compare numeric major/minor/patch and beta suffix; stable beats beta of
-  the same base. Never offer the current or an older version.
-- Require exact artifact name and single SHA-256 entry. A checksum detects
-  corruption; it is not an independent publisher signature.
+## How it works (Windows and macOS)
+1. About one minute after start, and then once a day, the tray asks GitHub
+   for the list of releases of `iSentinel/AJAZZ-Battery-Tray`.
+2. If a newer version exists, the tray downloads the release file and its
+   `.sha256` checksum file from the same release, using a fixed address
+   (`https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/download/<tag>/<file>`).
+3. The SHA-256 sum of the downloaded file must match the checksum file.
+   Otherwise the file is deleted and nothing is installed.
+4. The tray asks: "Version X is downloaded and verified. Restart now?".
+   Only after **Yes** is the new version installed and started.
 
-## Implemented manual lookup
-- Fixed GitHub API requests, no authentication or cookies, no redirects.
-- Overall 15-second cancellation deadline, 2 MiB response limit, first 100 releases.
-- Explicit tray dialog, EN/RU/UK, session channel selector and release-page link.
-- No automatic check, download, installer execution, or use of remote URL fields.
-- 26 pure version/checksum/metadata checks; CI pending. HTTP errors are shown
-  generically; live network and UI acceptance pending.
+A checksum protects against a damaged download. It is not a publisher
+signature: it proves the file matches the release, not who built it.
 
-## Remaining integration
-- Explicit manual check first; optional periodic checks disabled by default.
-- Fixed GitHub repository API, HTTPS, bounded response and timeouts, no tokens.
-- Verify exact known Windows artifact name, release tag and download URL.
-- Show version, selected channel and release page; do not execute installers
-  automatically. Download/verification and installation are separate actions.
-- Do not expose device telemetry, settings, hardware IDs or local paths.
-- Tests for rate limiting, HTTP failure, malformed metadata and invalid links;
-  actual UI and network acceptance remain outstanding.
+## Windows details
+- Installed copy (the folder contains `unins000.exe`): the tray runs
+  `AJAZZBatteryTray-Setup-win-x64.exe /VERYSILENT ... /relaunch=1`.
+  Windows asks for administrator permission, the setup closes the tray,
+  installs the new version and starts it again.
+- Portable copy: the running EXE is renamed to `AJAZZBatteryTray.exe.old`,
+  the new `AJAZZBatteryTray-win-x64.exe` takes its name and is started with
+  `--after-update <old process id>`. The new copy waits for the old one to
+  close and removes the `.old` file. The folder must be writable.
+- Downloads go to `%TEMP%\AJAZZBatteryTray-update\<tag>`. Only HTTPS
+  addresses on `github.com`, `objects.githubusercontent.com` and
+  `release-assets.githubusercontent.com` are accepted.
+- **Settings > Update preferences** turns daily checks on or off and selects
+  the stable or experimental (beta) channel. Checks are on by default; a beta
+  build follows beta releases by default. A saved choice is kept, so users
+  who turned checks off earlier must turn them on again.
+- **Check for updates...** looks up a release on request; **Download and
+  install** then runs steps 2-4 above.
+- Automatic checks pause while global notifications are turned off.
 
-## Local artifact verification (next beta)
-- Explicit tray command **Verify downloaded release...**; choose the original
-  Windows setup or portable EXE and its companion .sha256 file from the same
-  GitHub release. Renamed files are rejected; selecting another EXE clears
-  the chosen manifest. No automatic file lookup or downloaded code execution.
-- Read-only local streams, bounded 512 MiB artifact and 1024-byte ASCII
-  manifest, strict artifact/manifest names, single matching hash entry,
-  asynchronous cancellable SHA-256 computation. No network request.
-- A matching hash proves equality with the selected manifest only, not
-  release authenticity, a signature, or that both files came from GitHub.
-  The user must obtain the manifest from the intended release independently.
-- Twelve local synthetic-file regression cases; Windows CI and physical
-  dialog acceptance pending. Automatic release notifications remain a
-  separate opt-in feature.
+## macOS details
+- The release tag of the build is stored in `Info.plist` under
+  `AJAZZReleaseTag`; the release workflow checks that it matches the tag.
+- The tray downloads `AJAZZBatteryTray-macOS-universal.zip`, checks it against
+  `AJAZZBatteryTray-macOS-universal.sha256` and unpacks it with `ditto`.
+- After **Restart now** a small shell script waits for the tray to quit,
+  replaces `AJAZZ Battery Tray.app` (the old copy is restored if the move
+  fails) and opens the new version.
+- The app folder must be writable. If the app runs straight from Downloads
+  (macOS then starts it from a temporary read-only copy), the tray opens the
+  release page instead. Move the app to `/Applications` first.
+- A beta build follows beta releases; a stable build only stable releases.
+- **Check for updates...** in the menu bar checks on request.
+  **Settings > Automatically check for updates** turns daily checks off.
+- The app is not notarized by Apple, so macOS may warn the first time a
+  manually downloaded version is opened.
 
-## Automatic update policy foundation
-- Disabled until explicit consent. Monotonic elapsed ticks, first delay
-  60 seconds, 24 hours after success and one hour after failure.
-- Only one pending automatic request; channel change or opt-out invalidates
-  its result without prematurely releasing the request gate.
-- Deduplicate available versions for the current process session; stable
-  channel never notifies for beta tags. No binary download or execution.
-- Twenty pure scheduling and preferences checks plus integration: Settings > Update preferences,
-  explicit confirmation (default No), persisted opt-in and channel; stable
-  default even on beta builds. Automatic request is independently timed
-  every ten seconds for due checks, paused while global notifications are
-  disabled or the manual update dialog is open. Manual dialog is blocked
-  while automatic lookup is active. Opt-out/channel change cancels and
-  invalidates pending results; exit cancels without posting notifications.
-- Notifications do not open links, download files, or execute installers.
-  Deduplication is in memory only; a restart can notify again.
-- Network and physical Windows UI acceptance still pending; CI required.
+## Not covered
+- The High Sierra edition is a separate app with its own releases and does
+  not update itself.
+- Only versions that contain this updater can update themselves. Version
+  v0.3.0-beta.60 and older must be updated by hand once.
 
-- Disabling global notifications cancels and invalidates in-flight automatic
-  checks. Failed persistence of an opt-out stops checks for the current
-  session and warns that the change could not be saved for restart.
+## Earlier safety rules that still apply
+- Version tags are compared strictly by major/minor/patch and beta number;
+  stable beats beta of the same base. Unknown tag formats are ignored.
+- Release lookup: fixed GitHub API address, no login or cookies,
+  15-second limit, 2 MiB response limit, first 100 releases (Windows).
+- **Verify downloaded release...** still checks a manually downloaded
+  Windows file against its `.sha256` file without running it.

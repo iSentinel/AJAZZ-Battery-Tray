@@ -1208,6 +1208,42 @@ Check("Update rejects wrong artifact or additional entries",
 Check("Update rejects unsafe artifact names", !VerifyUpdate($"{updateHash}  ../x.exe", "../x.exe"));
 Check("Update rejects malformed hash", !VerifyUpdate($"not-a-hash  {updateName}"));
 
+// Update installer: fixed download addresses and trusted hosts only.
+Check("Update download address uses fixed repository",
+    UpdateInstaller.DownloadUri("v0.3.0-beta.61", "AJAZZBatteryTray-win-x64.exe").ToString() ==
+    "https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/download/v0.3.0-beta.61/AJAZZBatteryTray-win-x64.exe");
+bool RejectsTag(string tag)
+{
+    try { UpdateInstaller.DownloadUri(tag, "x.exe"); return false; }
+    catch (InvalidDataException) { return true; }
+}
+Check("Update download rejects unsupported tags", RejectsTag("../evil") && RejectsTag("v1.0.0-diag.1"));
+Check("Update download accepts GitHub hosts over HTTPS",
+    UpdateInstaller.IsTrustedDownloadHost(new Uri("https://github.com/a")) &&
+    UpdateInstaller.IsTrustedDownloadHost(new Uri("https://objects.githubusercontent.com/a")) &&
+    UpdateInstaller.IsTrustedDownloadHost(new Uri("https://release-assets.githubusercontent.com/a")));
+Check("Update download rejects other hosts and plain HTTP",
+    !UpdateInstaller.IsTrustedDownloadHost(new Uri("http://github.com/a")) &&
+    !UpdateInstaller.IsTrustedDownloadHost(new Uri("https://github.com.example.org/a")) &&
+    !UpdateInstaller.IsTrustedDownloadHost(null));
+Check("Update picks setup file for installed copy and EXE for portable copy",
+    UpdateInstaller.ArtifactName(true) == LocalArtifactVerifier.SetupName &&
+    UpdateInstaller.ArtifactName(false) == LocalArtifactVerifier.PortableName);
+{
+    string folder = Path.Combine(Path.GetTempPath(), "ajazz-update-test-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    string exe = Path.Combine(folder, "AJAZZBatteryTray.exe");
+    bool portable = !UpdateInstaller.IsInstalledCopy(exe);
+    File.WriteAllText(Path.Combine(folder, "unins000.exe"), "");
+    bool installed = UpdateInstaller.IsInstalledCopy(exe);
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old");
+    UpdateInstaller.RemoveLeftover(exe);
+    bool leftoverRemoved = !File.Exists(exe + UpdateInstaller.LeftoverSuffix);
+    Directory.Delete(folder, true);
+    Check("Update detects installed copy by its uninstaller", portable && installed);
+    Check("Update removes the old portable file", leftoverRemoved);
+}
+
 // No HTTP calls: exercise the exact GitHub response decoder.
 byte[] ReleaseJson(string value) => System.Text.Encoding.UTF8.GetBytes(value);
 var sampleListing = ReleaseJson("""
@@ -1341,12 +1377,17 @@ Check("Automatic stable policy accepts stable candidate", autoStable2 is not nul
 updatePolicy.Configure(false, false, autoDue);
 Check("Automatic opt-out stops scheduling", updatePolicy.TryBegin(long.MaxValue - 1) is null);
 
-// Consent must not become enabled by an upgrade from older preferences.
-Check("Update preferences default to disabled stable",
-    !new AppSettings().AutomaticUpdateChecks && !new AppSettings().ExperimentalUpdateChannel);
+// Automatic update checks are on by default; the test build is not a beta,
+// so it follows the stable channel.
+Check("Update preferences default to enabled stable for non-beta build",
+    new AppSettings().AutomaticUpdateChecks && !new AppSettings().ExperimentalUpdateChannel);
 var legacyUpdateSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("""{"PollSeconds":30}""");
-Check("Legacy settings do not silently authorize networking", legacyUpdateSettings is not null &&
-    !legacyUpdateSettings.AutomaticUpdateChecks && !legacyUpdateSettings.ExperimentalUpdateChannel);
+Check("Settings without update keys use the defaults", legacyUpdateSettings is not null &&
+    legacyUpdateSettings.AutomaticUpdateChecks && !legacyUpdateSettings.ExperimentalUpdateChannel);
+var explicitOptOut = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
+    """{"AutomaticUpdateChecks":false}""");
+Check("Saved opt-out of update checks is kept", explicitOptOut is not null &&
+    !explicitOptOut.AutomaticUpdateChecks);
 var updatePreferenceRoundtrip = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
     System.Text.Json.JsonSerializer.Serialize(new AppSettings {
         AutomaticUpdateChecks = true, ExperimentalUpdateChannel = true }));

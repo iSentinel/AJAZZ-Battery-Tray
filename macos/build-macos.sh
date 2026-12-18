@@ -18,7 +18,8 @@ for arch in arm64 x86_64; do
     "$ROOT/macos/BatteryHistory.swift" \
     "$ROOT/macos/BatteryHistoryWindow.swift" \
     "$ROOT/macos/BatteryNotifications.swift" \
-    "$ROOT/macos/BluetoothBattery.swift" -o "$ROOT/dist/mac/ajazz-${arch}"
+    "$ROOT/macos/BluetoothBattery.swift" \
+    "$ROOT/macos/AppUpdater.swift" -o "$ROOT/dist/mac/ajazz-${arch}"
 done
 lipo -create "$ROOT/dist/mac/ajazz-arm64" "$ROOT/dist/mac/ajazz-x86_64" \
   -output "$APP/Contents/MacOS/AJAZZBatteryTray"

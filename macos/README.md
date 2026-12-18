@@ -56,6 +56,15 @@ Get the macOS Universal ZIP from
 Extract once and move `AJAZZ Battery Tray.app` to `/Applications`.
 The app runs in the menu bar, not the Dock.
 
+## Automatic updates
+
+About a minute after start and then once a day the app checks GitHub
+releases. A newer version is downloaded, checked against its SHA-256 file
+and installed only after you choose **Restart now**. Keep the app in
+`/Applications` (or another folder you can write to). Use **Check for
+updates...** to check at once, or **Settings > Automatically check for
+updates** to turn daily checks off. Details: [docs/UPDATE_CHECKER.md](../docs/UPDATE_CHECKER.md).
+
 ## Start at Login
 
 Select **Start at login** from the menu bar to register this app using the

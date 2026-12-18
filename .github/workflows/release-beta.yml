@@ -32,10 +32,12 @@ jobs:
           SETUP_VERSION="$(sed -nE 's/^#define AppVersion "([^"]+)".*/\1/p' installer/AJAZZBatteryTray.iss)"
           MAC_VERSION="$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' macos/Info.plist)"
           RELEASE_TAG="$(sed -nE 's/^[[:space:]]*TAG="(v[^"]+)".*/\1/p' .github/workflows/release-beta.yml)"
+          MAC_TAG="$(sed -nE 's|.*<key>AJAZZReleaseTag</key><string>([^<]+)</string>.*|\1|p' macos/Info.plist)"
           if [[ -z "$APP_VERSION" ||
                 "$SETUP_VERSION" != "$APP_VERSION" ||
                 "$MAC_VERSION" != "${APP_VERSION%%-*}" ||
-                "$RELEASE_TAG" != "v$APP_VERSION" ]]; then
+                "$RELEASE_TAG" != "v$APP_VERSION" ||
+                "$MAC_TAG" != "$RELEASE_TAG" ]]; then
             echo "::error::Release version mismatch between app, installer, macOS and workflow."
             exit 1
           fi

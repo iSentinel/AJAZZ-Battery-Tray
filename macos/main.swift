@@ -218,6 +218,7 @@ final class TrayController: NSObject, NSApplicationDelegate {
     private var intervalItems = [NSMenuItem]()
     private var displayedStatus = ApexBattery.Status.unavailable
     private var lastClockSent: Bool?
+    private let updater = AppUpdater()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -227,6 +228,7 @@ final class TrayController: NSObject, NSApplicationDelegate {
         buildStatusMenu()
         configureTimer()
         refresh()
+        updater.schedule()
     }
 
     private func command(_ key: String, _ action: Selector) -> NSMenuItem {
@@ -263,6 +265,7 @@ final class TrayController: NSObject, NSApplicationDelegate {
                                      action: nil, keyEquivalent: "")
         diagnostics.submenu = buildDiagnosticsMenu()
         statusMenu.addItem(diagnostics)
+        statusMenu.addItem(command("Check for updates...", #selector(checkForUpdates)))
         statusMenu.addItem(.separator())
         statusMenu.addItem(command("Quit AJAZZ Battery Tray", #selector(quit)))
         statusItem.menu = statusMenu
@@ -300,6 +303,10 @@ final class TrayController: NSObject, NSApplicationDelegate {
         menu.addItem(startup)
         menu.addItem(command("Open Login Items settings...",
                               #selector(openLoginItemsSettings)))
+        let updates = command("Automatically check for updates",
+                              #selector(toggleAutomaticUpdates(_:)))
+        updates.state = updater.automaticChecks ? .on : .off
+        menu.addItem(updates)
         menu.addItem(.separator())
         let language = NSMenuItem(title: AppText.text("Language"),
                                   action: nil, keyEquivalent: "")
@@ -620,7 +627,16 @@ final class TrayController: NSObject, NSApplicationDelegate {
         refreshStartupMenu()
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func checkForUpdates() {
+        updater.check(manual: true)
+    }
+
+    @objc private func toggleAutomaticUpdates(_ sender: NSMenuItem) {
+        updater.automaticChecks.toggle()
+        sender.state = updater.automaticChecks ? .on : .off
+    }
+
+        @objc private func quit() { NSApp.terminate(nil) }
 }
 
 if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
@@ -740,7 +756,26 @@ if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-
         BluetoothBatteryPayload.likelyAjazz("AJ179 APEX") &&
         BluetoothBatteryPayload.likelyAjazz("Ajazz mouse") &&
         !BluetoothBatteryPayload.likelyAjazz("Keyboard")
-    let valid = localizationValid && bluetoothValid && alertTests &&
+    // Update rules: version order, channel choice and checksum format.
+    func entry(_ tag: String, draft: Bool = false, pre: Bool = false) -> UpdateRules.Entry {
+        UpdateRules.Entry(tag_name: tag, draft: draft, prerelease: pre)
+    }
+    let beta60 = ReleaseTag("v0.3.0-beta.60")!
+    let stable = ReleaseTag("v0.3.0")!
+    let releases = [entry("v0.3.0-beta.61"), entry("v0.3.0-beta.70", draft: true),
+                    entry("v0.3.0-beta.61-diag.1", pre: true), entry("v0.2.9")]
+    let zipHash = UpdateRules.sha256(Data("abc".utf8))
+    let updateValid = beta60 < ReleaseTag("v0.3.0-beta.61")! &&
+        ReleaseTag("v0.3.0-beta.9")! < ReleaseTag("v0.3.0-beta.10")! &&
+        beta60 < stable && ReleaseTag("../evil") == nil &&
+        UpdateRules.newest(installed: beta60, entries: releases) == "v0.3.0-beta.61" &&
+        UpdateRules.newest(installed: stable, entries: releases) == nil &&
+        zipHash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" &&
+        UpdateRules.expectedHash(manifest: "\(zipHash)  \(UpdateRules.zipName)\n",
+                                 fileName: UpdateRules.zipName) == zipHash &&
+        UpdateRules.expectedHash(manifest: "\(zipHash)  other.zip",
+                                 fileName: UpdateRules.zipName) == nil
+    let valid = localizationValid && bluetoothValid && alertTests && updateValid &&
                 selectedTests && jumpTests &&
                 chartValid && historyValid &&
                 clockValid && guardValid &&

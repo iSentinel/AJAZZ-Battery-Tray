@@ -43,3 +43,12 @@ Name: "{autodesktop}\AJAZZ Battery Tray"; Filename: "{app}\{#AppExe}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch AJAZZ Battery Tray"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; Silent update started from the tray (/relaunch=1): start the new version again.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
+
+[Code]
+{ True when the tray started this setup as an automatic update. }
+function RelaunchRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
