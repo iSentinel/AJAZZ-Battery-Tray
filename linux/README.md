@@ -146,7 +146,17 @@ Both looks read well on light and dark panels. Hover for all values.
 The menu is short on purpose: the values, "Open application" and
 "Quit"; a left click on the icon also opens the application window.
 The tray also sets the dock clock like the `daemon` command and accepts
-the same options. Do not run `tray` and the `daemon` service together.
+the same options. Do not run `tray` and the `daemon` service together:
+both would poll and write the same history.
+
+Only one program talks to a device at a time. The tray, the daemon,
+the application window and every command take a shared lock for the
+device (a file in `$XDG_RUNTIME_DIR/ajazz-linux/`) for the whole
+exchange: one battery read, one picture upload, or a full setting
+change (read, write, read back). If another program keeps the device
+busy for more than 10 seconds, nothing is sent and the action fails
+with "used by another program". A Flatpak copy has its own lock folder,
+so do not mix it with a copy installed on the system.
 
 Warnings: a pop-up appears once when the charge drops to 50%, 25% and
 10%, once when it is back to 100% after charging, and once when a
@@ -204,6 +214,13 @@ cp desktop/ajazz-linux-tray.desktop ~/.config/autostart/
 A small panel widget shows the charge that the tray or the `daemon`
 writes to `state.json` (one of them must be running). Click it for all
 values and an "Open application" button.
+
+Every file says until when its values count as current: three poll
+intervals plus one minute (4 minutes with the default 60 s). If the
+tray or daemon stops, the file stays on disk but is not renewed; after
+that time the widget turns gray, shows "?" and says "out of date"
+(also in the tooltip). It shows the charge again as soon as the tray
+or daemon writes a new file.
 
 ```sh
 kpackagetool6 -t Plasma/Applet -i plasma/org.ajazz.battery   # install

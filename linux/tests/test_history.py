@@ -51,6 +51,8 @@ class HistoryTests(unittest.TestCase):
             "last_known": None})
         self.assertEqual(len(state["readings"]), 2)
         self.assertIn("updated", state)
+        # Default 60 s polls: valid for 3 polls plus 60 s for the widget.
+        self.assertEqual(state["valid_until"] - state["updated_unix"], 240)
 
 
 if __name__ == "__main__":

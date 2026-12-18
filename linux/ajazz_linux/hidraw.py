@@ -15,12 +15,13 @@ sent unless :func:`ajazz_linux.protocol.is_approved_request` agrees.
 import fcntl
 import os
 import re
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
 from loguru import logger
 
-from ajazz_linux import protocol
+from ajazz_linux import device_lock, protocol
 
 SYSFS_HIDRAW = Path("/sys/class/hidraw")
 
@@ -128,23 +129,37 @@ class FeatureChannel:
 
         with FeatureChannel(Path("/dev/hidraw3")) as channel:
             channel.send(report)
+
+    While the file is open, the device lock is held (see
+    :mod:`ajazz_linux.device_lock`), so no other program can talk to
+    the same device in between.
     """
 
     def __init__(self, node: Path) -> None:
         """Remember the device path; the file is opened on ``__enter__``."""
         self._node = node
         self._fd: int | None = None
+        self._cleanup = ExitStack()
 
     def __enter__(self) -> "FeatureChannel":
-        """Open the device file for reading and writing."""
-        self._fd = os.open(self._node, os.O_RDWR)
+        """Take the device lock, then open the device file.
+
+        Raises:
+            device_lock.DeviceBusy: If another program keeps the device
+                busy (it is an ``OSError``, like a failed open).
+        """
+        with ExitStack() as stack:
+            stack.enter_context(device_lock.transaction(self._node))
+            self._fd = os.open(self._node, os.O_RDWR)
+            stack.callback(os.close, self._fd)
+            # Everything worked: keep the lock and the file until exit.
+            self._cleanup = stack.pop_all()
         return self
 
     def __exit__(self, *_exc_info: object) -> None:
-        """Close the device file."""
-        if self._fd is not None:
-            os.close(self._fd)
-            self._fd = None
+        """Close the device file and free the device lock."""
+        self._fd = None
+        self._cleanup.close()
 
     def send(self, report: bytes) -> None:
         """Send one feature report after the safety check.
