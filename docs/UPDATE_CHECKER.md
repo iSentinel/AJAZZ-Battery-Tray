@@ -47,7 +47,12 @@ first check is refused:
 - The new copy waits for the old one to close. Its start counts as
   confirmed after it has run for 10 seconds; only then is the backup
   deleted. A normal start also waits these 10 seconds before deleting a
-  backup, so a crash right after an update never loses the old version. If it fails before that, it renames itself to `.failed`, puts
+  backup, so a crash right after an update never loses the old version.
+- Until the start is confirmed, an empty marker file
+  `AJAZZBatteryTray.exe.pending` stays next to the EXE. If the new copy
+  crashes or is killed before confirming, the next normal start finds the
+  marker and the backup, keeps the new file as `.failed`, puts the backup
+  back and starts the old version. If it fails before that, it renames itself to `.failed`, puts
   the backup back and starts the old version.
 - A setup that does not start (for example, the Windows permission prompt
   was declined) is reported as an error; the tray keeps running.
@@ -89,8 +94,9 @@ first check is refused:
 - A beta build follows beta releases; a stable build only stable releases.
 - **Check for updates...** in the menu bar checks on request.
   **Settings > Automatically check for updates** turns daily checks off;
-  an automatic check that is already running is stopped and its download
-  deleted.
+  an automatic check that is already running is stopped at once, even in
+  the middle of a download, no further file is requested, and what was
+  downloaded is deleted.
 - The app is not notarized by Apple, so macOS may warn the first time a
   manually downloaded version is opened.
 
@@ -130,8 +136,9 @@ change the next version must be installed by hand once.
 
 The Windows test command `--self-test-portable-update` and the test
 switch `AJAZZ_TEST_FAIL_AFTER_UPDATE` exist only in CI test builds
-(`dotnet publish -p:UpdateSelfTest=true`). The CI build checks that the
-release EXE does not contain them.
+(`dotnet publish -p:UpdateSelfTest=true`). `tools/Assert-NoTestHooks.ps1`
+checks the EXE in the CI build and in the release workflow before
+publishing; a release EXE that contains them stops the release.
 
 ## Tests of the failure paths
 - Windows (shared test project): launch failure, missing process and a
@@ -143,11 +150,13 @@ release EXE does not contain them.
 - macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
   rollback after a failed start or move, and backup cleanup. The app's
   `--self-test` also checks that a signed checksum file is accepted and a
-  changed one or one signed with another key is refused.
+  changed one or one signed with another key is refused, and that
+  cancelling stops a download from a local server that never answers.
 - End-to-end in CI, from an older build to the current one:
   - Windows (`tools/Test-WindowsUpdate.ps1`): portable upgrade with a
     confirmed start and deleted backup; rollback when the new copy fails
-    before confirming; setup upgrade from an older installer with
+    before confirming; rollback at the next start after the new copy was
+    killed before confirming; setup upgrade from an older installer with
     `/relaunch=1`, new version still running after 20 s; a setup blocked by
     the running tray fails and leaves the installed version working;
     uninstall exit code.

@@ -51,7 +51,10 @@ internal static class Program
             UpdateInstaller.RollBackFailedStart(exePath);
     }
 
-    /// <summary>Run the tray once per user; returns false when a fresh update failed to start.</summary>
+    /// <summary>
+    /// Run the tray once per user. Returns false when a fresh update failed
+    /// to start, now or before it was confirmed last time; Main then rolls back.
+    /// </summary>
     private static bool RunSingleInstance(bool afterUpdate, string exePath)
     {
         using Mutex singleInstance = new(true, "Local\\AJAZZBatteryTray_AJ179_APEX", out bool first);
@@ -60,6 +63,12 @@ internal static class Program
             MessageBox.Show("AJAZZ Battery Tray is already running.",
                 "AJAZZ Battery Tray", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
+        }
+        if (!afterUpdate && UpdateInstaller.StartWasNotConfirmed(exePath))
+        {
+            // The updated copy ended before its start was confirmed: go back.
+            FileLog.Write("WARN", "Updated version ended before confirming its start");
+            return false;
         }
         ApplicationConfiguration.Initialize();
         FileLog.Write("INFO", "Application started");

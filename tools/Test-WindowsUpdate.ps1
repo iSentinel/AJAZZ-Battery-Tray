@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
     End-to-end test of the Windows updater: upgrade from an older build to
-    a newer one and roll back when the new version fails to start.
+    a newer one and roll back when the new version fails to start or crashes.
 
 .DESCRIPTION
     Runs on a Windows CI machine (needs administrator rights for the setup
-    part). Nothing is downloaded or published. Three parts:
+    part). Nothing is downloaded or published. Four parts:
 
     Portable  The old EXE installs the new one through the same code the
               tray uses (--self-test-portable-update). Checks that the new
@@ -15,6 +15,9 @@
               start (AJAZZ_TEST_FAIL_AFTER_UPDATE=1). Checks that the old EXE
               is back, the failed file is kept as .failed and the old
               version runs again.
+    Crash     Same, but the new copy is killed before it confirms its
+              start. Checks that the next normal start puts the old
+              version back and runs it.
     Setup     Installs the old setup, then runs the new setup with the
               tray's update command line (/relaunch=1) while the tray quits,
               like a real update. Checks the new version keeps running from
@@ -126,6 +129,26 @@ function Test-PortableRollback {
     Stop-AllTrays
 }
 
+function Test-PortableCrashRecovery {
+    $dir = New-PortableFolder
+    $exe = Join-Path $dir "$Name.exe"
+    $code = Invoke-Program $exe @('--self-test-portable-update', (Join-Path $dir 'new-version.exe'))
+    Assert-True ($code -eq 0) "old portable copy applied the update before a crash (exit code: $code)"
+    # Kill the new copy abruptly before it confirms its start (10 s).
+    Start-Sleep -Seconds 3
+    Get-TrayProcesses $exe | Stop-Process -Force
+    Start-Sleep -Seconds 1
+    Assert-True (Test-Path "$exe.pending") 'unconfirmed start is still marked after the crash'
+    # The next normal start notices the unconfirmed update and goes back.
+    Start-Process -FilePath $exe | Out-Null
+    Start-Sleep -Seconds $ConfirmWaitSeconds
+    Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored after a crash'
+    Assert-True ((Get-ProductVersion "$exe.failed") -eq (Get-ProductVersion $NewExe)) 'crashed new EXE kept as .failed'
+    Assert-True (-not (Test-Path "$exe.pending")) 'crash marker removed after rollback'
+    Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'old version runs again after a crash'
+    Stop-AllTrays
+}
+
 function Test-SetupUpgrade {
     $installed = Join-Path $env:ProgramFiles "AJAZZ Battery Tray\$Name.exe"
     $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
@@ -159,5 +182,6 @@ function Test-SetupBlocked([string] $Installed, [string[]] $Silent) {
 Stop-AllTrays
 Test-PortableUpgrade
 Test-PortableRollback
+Test-PortableCrashRecovery
 if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
 Write-Host 'PASS: Windows update end-to-end tests'

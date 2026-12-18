@@ -24,6 +24,13 @@ public static class UpdateInstaller
     public const string FailedSuffix = ".failed";
 
     /// <summary>
+    /// Suffix of an empty marker file that exists while a new portable copy
+    /// has not yet confirmed its start. If it is still there at the next
+    /// normal start, the new copy must have crashed or been killed.
+    /// </summary>
+    public const string PendingSuffix = ".pending";
+
+    /// <summary>
     /// A new portable copy must run this long before its start counts as
     /// confirmed and the backup of the old version is deleted.
     /// </summary>
@@ -199,12 +206,15 @@ public static class UpdateInstaller
         {
             using (var target = new FileStream(exePath, FileMode.CreateNew, FileAccess.Write))
                 verified.CopyTo(target);
+            // Written before the start, so even a crash in the first moment is noticed.
+            File.WriteAllText(exePath + PendingSuffix, "");
             if (start(new ProcessStartInfo(exePath, $"{AfterUpdateSwitch} {Environment.ProcessId}")
                 { UseShellExecute = false }) is null)
                 throw new InvalidOperationException("New version did not start.");
         }
         catch
         {
+            File.Delete(exePath + PendingSuffix);
             File.Delete(exePath);
             File.Move(backup, exePath);
             throw;
@@ -267,10 +277,19 @@ public static class UpdateInstaller
         File.Delete(failed);
         File.Move(exePath, failed); // Allowed even while the failed copy still runs.
         File.Move(backup, exePath);
+        File.Delete(exePath + PendingSuffix);
         FileLog.Write("WARN", "New version failed to start; previous version restored");
         (start ?? Process.Start)(new ProcessStartInfo(exePath) { UseShellExecute = false });
         return true;
     }
+
+    /// <summary>
+    /// True when an earlier start right after an update never confirmed
+    /// itself (it crashed or was killed) and the old version is still there.
+    /// Checked at a normal start; the caller then rolls back.
+    /// </summary>
+    public static bool StartWasNotConfirmed(string exePath) =>
+        File.Exists(exePath + PendingSuffix) && File.Exists(exePath + LeftoverSuffix);
 
     /// <summary>
     /// Delete the old portable file once this copy has started successfully.
@@ -279,7 +298,11 @@ public static class UpdateInstaller
     /// </summary>
     public static void RemoveLeftover(string exePath)
     {
-        try { File.Delete(exePath + LeftoverSuffix); }
+        try
+        {
+            File.Delete(exePath + LeftoverSuffix);
+            File.Delete(exePath + PendingSuffix);
+        }
         catch (Exception) { /* Still locked or read-only; try again on next start. */ }
     }
 }

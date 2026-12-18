@@ -98,12 +98,18 @@ private final class LimitedDownload: NSObject, URLSessionDataDelegate, @unchecke
     init(limit: Int) { self.limit = limit }
 
     /// Start the request and wait for the end (background thread only).
-    func run(_ request: URLRequest) throws -> Data {
+    /// Cancelling `token` stops the transfer at once.
+    func run(_ request: URLRequest, token: CheckToken) throws -> Data {
+        try token.stopIfCancelled()
         // A private session without cookies or stored logins.
         let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
-        session.dataTask(with: request).resume()
+        let task = session.dataTask(with: request)
+        token.attach(task)
+        task.resume()
         done.wait()
+        token.attach(nil)
         session.finishTasksAndInvalidate()
+        try token.stopIfCancelled()
         if let failure = failure { throw failure }
         return data
     }
@@ -137,11 +143,13 @@ private final class LimitedDownload: NSObject, URLSessionDataDelegate, @unchecke
     }
 }
 
-/// Lets the settings switch stop an automatic check that is already running.
-/// Read from the background check, changed on the main thread.
-private final class CheckToken: @unchecked Sendable {
+/// Lets the settings switch stop an automatic check that is already running,
+/// including the download in progress. Used from the background check and
+/// from the main thread, so every change is made under a lock.
+final class CheckToken: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
+    private var task: URLSessionTask?
 
     var isCancelled: Bool {
         lock.lock()
@@ -149,10 +157,23 @@ private final class CheckToken: @unchecked Sendable {
         return stopped
     }
 
+    /// Stop the check and the download that is running now, if any.
     func cancel() {
         lock.lock()
         stopped = true
+        let running = task
         lock.unlock()
+        running?.cancel()
+    }
+
+    /// Remember the download that is running now (nil when it has ended).
+    /// A download attached after the check was cancelled is stopped at once.
+    func attach(_ newTask: URLSessionTask?) {
+        lock.lock()
+        task = newTask
+        let cancelNow = stopped
+        lock.unlock()
+        if cancelNow { newTask?.cancel() }
     }
 
     /// Stop the background work here if the check was cancelled.
@@ -256,8 +277,7 @@ final class AppUpdater {
     /// Background step: find a newer tag, then download and verify it.
     private static func findAndDownload(after installed: ReleaseTag,
                                         token: CheckToken) throws -> Download? {
-        let list = try download(releasesApi, limit: listLimit)
-        try token.stopIfCancelled()
+        let list = try download(releasesApi, limit: listLimit, token: token)
         let entries = try JSONDecoder().decode([UpdateRules.Entry].self, from: list)
         guard let tag = UpdateRules.newest(installed: installed, entries: entries) else { return nil }
         let folder = FileManager.default.temporaryDirectory
@@ -279,15 +299,15 @@ final class AppUpdater {
                                           token: CheckToken) throws -> URL {
         let base = repository + "/releases/download/" + tag + "/"
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let manifest = try save(UpdateRules.checksumName, from: base, limit: manifestLimit, in: folder)
-        let signature = try save(UpdateRules.signatureName, from: base,
-                                 limit: signatureLimit, in: folder)
+        let manifest = try save(UpdateRules.checksumName, from: base, limit: manifestLimit,
+                                in: folder, token: token)
+        let signature = try save(UpdateRules.signatureName, from: base, limit: signatureLimit,
+                                 in: folder, token: token)
         guard let signers = Bundle.main.url(forResource: "release-signers", withExtension: nil),
               signatureIsValid(file: manifest, signature: signature, signers: signers) else {
             throw UpdateError.badSignature
         }
-        try token.stopIfCancelled()
-        let archive = try download(base + UpdateRules.zipName, limit: archiveLimit)
+        let archive = try download(base + UpdateRules.zipName, limit: archiveLimit, token: token)
         guard let expected = UpdateRules.expectedHash(
                 manifest: String(decoding: try Data(contentsOf: manifest), as: UTF8.self),
                 fileName: UpdateRules.zipName),
@@ -325,19 +345,20 @@ final class AppUpdater {
 
     /// Download one file of a release into the folder and return its path.
     private static func save(_ name: String, from base: String, limit: Int,
-                             in folder: URL) throws -> URL {
+                             in folder: URL, token: CheckToken) throws -> URL {
         let file = folder.appendingPathComponent(name)
-        try download(base + name, limit: limit).write(to: file)
+        try download(base + name, limit: limit, token: token).write(to: file)
         return file
     }
 
     /// Download one address and wait for the answer (background thread only).
-    /// Answers larger than `limit` bytes are stopped while they arrive.
-    private static func download(_ address: String, limit: Int) throws -> Data {
+    /// Answers larger than `limit` bytes are stopped while they arrive, and
+    /// cancelling `token` stops the download. Internal for the self-test.
+    static func download(_ address: String, limit: Int, token: CheckToken) throws -> Data {
         guard let url = URL(string: address) else { throw UpdateError.httpFailure }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("AJAZZBatteryTray-Updater/1.0", forHTTPHeaderField: "User-Agent")
-        return try LimitedDownload(limit: limit).run(request)
+        return try LimitedDownload(limit: limit).run(request, token: token)
     }
 
     /// Ask to restart; if the app folder cannot be changed, show the release page instead.

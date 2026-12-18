@@ -707,6 +707,57 @@ func signatureSelfTest() -> Bool {
     return signedAccepted && changedRefused && foreignRefused
 }
 
+/// Open a local TCP port that accepts connections but never answers, for
+/// the cancellation self-test. Returns the socket and its port number.
+func silentLocalServer() -> (socket: Int32, port: UInt16)? {
+    let server = socket(AF_INET, SOCK_STREAM, 0)
+    guard server >= 0 else { return nil }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    address.sin_port = 0  // any free port
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let ready = withUnsafeMutablePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { generic in
+            bind(server, generic, length) == 0 && listen(server, 4) == 0 &&
+                getsockname(server, generic, &length) == 0
+        }
+    }
+    guard ready else {
+        close(server)
+        return nil
+    }
+    return (server, UInt16(bigEndian: address.sin_port))
+}
+
+/// Carries the error of the background download in the cancellation self-test.
+final class ErrorBox: @unchecked Sendable {
+    var error: Error?
+}
+
+/// Self-test: turning automatic checks off must stop a download that is
+/// running (the local server never answers, so only cancelling ends it),
+/// and a cancelled check must not start another download.
+func cancellationSelfTest() -> Bool {
+    guard let server = silentLocalServer() else { return false }
+    defer { close(server.socket) }
+    let address = "http://127.0.0.1:\(server.port)/"
+    let token = CheckToken()
+    let box = ErrorBox()
+    let finished = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        do { _ = try AppUpdater.download(address, limit: 1024, token: token) } catch { box.error = error }
+        finished.signal()
+    }
+    Thread.sleep(forTimeInterval: 0.5)
+    token.cancel()
+    let stopped = finished.wait(timeout: .now() + 5) == .success &&
+        (box.error as? AppUpdater.UpdateError) == .cancelled
+    let nothingNew = (try? AppUpdater.download(address, limit: 1024, token: token)) == nil
+    return stopped && nothingNew
+}
+
 if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
     print("AJAZZ Battery Tray for macOS (experimental 2.4 GHz/8K HID)")
     print("Usage: AJAZZBatteryTray [--help] [--diagnose] [--self-test]")
@@ -843,7 +894,7 @@ if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-
                                  fileName: UpdateRules.zipName) == zipHash &&
         UpdateRules.expectedHash(manifest: "\(zipHash)  other.zip",
                                  fileName: UpdateRules.zipName) == nil &&
-        signatureSelfTest()
+        signatureSelfTest() && cancellationSelfTest()
     let valid = localizationValid && bluetoothValid && alertTests && updateValid &&
                 selectedTests && jumpTests &&
                 chartValid && historyValid &&
