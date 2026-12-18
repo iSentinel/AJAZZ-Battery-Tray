@@ -103,7 +103,8 @@ internal static class Program
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine("Update failed: " + error.Message);
+            // The CI script prints app.log when this test fails.
+            FileLog.Write("ERROR", "Portable update test failed", error);
             return 2;
         }
     }

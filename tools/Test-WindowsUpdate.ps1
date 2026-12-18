@@ -82,6 +82,9 @@ function Show-CrashDetails {
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime' } `
         -MaxEvents 2 -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Host $_.Message }
+    # Errors the tray caught itself are written to its own log file.
+    $log = Join-Path $env:APPDATA "$Name\app.log"
+    if (Test-Path $log) { Get-Content -LiteralPath $log -Tail 20 | Write-Host }
 }
 
 function New-PortableFolder {
