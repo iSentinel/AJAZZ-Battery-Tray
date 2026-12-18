@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace AjazzBatteryTray;
@@ -16,14 +15,18 @@ namespace AjazzBatteryTray;
 /// <list type="number">
 /// <item>copies the old EXE to <c>.old</c> (complete and on the disk first),</item>
 /// <item>writes the <c>.pending</c> marker: an update is in progress,</item>
-/// <item>puts the new file in place of the EXE in one step (MoveFileEx),</item>
+/// <item>checks the new file against the SHA-256 the tray handed over, with
+/// the file locked, and moves exactly that checked file in place of the EXE
+/// in one step,</item>
 /// <item>starts the new version and watches it until it confirms its start
 /// by deleting the marker. If it ends before that, the helper puts the old
 /// version back in one step and starts it.</item>
 /// </list>
 /// If the helper itself is stopped (for example by a power loss), the next
 /// normal start finds the marker and repairs the state; see
-/// <see cref="UpdateInstaller.StartWasNotConfirmed"/>.
+/// <see cref="UpdateInstaller.StartWasNotConfirmed"/>. While a helper
+/// works it holds a lock; a normal start waits for it, so the two never
+/// change the files at the same time.
 /// </remarks>
 public static class PortableUpdate
 {
@@ -38,6 +41,12 @@ public static class PortableUpdate
 
     /// <summary>How long the helper watches the new version: its confirmation time plus a margin.</summary>
     private const int WatchMilliseconds = UpdateInstaller.ConfirmAfterMilliseconds + 20_000;
+
+    /// <summary>Lock held by a working helper; one per Windows user session.</summary>
+    private const string HelperLockName = "Local\\AJAZZBatteryTray_UpdateHelper";
+
+    /// <summary>A normal start waits at most this long for a working helper.</summary>
+    private const int HelperLockWaitMilliseconds = WatchMilliseconds + 60_000;
 
     /// <summary>
     /// Called by the running tray: write the checked new file next to the
@@ -57,16 +66,17 @@ public static class PortableUpdate
             File.Delete(staged);
             throw new InvalidDataException("Update file was not written correctly.");
         }
-        StartHelper(exePath, FinishUpdateSwitch, start);
+        // The helper checks the file again against this sum right before using it.
+        StartHelper(exePath, FinishUpdateSwitch, start, Convert.ToHexString(sha256));
     }
 
     /// <summary>
     /// Copy this EXE to the temporary folder and start the copy with the
-    /// given helper command. The copy keeps working even while the EXE is
-    /// being replaced.
+    /// given helper command (and, for an update, the expected SHA-256 of the
+    /// new file). The copy keeps working even while the EXE is being replaced.
     /// </summary>
     public static void StartHelper(string exePath, string command,
-        Func<ProcessStartInfo, Process?> start)
+        Func<ProcessStartInfo, Process?> start, string? sha256Hex = null)
     {
         string helper = Path.Combine(Path.GetTempPath(),
             HelperPrefix + Guid.NewGuid().ToString("N") + ".exe");
@@ -75,6 +85,7 @@ public static class PortableUpdate
         info.ArgumentList.Add(command);
         info.ArgumentList.Add(exePath);
         info.ArgumentList.Add(Environment.ProcessId.ToString());
+        if (sha256Hex is not null) info.ArgumentList.Add(sha256Hex);
         if (start(info) is null)
         {
             File.Delete(helper);
@@ -84,22 +95,26 @@ public static class PortableUpdate
 
     /// <summary>
     /// Helper: replace the EXE once the tray (<paramref name="trayProcessId"/>)
-    /// has closed, start the new version and watch it. Returns 0 when the new
-    /// version confirmed its start (or still runs), otherwise 1.
+    /// has closed, start the new version and watch it. The staged file is
+    /// used only if it still has the SHA-256 <paramref name="expected"/>.
+    /// Returns 0 when the new version confirmed its start (or still runs),
+    /// otherwise 1.
     /// </summary>
-    public static int FinishUpdate(string exePath, int trayProcessId,
+    public static int FinishUpdate(string exePath, int trayProcessId, byte[] expected,
         Func<ProcessStartInfo, Process?> start, Action<int> waitForExit)
     {
         waitForExit(trayProcessId);
-        if (!SwapInNewVersion(exePath))
+        using var helperLock = HelperLock.Take(HelperLockWaitMilliseconds);
+        if (!SwapInNewVersion(exePath, expected))
         {
-            start(new ProcessStartInfo(exePath) { UseShellExecute = false });
+            TryStart(start, new ProcessStartInfo(exePath) { UseShellExecute = false });
             return 1;
         }
         var info = new ProcessStartInfo(exePath) { UseShellExecute = false };
         info.ArgumentList.Add(UpdateInstaller.AfterUpdateSwitch);
         info.ArgumentList.Add(trayProcessId.ToString());
-        Process? newVersion = start(info);
+        // A file Windows cannot start (damaged, not a program) counts as a failed start.
+        Process? newVersion = TryStart(start, info);
         if (WaitForConfirmation(exePath, () => newVersion is null || newVersion.HasExited))
             return 0;
         RestoreBackup(exePath, start);
@@ -114,14 +129,21 @@ public static class PortableUpdate
         Func<ProcessStartInfo, Process?> start, Action<int> waitForExit)
     {
         waitForExit(failedProcessId);
+        using var helperLock = HelperLock.Take(HelperLockWaitMilliseconds);
         RestoreBackup(exePath, start);
     }
+
+    /// <summary>
+    /// Called at a normal start: wait until no update helper is working, so
+    /// the start does not look at the files while the helper changes them.
+    /// </summary>
+    public static IDisposable WaitForHelpers() => HelperLock.Take(HelperLockWaitMilliseconds);
 
     /// <summary>
     /// Steps 1 to 3 of the update. Returns false, with the old EXE unchanged
     /// and the preparation removed, when the new file cannot be put in place.
     /// </summary>
-    private static bool SwapInNewVersion(string exePath)
+    private static bool SwapInNewVersion(string exePath, byte[] expected)
     {
         string backup = exePath + UpdateInstaller.LeftoverSuffix;
         string pending = exePath + UpdateInstaller.PendingSuffix;
@@ -134,7 +156,7 @@ public static class PortableUpdate
         {
             DurableFile.Copy(exePath, backup);
             DurableFile.Write(pending, Stream.Null);
-            DurableFile.Replace(exePath + UpdateInstaller.StagedSuffix, exePath);
+            DurableFile.ReplaceIfUnchanged(exePath + UpdateInstaller.StagedSuffix, exePath, expected);
             return true;
         }
         catch (Exception error)
@@ -176,7 +198,21 @@ public static class PortableUpdate
         DurableFile.Replace(backup, exePath);
         File.Delete(exePath + UpdateInstaller.PendingSuffix);
         FileLog.Write("WARN", "New version failed to start; previous version restored");
-        start(new ProcessStartInfo(exePath) { UseShellExecute = false });
+        TryStart(start, new ProcessStartInfo(exePath) { UseShellExecute = false });
+    }
+
+    /// <summary>Start a program; a start that throws is logged and returns null.</summary>
+    private static Process? TryStart(Func<ProcessStartInfo, Process?> start, ProcessStartInfo info)
+    {
+        try
+        {
+            return start(info);
+        }
+        catch (Exception error)
+        {
+            FileLog.Write("ERROR", "Could not start " + info.FileName, error);
+            return null;
+        }
     }
 
     /// <summary>Wait up to 30 seconds for a process to close.</summary>
@@ -196,75 +232,39 @@ public static class PortableUpdate
         }
     }
 
-    /// <summary>File steps that are complete on the disk before the next step starts.</summary>
-    private static class DurableFile
+    /// <summary>
+    /// The helper lock (a named mutex). If a helper was stopped while it held
+    /// the lock, the next one gets it at once. If the wait times out, the
+    /// caller goes on without it.
+    /// </summary>
+    private sealed class HelperLock : IDisposable
     {
-        private const uint ReplaceExisting = 0x1;
-        private const uint WriteThrough = 0x8;
+        private readonly Mutex mutex;
+        private readonly bool owned;
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern bool MoveFileEx(string existing, string target, uint flags);
-
-        /// <summary>Write the stream to the file and make sure it is on the disk.</summary>
-        public static void Write(string path, Stream content)
+        private HelperLock(Mutex mutex, bool owned)
         {
-            File.Delete(path); // a half-written file from an interrupted update
-            using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 81920, FileOptions.WriteThrough);
-            content.CopyTo(target);
-            target.Flush(true);
+            this.mutex = mutex;
+            this.owned = owned;
         }
 
-        /// <summary>
-        /// Copy a file so that the target is either missing or complete:
-        /// write a temporary copy first, then put it in place in one step.
-        /// </summary>
-        public static void Copy(string source, string target)
+        public static HelperLock Take(int timeoutMilliseconds)
         {
-            string temporary = target + ".tmp";
-            using (var input = File.OpenRead(source)) Write(temporary, input);
-            Replace(temporary, target);
-        }
-
-        public static byte[] Hash(string path)
-        {
-            using var file = File.OpenRead(path);
-            return SHA256.HashData(file);
-        }
-
-        /// <summary>
-        /// Put <paramref name="source"/> in place of <paramref name="target"/>
-        /// in one step: the target is either the old or the new file, never
-        /// missing. Tries again for about ten seconds while another program
-        /// (for example a virus scanner, or Windows just after the tray has
-        /// closed) still holds one of the files.
-        /// </summary>
-        public static void Replace(string source, string target)
-        {
-            for (int attempt = 1; ; attempt++)
+            var mutex = new Mutex(false, HelperLockName);
+            try
             {
-                try
-                {
-                    MoveInOneStep(source, target);
-                    return;
-                }
-                catch (IOException) when (attempt < 50)
-                {
-                    Thread.Sleep(200);
-                }
+                return new HelperLock(mutex, mutex.WaitOne(timeoutMilliseconds));
+            }
+            catch (AbandonedMutexException)
+            {
+                return new HelperLock(mutex, true); // an earlier helper was stopped
             }
         }
 
-        private static void MoveInOneStep(string source, string target)
+        public void Dispose()
         {
-            if (!OperatingSystem.IsWindows())
-            {
-                File.Move(source, target, overwrite: true); // rename(2) is one step
-                return;
-            }
-            if (!MoveFileEx(source, target, ReplaceExisting | WriteThrough))
-                throw new IOException($"Could not replace {target}.",
-                    Marshal.GetHRForLastWin32Error());
+            if (owned) mutex.ReleaseMutex();
+            mutex.Dispose();
         }
     }
 }

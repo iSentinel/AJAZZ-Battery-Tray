@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Runs on a Windows CI machine (needs administrator rights for the setup
-    part). Nothing is downloaded or published. Six parts:
+    part). Nothing is downloaded or published. Seven parts:
 
     Portable  The old EXE installs the new one through the same code the
               tray uses (--self-test-portable-update): it starts the update
@@ -22,6 +22,8 @@
     Power     The helper and the new copy are both killed after the
               replacement, like a power loss. Checks that the next normal
               start puts the old version back and runs it.
+    Invalid   The new file is not a program Windows can start. Checks that
+              the helper puts the old version back and runs it.
     Copy      The state after a power loss while the new file was written
               (half-written .new file and marker). Checks that the next
               start keeps the old version and removes the leftovers.
@@ -196,6 +198,23 @@ function Test-PortablePowerLoss {
     Stop-AllTrays
 }
 
+function Test-PortableInvalidProgram {
+    # The new file is not a program Windows can start; the helper must put
+    # the old version back.
+    $dir = New-PortableFolder
+    $exe = Join-Path $dir "$Name.exe"
+    $garbage = Join-Path $dir 'new-version.exe'
+    [IO.File]::WriteAllBytes($garbage, [byte[]](1..65536 | ForEach-Object { $_ % 251 }))
+    $code = Invoke-Program $exe @('--self-test-portable-update', $garbage)
+    Assert-True ($code -eq 0) "old portable copy handed over a file that is not a program (exit code: $code)"
+    Start-Sleep -Seconds 10
+    Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored when the new file cannot start'
+    Assert-True (Test-Path "$exe.failed") 'file that cannot start kept as .failed'
+    Assert-True (-not (Test-Path "$exe.pending")) 'marker removed after that rollback'
+    Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'old version runs after a file that cannot start'
+    Stop-AllTrays
+}
+
 function Test-PortableInterruptedCopy {
     # State after a power loss while the new file was being written next to
     # the EXE: a half-written .new file and the update marker.
@@ -248,6 +267,7 @@ Test-PortableUpgrade
 Test-PortableRollback
 Test-PortableCrashRecovery
 Test-PortablePowerLoss
+Test-PortableInvalidProgram
 Test-PortableInterruptedCopy
 if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
 Write-Host 'PASS: Windows update end-to-end tests'

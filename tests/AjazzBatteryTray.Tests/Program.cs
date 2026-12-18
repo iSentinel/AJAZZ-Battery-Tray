@@ -1289,7 +1289,8 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Check("Update stages the new file and starts a helper copy, EXE unchanged",
         exits && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
         started.Count == 1 && started[0].ArgumentList[0] == PortableUpdate.FinishUpdateSwitch &&
-        started[0].ArgumentList[1] == exe && File.ReadAllText(started[0].FileName) == "old version");
+        started[0].ArgumentList[1] == exe && started[0].ArgumentList[3] == Convert.ToHexString(hash) &&
+        File.ReadAllText(started[0].FileName) == "old version");
     File.Delete(started[0].FileName);
 
     Reset();
@@ -1311,7 +1312,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
     started.Clear();
-    int confirmed = PortableUpdate.FinishUpdate(exe, 1, info =>
+    int confirmed = PortableUpdate.FinishUpdate(exe, 1, hash, info =>
     {
         started.Add(info);
         bool replaced = Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" &&
@@ -1328,7 +1329,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
     started.Clear();
-    int failedStart = PortableUpdate.FinishUpdate(exe, 1, Crashing, NoWait);
+    int failedStart = PortableUpdate.FinishUpdate(exe, 1, hash, Crashing, NoWait);
     Check("Update helper restores and restarts the old version after a failed start",
         failedStart == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
         Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
@@ -1337,10 +1338,33 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     // Helper: the replacement itself fails (here: the staged file is gone).
     Reset();
     started.Clear();
-    int notReplaced = PortableUpdate.FinishUpdate(exe, 1, Running, NoWait);
+    int notReplaced = PortableUpdate.FinishUpdate(exe, 1, hash, Running, NoWait);
     Check("Update helper keeps the old EXE when the replacement fails",
         notReplaced == 1 && Read("") == "old version" && Missing(UpdateInstaller.LeftoverSuffix) &&
         Missing(UpdateInstaller.PendingSuffix) && started.Count == 1 && started[0].ArgumentList.Count == 0);
+
+    // Helper: the staged file was changed after the tray checked it.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "other program");
+    started.Clear();
+    int changedStaged = PortableUpdate.FinishUpdate(exe, 1, hash, Running, NoWait);
+    Check("Update helper refuses a staged file that was changed after the check",
+        changedStaged == 1 && Read("") == "old version" && Missing(UpdateInstaller.StagedSuffix) &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix));
+
+    // Helper: Windows cannot start the new file at all (not a valid program).
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int notStartable = PortableUpdate.FinishUpdate(exe, 1, hash, info =>
+    {
+        started.Add(info);
+        if (info.ArgumentList.Count > 0) throw new System.ComponentModel.Win32Exception(193);
+        return System.Diagnostics.Process.GetCurrentProcess();
+    }, NoWait);
+    Check("Update helper restores the old version when the new file cannot be started",
+        notStartable == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
+        Missing(UpdateInstaller.PendingSuffix) && started.Count == 2 && started[1].ArgumentList.Count == 0);
 
     // Stopped before the replacement: the EXE is still the old one.
     Reset();
