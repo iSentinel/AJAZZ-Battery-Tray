@@ -198,8 +198,8 @@ public static class UpdateInstaller
     /// 1. the checked new file is written in full next to the EXE
     ///    (<c>.new</c>), flushed to disk and checked again;
     /// 2. the <c>.pending</c> marker is written: an update is in progress;
-    /// 3. the files are swapped in one step, keeping the old EXE as
-    ///    <c>.old</c>, and the new version is started.
+    /// 3. the files are swapped (see <see cref="SwapFiles"/>), keeping the
+    ///    old EXE as <c>.old</c>, and the new version is started.
     /// Any failure puts the old program back. An existing backup is never
     /// deleted here: it may be the last version known to work.
     /// </summary>
@@ -254,25 +254,43 @@ public static class UpdateInstaller
     }
 
     /// <summary>
-    /// Put <paramref name="replacement"/> in place of <paramref name="destination"/>
-    /// in one step (Windows ReplaceFile). The old destination becomes
-    /// <paramref name="backup"/>, or is deleted when that is null. If the
-    /// file system cannot do this, two renames are used; each of them is
-    /// done in one step, and the next start repairs a stop between them.
+    /// Put <paramref name="replacement"/> in place of <paramref name="destination"/>.
+    /// The old destination becomes <paramref name="backup"/>, or is deleted
+    /// when that is null.
     /// </summary>
+    /// <remarks>
+    /// A running EXE can be renamed but never overwritten or deleted, so
+    /// Windows cannot replace it in one step (ReplaceFile fails with a
+    /// sharing error). Two renames are used instead; each of them is done
+    /// in one step by the file system. Before the first one, the complete
+    /// new file and the <c>.pending</c> marker are already on the disk, so
+    /// the next start can repair a stop after either rename.
+    /// </remarks>
     private static void SwapFiles(string replacement, string destination, string? backup)
     {
-        try
+        if (backup is null) Retry(() => File.Delete(destination));
+        else Retry(() => File.Move(destination, backup));
+        Retry(() => File.Move(replacement, destination));
+    }
+
+    /// <summary>
+    /// Run a file operation, trying again for up to about two seconds while
+    /// another program (for example a virus scanner checking the new file)
+    /// still holds the file open.
+    /// </summary>
+    private static void Retry(Action fileOperation)
+    {
+        for (int attempt = 1; ; attempt++)
         {
-            File.Replace(replacement, destination, backup, ignoreMetadataErrors: true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException
-            or PlatformNotSupportedException)
-        {
-            FileLog.Write("WARN", "One-step file replacement failed; using two renames", error);
-            if (backup is null) File.Delete(destination);
-            else File.Move(destination, backup);
-            File.Move(replacement, destination);
+            try
+            {
+                fileOperation();
+                return;
+            }
+            catch (IOException) when (attempt < 10)
+            {
+                Thread.Sleep(200);
+            }
         }
     }
 
@@ -330,7 +348,7 @@ public static class UpdateInstaller
         if (!File.Exists(backup)) return false;
         string failed = exePath + FailedSuffix;
         File.Delete(failed);
-        // One step: the old EXE takes its place, the failed one becomes .failed.
+        // The old EXE takes its place, the failed one becomes .failed.
         // Allowed even while the failed copy still runs.
         SwapFiles(backup, exePath, failed);
         File.Delete(exePath + PendingSuffix);
