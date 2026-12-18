@@ -69,6 +69,9 @@ function Assert-True([bool] $Condition, [string] $Message) {
 function Invoke-Program([string] $Path, [string[]] $Arguments) {
     # WaitForExit waits for this process only, not for programs it starts.
     $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+    # Keep the process handle open now; otherwise PowerShell may lose the
+    # exit code of a program that finishes very quickly.
+    $null = $process.Handle
     if (-not $process.WaitForExit(300000)) { throw "$Path did not finish in 5 minutes" }
     $process.ExitCode
 }
@@ -85,7 +88,7 @@ function Test-PortableUpgrade {
     $dir = New-PortableFolder
     $exe = Join-Path $dir "$Name.exe"
     $code = Invoke-Program $exe @('--self-test-portable-update', (Join-Path $dir 'new-version.exe'))
-    Assert-True ($code -eq 0) 'old portable copy applied the update'
+    Assert-True ($code -eq 0) "old portable copy applied the update (exit code: $code)"
     Start-Sleep -Seconds $ConfirmWaitSeconds
     Assert-True ((Get-TrayProcesses $exe).Count -eq 1) 'new portable version keeps running'
     Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $NewExe)) 'portable EXE has the new version'
@@ -102,7 +105,7 @@ function Test-PortableRollback {
     } finally {
         Remove-Item Env:AJAZZ_TEST_FAIL_AFTER_UPDATE
     }
-    Assert-True ($code -eq 0) 'old portable copy applied the failing update'
+    Assert-True ($code -eq 0) "old portable copy applied the failing update (exit code: $code)"
     Start-Sleep -Seconds $ConfirmWaitSeconds
     Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored after failed start'
     Assert-True ((Get-ProductVersion "$exe.failed") -eq (Get-ProductVersion $NewExe)) 'failed new EXE kept as .failed'
