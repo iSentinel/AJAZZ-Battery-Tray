@@ -45,28 +45,31 @@ first check is refused:
      `AJAZZBatteryTray.exe.new`, flushed to disk and checked again.
   2. An empty marker `AJAZZBatteryTray.exe.pending` is written: an update
      is in progress.
-  3. The files are swapped in one step (Windows `ReplaceFile`): the new
-     file takes the EXE's place, the old EXE becomes `AJAZZBatteryTray.exe.old`
-     (the backup). The new copy is started with `--after-update <old process id>`.
-  If starting fails, the old EXE is swapped back the same way. An existing
+  3. The files are swapped with two renames: the running EXE becomes
+     `AJAZZBatteryTray.exe.old` (the backup), then the new file becomes
+     `AJAZZBatteryTray.exe`. Each rename is done in one step by the file
+     system. A running EXE can be renamed but not overwritten, so Windows
+     cannot replace it in a single step. The new copy is started with
+     `--after-update <old process id>`.
+  If starting fails, the old EXE is put back the same way. An existing
   backup is never deleted by an update; the update is refused instead.
 - The new copy waits for the old one to close. Its start counts as
   confirmed after it has run for 10 seconds; only then are the backup and
   the marker deleted. A normal start also waits these 10 seconds before
   deleting a backup.
-- If it fails before that, it keeps itself as `.failed`, swaps the backup
-  back in one step and starts the old version.
+- If it fails before that, it keeps itself as `.failed`, puts the backup
+  back and starts the old version.
 - Repair at the next normal start:
   - marker and backup found (the new copy crashed or was killed before
     confirming): the new file is kept as `.failed`, the backup is put back
     and started;
   - a `.new` file or a marker without a backup (the update stopped before
     the swap, the EXE is still the old one): these leftovers are deleted.
-- If the file system cannot swap in one step, two renames are used. A stop
-  exactly between them leaves no `AJAZZBatteryTray.exe` at all, so nothing
-  can start to repair it; the old version is then `AJAZZBatteryTray.exe.old`
-  and the new one `AJAZZBatteryTray.exe.new`. Rename either back to
-  `AJAZZBatteryTray.exe` by hand.
+- A stop exactly between the two renames (power loss in that moment)
+  leaves no `AJAZZBatteryTray.exe` at all, so nothing can start to repair
+  it. The old version is then `AJAZZBatteryTray.exe.old` and the new one
+  `AJAZZBatteryTray.exe.new`; rename either back to `AJAZZBatteryTray.exe`
+  by hand.
 - A setup that does not start (for example, the Windows permission prompt
   was declined) is reported as an error; the tray keeps running.
 - Downloads go to a new folder with a random name under
