@@ -105,6 +105,7 @@ public static class PortableUpdate
     {
         waitForExit(trayProcessId);
         using var helperLock = HelperLock.Take(HelperLockWaitMilliseconds);
+        FileLog.Write("INFO", "Update helper: replacing the program");
         if (!SwapInNewVersion(exePath, expected))
         {
             TryStart(start, new ProcessStartInfo(exePath) { UseShellExecute = false });
@@ -115,6 +116,7 @@ public static class PortableUpdate
         info.ArgumentList.Add(trayProcessId.ToString());
         // A file Windows cannot start (damaged, not a program) counts as a failed start.
         Process? newVersion = TryStart(start, info);
+        FileLog.Write("INFO", "Update helper: new version started, waiting for its confirmation");
         if (WaitForConfirmation(exePath, () => newVersion is null || newVersion.HasExited))
             return 0;
         RestoreBackup(exePath, start);

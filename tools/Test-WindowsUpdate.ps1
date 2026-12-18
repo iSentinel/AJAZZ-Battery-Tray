@@ -81,6 +81,15 @@ function Stop-AllTrays {
     Start-Sleep -Seconds 1
 }
 
+function Wait-Until([scriptblock] $Condition, [int] $Seconds) {
+    # Check the condition every quarter second until it is true or time is up.
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 250
+    }
+}
+
 function Wait-ForNewVersion([string] $Exe) {
     # Wait until the helper has put the new EXE in place and started it.
     $newVersion = Get-ProductVersion $NewExe
@@ -207,7 +216,9 @@ function Test-PortableInvalidProgram {
     [IO.File]::WriteAllBytes($garbage, [byte[]](1..65536 | ForEach-Object { $_ % 251 }))
     $code = Invoke-Program $exe @('--self-test-portable-update', $garbage)
     Assert-True ($code -eq 0) "old portable copy handed over a file that is not a program (exit code: $code)"
-    Start-Sleep -Seconds 10
+    $oldVersion = Get-ProductVersion $OldExe
+    Wait-Until { (Test-Path "$exe.failed") -and (Get-ProductVersion $exe) -eq $oldVersion -and
+        (Get-TrayProcesses $exe).Count -eq 1 } 60
     Assert-True ((Get-ProductVersion $exe) -eq (Get-ProductVersion $OldExe)) 'old EXE restored when the new file cannot start'
     Assert-True (Test-Path "$exe.failed") 'file that cannot start kept as .failed'
     Assert-True (-not (Test-Path "$exe.pending")) 'marker removed after that rollback'
