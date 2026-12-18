@@ -14,11 +14,11 @@ loopback-only authenticated battery snapshot. See [API documentation](docs/LOCAL
 Use **Settings > Preferences backup** to export, preview or explicitly restore
 portable application preferences. No hardware configuration is exported.
 
-**Automatic updates (Windows and macOS):** shortly after start and then
+**Automatic updates (Windows, macOS and Linux tray):** shortly after start and then
 daily the tray checks GitHub releases. A newer version is downloaded, its
 SHA-256 sum is checked, and the tray asks whether to restart and install it.
-Use **Settings > Update preferences** (Windows) or **Settings > Automatically
-check for updates** (macOS) to turn this off. See [automatic updates](docs/UPDATE_CHECKER.md).
+Use **Settings > Update preferences** (Windows), **Settings > Automatically
+check for updates** (macOS) or the tray menu (Linux) to turn this off. See [automatic updates](docs/UPDATE_CHECKER.md).
 
 Use **Verify downloaded release...** to compare a local Windows EXE with
 its companion SHA-256 manifest from the same GitHub release.

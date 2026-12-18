@@ -21,6 +21,15 @@ TEXTS = {
         "refresh": "Refresh now",
         "sync clock": "Sync dock clock now",
         "quit": "Quit",
+        "check updates": "Check for updates",
+        "auto updates": "Automatically check for updates",
+        "latest version": "You have the latest version",
+        "update failed": "Update check failed; try again later",
+        "update ready": "Version {tag} is downloaded and verified.\n"
+                        "Restart now to install it?",
+        "update available": "Version {tag} is available on the release page",
+        "update install failed": "The update could not be installed. "
+                                 "Download it from the release page.",
         "battery low": "{label}: battery low ({percent}%)",
         "connection lost": "{label}: connection lost",
         "fully charged": "{label}: fully charged (100%)",
@@ -78,6 +87,15 @@ TEXTS = {
         "refresh": "Обновить",
         "sync clock": "Синхронизировать часы дока",
         "quit": "Выход",
+        "check updates": "Проверить обновления",
+        "auto updates": "Автоматически проверять обновления",
+        "latest version": "У вас последняя версия",
+        "update failed": "Не удалось проверить обновления; попробуйте позже",
+        "update ready": "Версия {tag} скачана и проверена.\n"
+                        "Перезапустить сейчас, чтобы установить её?",
+        "update available": "Версия {tag} доступна на странице релиза",
+        "update install failed": "Не удалось установить обновление. "
+                                 "Скачайте его со страницы релиза.",
         "battery low": "{label}: низкий заряд ({percent}%)",
         "connection lost": "{label}: связь потеряна",
         "fully charged": "{label}: полностью заряжена (100%)",
@@ -134,6 +152,15 @@ TEXTS = {
         "refresh": "Оновити",
         "sync clock": "Синхронізувати годинник дока",
         "quit": "Вихід",
+        "check updates": "Перевірити оновлення",
+        "auto updates": "Автоматично перевіряти оновлення",
+        "latest version": "У вас остання версія",
+        "update failed": "Не вдалося перевірити оновлення; спробуйте пізніше",
+        "update ready": "Версію {tag} завантажено й перевірено.\n"
+                        "Перезапустити зараз, щоб встановити її?",
+        "update available": "Версія {tag} доступна на сторінці релізу",
+        "update install failed": "Не вдалося встановити оновлення. "
+                                 "Завантажте його зі сторінки релізу.",
         "battery low": "{label}: низький заряд ({percent}%)",
         "connection lost": "{label}: зв'язок втрачено",
         "fully charged": "{label}: повністю заряджена (100%)",

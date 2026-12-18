@@ -18,8 +18,12 @@ class ConfigTests(unittest.TestCase):
     def test_defaults_without_file(self):
         self.assertEqual(config.load(self.path), config.Settings())
 
+    def test_automatic_updates_on_by_default(self):
+        self.assertTrue(config.Settings().automatic_updates)
+
     def test_save_and_load(self):
-        wanted = config.Settings(dock_charge=False, icon_style="battery")
+        wanted = config.Settings(dock_charge=False, icon_style="battery",
+                                 automatic_updates=False)
         self.assertTrue(config.save(wanted, self.path))
         self.assertEqual(config.load(self.path), wanted)
 

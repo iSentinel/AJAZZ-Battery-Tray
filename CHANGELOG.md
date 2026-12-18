@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased — automatic updates from GitHub
-- Windows and macOS: check GitHub releases about a minute after start and
+- Windows, macOS and Linux: check GitHub releases about a minute after start and
   daily, download the new version, verify its SHA-256 file and install it
   after the user agrees to restart.
 - Windows: installed copies update through a silent setup that restarts the
@@ -9,6 +9,9 @@
   beta builds follow the beta channel by default.
 - macOS: new **Check for updates...** menu item and **Automatically check
   for updates** setting; the release tag is stored in Info.plist.
+- Linux tray: same daily check; a `.deb` install downloads the new package,
+  verifies it against `ajazz-linux-SHA256SUMS` and installs it with
+  `pkexec apt-get` after the user agrees. Other installs get a notice.
 
 ## Unreleased — guarded DPI and polling-rate research
 - Document GET-side vendor candidates for DPI stages, active profile,

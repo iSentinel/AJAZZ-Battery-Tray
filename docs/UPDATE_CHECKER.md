@@ -1,6 +1,6 @@
 # Automatic updates from GitHub releases
 
-## How it works (Windows and macOS)
+## How it works (Windows, macOS and Linux)
 1. About one minute after start, and then once a day, the tray asks GitHub
    for the list of releases of `iSentinel/AJAZZ-Battery-Tray`.
 2. If a newer version exists, the tray downloads the release file and its
@@ -51,11 +51,24 @@ signature: it proves the file matches the release, not who built it.
 - The app is not notarized by Apple, so macOS may warn the first time a
   manually downloaded version is opened.
 
+## Linux details
+- Only the tray (`ajazz-linux tray`) checks for updates. The menu has
+  **Check for updates** and **Automatically check for updates** (on by
+  default, saved as `automatic_updates` in `~/.config/ajazz-linux/settings.json`).
+- Installed from the `.deb` package: the tray downloads the new
+  `ajazz-linux_<version>_all.deb`, checks it against `ajazz-linux-SHA256SUMS`
+  from the same release and, after **Yes**, runs
+  `pkexec apt-get install -y <file>` (the desktop asks for the password).
+  Then the tray starts again with the new version.
+- Other installs (pip, Arch PKGBUILD, Flatpak): the tray only shows a notice
+  and opens the release page, because their own package tools update them.
+- Downloads are kept in `~/.cache/ajazz-linux/updates`.
+
 ## Not covered
 - The High Sierra edition is a separate app with its own releases and does
   not update itself.
 - Only versions that contain this updater can update themselves. Version
-  v0.3.0-beta.60 and older must be updated by hand once.
+  v0.4.0-beta.1 and older must be updated by hand once.
 
 ## Earlier safety rules that still apply
 - Version tags are compared strictly by major/minor/patch and beta number;

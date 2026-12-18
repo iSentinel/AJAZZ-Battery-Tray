@@ -95,7 +95,7 @@ final class AppUpdater {
     private static let enabledKey = "AutomaticUpdateChecks"
     private static let repository = "https://github.com/iSentinel/AJAZZ-Battery-Tray"
     private static let releasesApi =
-        "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/releases?per_page=30"
+        "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/releases?per_page=100"
     private var timer: Timer?
     private var busy = false
 
