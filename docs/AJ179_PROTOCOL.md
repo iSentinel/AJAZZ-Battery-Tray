@@ -1,7 +1,7 @@
 # AJ179 APEX: what the device answers (hardware evidence)
 
 Collected on Linux on 2026-12-18 with the owner's AJ179 APEX and its
-AJAZZ 2.4G 8K dock. Only read requests were sent (`ajazz-linux
+AJAZZ 2.4G 8K dock, then with a USB cable. Only read requests were sent (`ajazz-linux
 battery` and `ajazz-linux info --raw`); no setting was changed.
 
 The AJ179 uses the same messages as the AJ159, described in
@@ -13,16 +13,17 @@ is specific to the AJ179.
 | Connection | USB ID | Notes |
 | --- | --- | --- |
 | 2.4 GHz dock | `3151:5007` | dock "AJAZZ 2.4G 8K", bcdDevice 0.02 |
-| USB cable | not recorded yet | |
+| USB cable | `3151:4026` | "AJAZZ AJ179 APEX", bcdDevice 3.03 (same ID as the AJ159 on a cable) |
 
-The AJ179 dock and the AJ159 dock have the same USB ID and the same
-three HID interfaces. The interface 2 descriptor (vendor page `FFFF`,
+The AJ179 dock, the AJ179 on a cable and the AJ159 dock all have the
+same three HID interfaces with byte-identical descriptors. The interface 2 descriptor (vendor page `FFFF`,
 usage 2, one 64-byte feature report) is byte-identical:
 `06ffff0902a10109021580257f95407508b102c0`.
 
-Only the USB revision differs (0.02 here, 3.00 on the AJ159 dock).
-The revision belongs to the dock, not to the mouse paired with it,
-so the program does not use it to name the mouse.
+The docks differ only in USB revision (0.02 for the AJ179 dock, 3.00
+for the AJ159 dock), and both mice use `3151:4026` on a cable. The USB
+IDs therefore cannot tell the two mice apart, and the program does
+not use them to name the mouse.
 
 ## How the program tells the mice apart
 
@@ -32,10 +33,12 @@ The `0x8F` "device identity" answer starts with a 2-byte model number
 | Mouse | Answer | Model number |
 | --- | --- | --- |
 | AJ159 APEX | `8f db 06 00 00 06 00 70` | `0x06DB` |
-| AJ179 APEX | `8f 3c 07 00 00 05 00 70` | `0x073C` |
+| AJ179 APEX | `8f 3c 07 00 00 06 00 70` (cable), `... 05 00 70` (dock) | `0x073C` |
 
-`ajazz-linux info` shows the model name from this number. The
-meaning of the other bytes is not known yet.
+`ajazz-linux info` shows the model name from this number. Byte 5 is
+not part of it: on the AJ179 it is `06` on a cable and `05` through the
+dock, so it probably tells the connection type. The meaning of the
+other bytes is not known yet.
 
 ## Answers through the dock (mouse awake)
 
@@ -51,8 +54,18 @@ All answers came back the same in two runs, five seconds apart.
 While the mouse slept, the questions got no answer; moving the mouse
 woke it up.
 
+On a cable the mouse answers directly (no dock steps) with the same
+firmware, options and DPI answers. Once the `0xD3` question got the
+battery status (`f7 ...`) back instead of its answer, most likely
+because the tray program asked for the battery at the same moment;
+the next run answered normally.
+
+## Checked by the owner
+
+- Dock clock: after the tray program set it, the dock showed the
+  same time as the computer (2026-12-18).
+
 ## Not checked yet on the AJ179
 
-- Dock clock (`0x28`) and dock screen picture.
+- Dock screen picture.
 - Polling rate and DPI writes (`0x53`, `0x54`).
-- The USB cable connection.

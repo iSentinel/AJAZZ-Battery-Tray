@@ -76,6 +76,9 @@ class InfoAnswerTests(unittest.TestCase):
         # Real answers: AJ159 on a cable, AJ179 through its dock.
         aj159 = captured(bytes.fromhex("8f db 06 00 00 06 00 70"))
         aj179 = captured(bytes.fromhex("8f 3c 07 00 00 05 00 70"))
+        aj179_cable = captured(bytes.fromhex("8f 3c 07 00 00 06 00 70"))
+        self.assertTrue(device_info.parse_info_reply(
+            0x8F, aj179_cable).text.startswith("AJ179 APEX"))
         self.assertEqual(
             device_info.parse_info_reply(0x8F, aj159).text,
             "AJ159 APEX (model 0x06DB); bytes db 06 00 00 06 00")

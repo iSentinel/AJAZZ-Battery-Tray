@@ -11,8 +11,9 @@ its 8K dock on Debian 13 (kernel 6.12): battery over 2.4 GHz read
 correctly (89-100%), dock clock set correctly, Bluetooth battery read
 through BlueZ (100%). On 2026-12-18 an AJ179 APEX with its dock
 answered the battery and `info` questions (see
-`docs/AJ179_PROTOCOL.md`); its clock, screen and settings writes are
-not tested yet. AULA L99 is not tested yet.
+`docs/AJ179_PROTOCOL.md`), on a USB cable too, and its dock clock
+was set correctly. Its dock screen and settings writes are not tested
+yet. AULA L99 is not tested yet.
 
 ## What it does
 
