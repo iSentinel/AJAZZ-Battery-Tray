@@ -90,4 +90,10 @@
     <Compile Include="../../src/AjazzBatteryTray/BatteryDisplayState.cs"
              Link="BatteryDisplayState.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Real dock answers shared with the Linux tests. -->
+    <None Include="../../protocol/fixtures/dock_battery_replies.json"
+          Link="dock_battery_replies.json"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

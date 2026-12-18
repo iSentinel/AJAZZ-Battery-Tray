@@ -201,29 +201,44 @@ public sealed class AjazzHidReader
 
         elapsed.Restart();
         Thread.Sleep(delayMs);
-        long waitMs = elapsed.ElapsedMilliseconds;
+        string timing = $"SET elapsed={setMs}ms; actual wait={elapsed.ElapsedMilliseconds}ms";
+        int? percent = GetAndParse(handle, length, 0x05, timing, attempts,
+            captureProtocol, progress, redactRaw);
+        // The dock's command report has no report ID. Reading it as report
+        // 00 returned the real AJ159 charge on Linux while report 05 gave a
+        // zero field on Windows, so try 00 when 05 has no valid value.
+        return percent ?? GetAndParse(handle, length, 0x00, timing, attempts,
+            captureProtocol, progress, redactRaw);
+    }
+
+    /// <summary>Read one battery reply with the given report ID and decode it.</summary>
+    private static int? GetAndParse(SafeFileHandle handle, int length, byte reportId,
+        string timing, List<string> attempts, bool captureProtocol,
+        Action<string>? progress, bool redactRaw)
+    {
+        string id = reportId.ToString("X2");
         byte[] response = new byte[length];
-        response[0] = 0x05;
+        response[0] = reportId;
         if (captureProtocol)
             attempts.Add(redactRaw ?
-                $"  GET request buffer[{length}]: report 05, rest zero" :
+                $"  GET request buffer[{length}]: report {id}, rest zero" :
                 $"  GET request buffer[{length}]={Convert.ToHexString(response)}");
-        progress?.Invoke($"STEP: GET 05 begin length={length}");
-        elapsed.Restart();
+        progress?.Invoke($"STEP: GET {id} begin length={length}");
+        Stopwatch elapsed = Stopwatch.StartNew();
         bool received = HidNative.HidD_GetFeature(handle, response, length);
         int getError = received ? 0 : Marshal.GetLastWin32Error();
         long getMs = elapsed.ElapsedMilliseconds;
-        progress?.Invoke($"STEP: GET 05 {(received ? "OK" : "FAILED")} Win32={getError} elapsed={getMs}ms");
+        progress?.Invoke($"STEP: GET {id} {(received ? "OK" : "FAILED")} Win32={getError} elapsed={getMs}ms");
         if (captureProtocol)
-            attempts.Add($"  SET elapsed={setMs}ms; actual wait={waitMs}ms; GET elapsed={getMs}ms");
+            attempts.Add($"  {timing}; GET elapsed={getMs}ms");
         if (!received)
         {
-            attempts.Add($"  SET F7 OK; GET 05 ({length} bytes): failed, Win32 {getError}");
+            attempts.Add($"  SET F7 OK; GET {id} ({length} bytes): failed, Win32 {getError}");
             return null;
         }
 
         int? percent = BatteryReportParser.ParseWindowsFeature(response);
-        attempts.Add($"  SET F7 / GET 05 ({length} bytes): OK; " +
+        attempts.Add($"  SET F7 / GET {id} ({length} bytes): OK; " +
             $"header={DiagnosticHidIdentity.BatteryHeader(response)}; " +
             (percent.HasValue ? $"battery={percent}%" : "no valid battery"));
         if (captureProtocol)
