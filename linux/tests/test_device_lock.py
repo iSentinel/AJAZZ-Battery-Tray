@@ -2,7 +2,9 @@
 
 A plain temporary file stands in for ``/dev/hidrawN``, and a second
 Python process plays "another program" (for example the daemon while
-the window changes a setting). No real device is used.
+the window changes a setting). It runs with a different session
+folder (``XDG_RUNTIME_DIR``) and no session at all, like a CLI over
+SSH next to the desktop tray. No real device is used.
 """
 
 import os
@@ -30,7 +32,7 @@ with device_lock.transaction(Path(sys.argv[1])):
 
 
 class LockTestCase(unittest.TestCase):
-    """Gives every test its own runtime folder and fake device file."""
+    """Gives every test its own fake device file."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -38,17 +40,25 @@ class LockTestCase(unittest.TestCase):
         self.folder = Path(folder.name)
         self.node = self.folder / "hidraw7"
         self.node.write_bytes(b"")
-        environment = mock.patch.dict(
-            os.environ, {"XDG_RUNTIME_DIR": str(self.folder)})
-        environment.start()
-        self.addCleanup(environment.stop)
 
-    def start_other_program(self) -> subprocess.Popen:
-        """Start a second process that holds the lock until stopped."""
+    def start_other_program(self, runtime_dir: str | None = "other",
+                            node: Path | None = None) -> subprocess.Popen:
+        """Start a second process that holds the lock until stopped.
+
+        Args:
+            runtime_dir: Session folder name for the other process, or
+                ``None`` for no session folder at all (as over SSH).
+            node: Path the other process uses for the same device.
+        """
+        environment = {key: value for key, value in os.environ.items()
+                       if key != "XDG_RUNTIME_DIR"}
+        if runtime_dir is not None:
+            environment["XDG_RUNTIME_DIR"] = str(self.folder / runtime_dir)
+        environment["PYTHONPATH"] = str(LINUX_FOLDER)
         other = subprocess.Popen(
-            [sys.executable, "-c", HOLDER_SCRIPT, str(self.node)],
+            [sys.executable, "-c", HOLDER_SCRIPT, str(node or self.node)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-            env={**os.environ, "PYTHONPATH": str(LINUX_FOLDER)})
+            env=environment)
         self.addCleanup(other.wait, 10)
         self.addCleanup(other.stdout.close)
         self.addCleanup(other.stdin.close)
@@ -97,15 +107,36 @@ class TwoProgramsTests(LockTestCase):
         with device_lock.transaction(self.node, wait=2):
             pass  # free once the other program has finished
 
-    def test_feature_channel_does_not_open_a_busy_device(self):
+    def test_different_sessions_share_the_lock(self):
+        for runtime_dir in ("desktop-session", None):
+            with self.subTest(runtime_dir=runtime_dir):
+                other = self.start_other_program(runtime_dir)
+                with self.assertRaises(device_lock.DeviceBusy):
+                    with device_lock.transaction(self.node, wait=0.2):
+                        pass
+                other.stdin.write("done\n")
+                other.stdin.flush()
+                other.wait(10)
+
+    def test_other_spelling_of_the_path_shares_the_lock(self):
+        link = self.folder / "by-name"
+        link.symlink_to(self.node)
+        self.start_other_program(node=link)
+        with self.assertRaises(device_lock.DeviceBusy):
+            with device_lock.transaction(self.node, wait=0.2):
+                pass
+
+    def test_feature_channel_waits_for_a_busy_device(self):
         self.start_other_program()
-        # Same device name, but the file does not exist: if the channel
-        # tried to open it, the error would be FileNotFoundError.
-        missing = self.folder / "unplugged" / self.node.name
         with mock.patch.object(device_lock, "DEFAULT_WAIT", 0.2):
             with self.assertRaises(device_lock.DeviceBusy):
-                with hidraw.FeatureChannel(missing):
+                with hidraw.FeatureChannel(self.node):
                     pass
+
+    def test_unplugged_device_is_an_error_not_a_hang(self):
+        with self.assertRaises(FileNotFoundError):
+            with device_lock.transaction(self.folder / "hidraw9", wait=0):
+                pass
 
     def test_setting_change_sends_nothing_while_busy(self):
         self.start_other_program()

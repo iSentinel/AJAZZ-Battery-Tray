@@ -1,5 +1,6 @@
 """Tests for mouse setting writes (byte layouts from USB captures)."""
 
+import contextlib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -89,6 +90,12 @@ class FlowTests(unittest.TestCase):
                                     return_value=True)
         self.send = patcher.start()
         self.addCleanup(patcher.stop)
+        # The fake device file does not exist; the lock has its own tests.
+        no_lock = mock.patch.object(
+            mouse_settings.device_lock, "transaction",
+            side_effect=lambda *_args, **_kwargs: contextlib.nullcontext())
+        no_lock.start()
+        self.addCleanup(no_lock.stop)
 
     def read_back(self, *results):
         """Make read_settings return ``results`` one after another."""

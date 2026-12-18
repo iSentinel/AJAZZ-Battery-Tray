@@ -25,6 +25,7 @@ switching.
 
 import functools
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from typing import Callable, TypeVar
 
@@ -44,18 +45,22 @@ def _one_transaction(busy_result: object) -> Callable:
     """Run the decorated function as one device transaction.
 
     The function must take the device as its first argument. When
-    another program keeps the device busy, the function is not run,
-    a warning is logged and ``busy_result`` is returned instead.
+    another program keeps the device busy, or the device file cannot
+    be opened (unplugged, no permission), the function is not run, a
+    warning is logged and ``busy_result`` is returned instead.
     """
     def decorate(function: Callable[..., Result]) -> Callable[..., Result]:
         @functools.wraps(function)
         def wrapper(device: HidrawDevice, *args, **kwargs):
-            try:
-                with device_lock.transaction(device.node):
-                    return function(device, *args, **kwargs)
-            except device_lock.DeviceBusy as error:
-                logger.warning("{}: nothing sent: {}", device.node, error)
-                return busy_result
+            with ExitStack() as stack:
+                try:
+                    stack.enter_context(device_lock.transaction(device.node))
+                except OSError as error:  # includes DeviceBusy
+                    logger.warning("{}: nothing sent: {}", device.node,
+                                   error)
+                    return busy_result
+                # Locked: run the whole change before the lock is freed.
+                return function(device, *args, **kwargs)
         return wrapper
     return decorate
 

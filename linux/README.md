@@ -150,13 +150,14 @@ the same options. Do not run `tray` and the `daemon` service together:
 both would poll and write the same history.
 
 Only one program talks to a device at a time. The tray, the daemon,
-the application window and every command take a shared lock for the
-device (a file in `$XDG_RUNTIME_DIR/ajazz-linux/`) for the whole
-exchange: one battery read, one picture upload, or a full setting
-change (read, write, read back). If another program keeps the device
-busy for more than 10 seconds, nothing is sent and the action fails
-with "used by another program". A Flatpak copy has its own lock folder,
-so do not mix it with a copy installed on the system.
+the application window and every command lock the device file itself
+(`/dev/hidrawN`) for the whole exchange: one battery read, one picture
+upload, or a full setting change (read, write, read back). The lock
+belongs to the device, so it works between a desktop session and an
+SSH login, between users and for the Flatpak copy (it sees the same
+`/dev`). If another program keeps the device busy for more than
+10 seconds, nothing is sent and the action fails with "used by
+another program".
 
 Warnings: a pop-up appears once when the charge drops to 50%, 25% and
 10%, once when it is back to 100% after charging, and once when a
