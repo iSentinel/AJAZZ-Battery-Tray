@@ -11,8 +11,11 @@ namespace AjazzBatteryTray;
 /// <remarks>
 /// A running EXE cannot be overwritten. So the tray writes the checked new
 /// file next to itself (<c>.new</c>), starts a copy of itself from the
-/// temporary folder as a helper and quits. The helper waits until the tray
-/// has closed and then:
+/// temporary folder as a helper and quits. The tray quits only after the
+/// helper has taken the helper lock and said so (a <c>.ready</c> file next
+/// to the helper copy), so a normal start can never slip in between and
+/// clean up the files of the running update. The helper then waits until
+/// the tray has closed and:
 /// <list type="number">
 /// <item>copies the old EXE to <c>.old</c> (complete and on the disk first),</item>
 /// <item>writes the <c>.pending</c> marker: an update is in progress,</item>
@@ -49,6 +52,12 @@ public static class PortableUpdate
     /// <summary>A normal start waits at most this long for a working helper.</summary>
     private const int HelperLockWaitMilliseconds = WatchMilliseconds + 60_000;
 
+    /// <summary>Added to the helper copy's path: the file that says "I hold the lock".</summary>
+    public const string ReadySuffix = ".ready";
+
+    /// <summary>The tray waits at most this long for the helper to be ready.</summary>
+    private const int ReadyWaitMilliseconds = 15_000;
+
     /// <summary>
     /// Called by the running tray: write the checked new file next to the
     /// EXE, check it again from the disk and start the helper. The tray must
@@ -75,9 +84,13 @@ public static class PortableUpdate
     /// Copy this EXE to the temporary folder and start the copy with the
     /// given helper command (and, for an update, the expected SHA-256 of the
     /// new file). The copy keeps working even while the EXE is being replaced.
+    /// Returns only once the helper holds the helper lock; the caller must
+    /// quit right after that. Throws, with the helper stopped, when the
+    /// helper does not start or does not get ready in time.
     /// </summary>
     public static void StartHelper(string exePath, string command,
-        Func<ProcessStartInfo, Process?> start, string? sha256Hex = null)
+        Func<ProcessStartInfo, Process?> start, string? sha256Hex = null,
+        int readyTimeoutMilliseconds = ReadyWaitMilliseconds)
     {
         string helper = Path.Combine(Path.GetTempPath(),
             HelperPrefix + Guid.NewGuid().ToString("N") + ".exe");
@@ -87,36 +100,54 @@ public static class PortableUpdate
         info.ArgumentList.Add(exePath);
         info.ArgumentList.Add(Environment.ProcessId.ToString());
         if (sha256Hex is not null) info.ArgumentList.Add(sha256Hex);
-        if (start(info) is null)
+        Process? process = start(info);
+        if (process is null)
         {
             File.Delete(helper);
             throw new InvalidOperationException("Update helper did not start.");
         }
+        if (!WaitUntilReady(helper, process, readyTimeoutMilliseconds))
+        {
+            // Stop it, so it can never change the files after this copy goes on running.
+            try { process.Kill(); }
+            catch (Exception) { /* It has already ended. */ }
+            throw new InvalidOperationException("Update helper did not get ready.");
+        }
     }
+
+    /// <summary>
+    /// Wait until the helper has written its ready file (true), has ended
+    /// without it, or the time is over (false).
+    /// </summary>
+    private static bool WaitUntilReady(string helper, Process process, int timeoutMilliseconds)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < timeoutMilliseconds)
+        {
+            if (File.Exists(helper + ReadySuffix)) return true;
+            if (process.HasExited) return File.Exists(helper + ReadySuffix);
+            Thread.Sleep(50);
+        }
+        return File.Exists(helper + ReadySuffix);
+    }
+
+    /// <summary>Helper: tell the tray that this helper (at <paramref name="helperPath"/>) holds the lock.</summary>
+    public static void SignalReady(string helperPath) => File.WriteAllText(helperPath + ReadySuffix, "");
 
     /// <summary>
     /// Helper: replace the EXE once the tray (<paramref name="trayProcessId"/>)
     /// has closed, start the new version and watch it. The staged file is
     /// used only if it still has the SHA-256 <paramref name="expected"/>.
-    /// Nothing is changed when the tray does not close in time or the
-    /// helper lock cannot be taken. Returns 0 when the new version confirmed
-    /// its start (or still runs), otherwise 1.
+    /// Nothing is changed when the helper lock cannot be taken or the tray
+    /// does not close in time. Returns 0 when the new version confirmed its
+    /// start (or still runs), otherwise 1.
     /// </summary>
     public static int FinishUpdate(string exePath, int trayProcessId, byte[] expected,
-        Func<ProcessStartInfo, Process?> start, Func<int, bool> waitForExit,
-        int lockTimeoutMilliseconds = HelperLockWaitMilliseconds)
+        Func<ProcessStartInfo, Process?> start, HelperWaits waits)
     {
-        if (!waitForExit(trayProcessId))
-        {
-            FileLog.Write("WARN", "Update helper: the tray did not close; nothing was changed");
-            return 1;
-        }
-        using var helperLock = HelperLock.Take(lockTimeoutMilliseconds);
+        using var helperLock = ClaimAndWait(trayProcessId, waits, "Update helper");
         if (helperLock is null)
-        {
-            FileLog.Write("WARN", "Update helper: another helper is still working; nothing was changed");
             return 1;
-        }
         FileLog.Write("INFO", "Update helper: replacing the program");
         if (!SwapInNewVersion(exePath, expected))
         {
@@ -138,25 +169,46 @@ public static class PortableUpdate
     /// <summary>
     /// Helper: put the backup back once the failed new version
     /// (<paramref name="failedProcessId"/>) has closed, and start it.
-    /// Nothing is changed when that copy does not close in time or the
-    /// helper lock cannot be taken; the next start tries again.
+    /// Nothing is changed when the helper lock cannot be taken or that copy
+    /// does not close in time; the next start tries again.
     /// </summary>
     public static void FinishRollback(string exePath, int failedProcessId,
-        Func<ProcessStartInfo, Process?> start, Func<int, bool> waitForExit,
-        int lockTimeoutMilliseconds = HelperLockWaitMilliseconds)
+        Func<ProcessStartInfo, Process?> start, HelperWaits waits)
     {
-        if (!waitForExit(failedProcessId))
-        {
-            FileLog.Write("WARN", "Rollback helper: the failed copy did not close; nothing was changed");
-            return;
-        }
-        using var helperLock = HelperLock.Take(lockTimeoutMilliseconds);
+        using var helperLock = ClaimAndWait(failedProcessId, waits, "Rollback helper");
+        if (helperLock is not null)
+            RestoreBackup(exePath, start);
+    }
+
+    /// <summary>
+    /// How a helper waits, given from outside so tests can replace each part.
+    /// </summary>
+    /// <param name="WaitForExit">Wait for the program with this process id to close; true when it did.</param>
+    /// <param name="SignalReady">Tell the program that started the helper that the lock is held.</param>
+    /// <param name="LockTimeoutMilliseconds">How long to wait for the helper lock.</param>
+    public sealed record HelperWaits(Func<int, bool> WaitForExit, Action SignalReady,
+        int LockTimeoutMilliseconds = HelperLockWaitMilliseconds);
+
+    /// <summary>
+    /// First steps of every helper: take the helper lock, say "ready" (the
+    /// program that started the helper may quit now), then wait for it to
+    /// close. Returns the held lock, or null (lock released, nothing to do)
+    /// when the lock or the close does not come in time.
+    /// </summary>
+    private static HelperLock? ClaimAndWait(int processId, HelperWaits waits, string who)
+    {
+        var helperLock = HelperLock.Take(waits.LockTimeoutMilliseconds);
         if (helperLock is null)
         {
-            FileLog.Write("WARN", "Rollback helper: another helper is still working; nothing was changed");
-            return;
+            FileLog.Write("WARN", who + ": another helper is still working; nothing was changed");
+            return null;
         }
-        RestoreBackup(exePath, start);
+        waits.SignalReady();
+        if (waits.WaitForExit(processId))
+            return helperLock;
+        FileLog.Write("WARN", who + ": the program did not close; nothing was changed");
+        helperLock.Dispose();
+        return null;
     }
 
     /// <summary>
@@ -264,10 +316,11 @@ public static class PortableUpdate
         }
     }
 
-    /// <summary>Delete helper copies left in the temporary folder by earlier updates.</summary>
+    /// <summary>Delete helper copies (and ready files) left in the temporary folder by earlier updates.</summary>
     public static void DeleteOldHelpers()
     {
-        foreach (string helper in Directory.EnumerateFiles(Path.GetTempPath(), HelperPrefix + "*.exe"))
+        // Helper copies and their ready files.
+        foreach (string helper in Directory.EnumerateFiles(Path.GetTempPath(), HelperPrefix + "*"))
         {
             try { File.Delete(helper); }
             catch (Exception) { /* Still running or locked; try again next time. */ }

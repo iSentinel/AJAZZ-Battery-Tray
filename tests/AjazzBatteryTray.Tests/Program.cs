@@ -1269,12 +1269,16 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         try { action(); return false; }
         catch (Exception) { return true; }
     }
-    bool NoWait(int processId) => true;
-    bool NeverEnds(int processId) => false;
+    var noWait = new PortableUpdate.HelperWaits(processId => true, () => { });
+    var neverCloses = noWait with { WaitForExit = processId => false };
+    var busyLock = noWait with { LockTimeoutMilliseconds = 200 };
     var started = new List<System.Diagnostics.ProcessStartInfo>();
     System.Diagnostics.Process? Running(System.Diagnostics.ProcessStartInfo info)
     {
         started.Add(info);
+        // A started helper copy at once says it holds the helper lock.
+        if (info.ArgumentList.Count > 0 && info.ArgumentList[0].StartsWith("--finish-"))
+            PortableUpdate.SignalReady(info.FileName);
         return System.Diagnostics.Process.GetCurrentProcess(); // never ends during the test
     }
     System.Diagnostics.Process? Crashing(System.Diagnostics.ProcessStartInfo info)
@@ -1293,6 +1297,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         started[0].ArgumentList[1] == exe && started[0].ArgumentList[3] == Convert.ToHexString(hash) &&
         File.ReadAllText(started[0].FileName) == "old version");
     File.Delete(started[0].FileName);
+    File.Delete(started[0].FileName + PortableUpdate.ReadySuffix);
 
     Reset();
     bool noHelper = Throws(() => UpdateInstaller.Apply(update, exe, Crashing));
@@ -1320,7 +1325,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
             !Missing(UpdateInstaller.PendingSuffix);
         if (replaced) UpdateInstaller.RemoveLeftover(exe);
         return System.Diagnostics.Process.GetCurrentProcess();
-    }, NoWait);
+    }, noWait);
     Check("Update helper replaces the EXE in one step and keeps the backup until confirmed",
         confirmed == 0 && Read("") == "new version" && Missing(UpdateInstaller.LeftoverSuffix) &&
         Missing(UpdateInstaller.StagedSuffix) && started.Count == 1 &&
@@ -1330,7 +1335,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
     started.Clear();
-    int failedStart = PortableUpdate.FinishUpdate(exe, 1, hash, Crashing, NoWait);
+    int failedStart = PortableUpdate.FinishUpdate(exe, 1, hash, Crashing, noWait);
     Check("Update helper restores and restarts the old version after a failed start",
         failedStart == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
         Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
@@ -1339,7 +1344,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     // Helper: the replacement itself fails (here: the staged file is gone).
     Reset();
     started.Clear();
-    int notReplaced = PortableUpdate.FinishUpdate(exe, 1, hash, Running, NoWait);
+    int notReplaced = PortableUpdate.FinishUpdate(exe, 1, hash, Running, noWait);
     Check("Update helper keeps the old EXE when the replacement fails",
         notReplaced == 1 && Read("") == "old version" && Missing(UpdateInstaller.LeftoverSuffix) &&
         Missing(UpdateInstaller.PendingSuffix) && started.Count == 1 && started[0].ArgumentList.Count == 0);
@@ -1348,7 +1353,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "other program");
     started.Clear();
-    int changedStaged = PortableUpdate.FinishUpdate(exe, 1, hash, Running, NoWait);
+    int changedStaged = PortableUpdate.FinishUpdate(exe, 1, hash, Running, noWait);
     Check("Update helper refuses a staged file that was changed after the check",
         changedStaged == 1 && Read("") == "old version" && Missing(UpdateInstaller.StagedSuffix) &&
         Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix));
@@ -1362,7 +1367,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         started.Add(info);
         if (info.ArgumentList.Count > 0) throw new System.ComponentModel.Win32Exception(193);
         return System.Diagnostics.Process.GetCurrentProcess();
-    }, NoWait);
+    }, noWait);
     Check("Update helper restores the old version when the new file cannot be started",
         notStartable == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
         Missing(UpdateInstaller.PendingSuffix) && started.Count == 2 && started[1].ArgumentList.Count == 0);
@@ -1384,7 +1389,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
     bool rollBackAfter = UpdateInstaller.StartWasNotConfirmed(exe);
     started.Clear();
-    PortableUpdate.FinishRollback(exe, 1, Running, NoWait);
+    PortableUpdate.FinishRollback(exe, 1, Running, noWait);
     Check("Update stopped after the replacement is rolled back at the next start",
         rollBackAfter && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
         Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
@@ -1401,14 +1406,14 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
 
     Reset();
     started.Clear();
-    PortableUpdate.FinishRollback(exe, 1, Running, NoWait);
+    PortableUpdate.FinishRollback(exe, 1, Running, noWait);
     Check("Update rollback without backup does nothing", started.Count == 0 && Read("") == "old version");
 
     // The program to replace did not close in time: nothing may change.
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
     started.Clear();
-    int notClosed = PortableUpdate.FinishUpdate(exe, 1, hash, Running, NeverEnds);
+    int notClosed = PortableUpdate.FinishUpdate(exe, 1, hash, Running, neverCloses);
     Check("Update helper changes nothing when the tray does not close",
         notClosed == 1 && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
         Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
@@ -1418,7 +1423,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
     File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
     started.Clear();
-    PortableUpdate.FinishRollback(exe, 1, Running, NeverEnds);
+    PortableUpdate.FinishRollback(exe, 1, Running, neverCloses);
     Check("Rollback helper changes nothing when the failed copy does not close",
         Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" &&
         !Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
@@ -1427,7 +1432,7 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Reset();
     File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
     started.Clear();
-    int busyUpdate = WhileOtherHelperWorks(() => PortableUpdate.FinishUpdate(exe, 1, hash, Running, NoWait, 200));
+    int busyUpdate = WhileOtherHelperWorks(() => PortableUpdate.FinishUpdate(exe, 1, hash, Running, busyLock));
     Check("Update helper changes nothing while another helper holds the lock",
         busyUpdate == 1 && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
         Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
@@ -1437,13 +1442,55 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
     File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
     started.Clear();
-    WhileOtherHelperWorks(() => { PortableUpdate.FinishRollback(exe, 1, Running, NoWait, 200); return 0; });
+    WhileOtherHelperWorks(() => { PortableUpdate.FinishRollback(exe, 1, Running, busyLock); return 0; });
     Check("Rollback helper changes nothing while another helper holds the lock",
         Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" && started.Count == 0);
     // Once the lock is free again, the same rollback works.
-    PortableUpdate.FinishRollback(exe, 1, Running, NoWait, 200);
+    PortableUpdate.FinishRollback(exe, 1, Running, busyLock);
     Check("Rollback helper works after the other helper has finished",
         Read("") == "old version" && Missing(UpdateInstaller.PendingSuffix) && started.Count == 1);
+
+    // The helper ends before it says it is ready: the tray refuses and keeps running.
+    Reset();
+    System.Diagnostics.Process? EndsUnready(System.Diagnostics.ProcessStartInfo info)
+    {
+        var ended = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "dotnet", "--version") { RedirectStandardOutput = true }); // a short program that ends at once
+        ended?.WaitForExit();
+        return ended;
+    }
+    Check("Update refuses when the helper ends before it is ready",
+        Throws(() => UpdateInstaller.Apply(update, exe, EndsUnready)) && Read("") == "old version");
+
+    // Handoff: the helper holds the lock before the tray quits. A normal start
+    // made right after the tray closed, before the helper goes on, must not
+    // get the lock, so it cannot clean up the staged file of this update.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    using (var ready = new ManualResetEventSlim())
+    using (var trayClosed = new ManualResetEventSlim())
+    {
+        int handoffResult = -1;
+        var handoffWaits = new PortableUpdate.HelperWaits(processId => trayClosed.Wait(10_000), ready.Set);
+        var helperThread = new Thread(() => handoffResult = PortableUpdate.FinishUpdate(exe, 1, hash, info =>
+        {
+            UpdateInstaller.RemoveLeftover(exe); // the new version confirms at once
+            return System.Diagnostics.Process.GetCurrentProcess();
+        }, handoffWaits));
+        helperThread.Start();
+        bool helperReady = ready.Wait(5_000);
+        string gapName = "Local\\AJAZZBatteryTray_GapTest_" + Guid.NewGuid().ToString("N");
+        bool gapHadLock;
+        using (var gapStart = PortableUpdate.StartupLocks.Enter(gapName, false, 200))
+            gapHadLock = gapStart.HelperLockHeld;
+        bool stagedKept = Read(UpdateInstaller.StagedSuffix) == "new version";
+        trayClosed.Set();
+        bool helperDone = helperThread.Join(10_000);
+        Check("Update handoff: a start in the gap cannot touch the running update",
+            helperReady && !gapHadLock && stagedKept);
+        Check("Update handoff: the helper then finishes the update",
+            helperDone && handoffResult == 0 && Read("") == "new version" && Missing(UpdateInstaller.StagedSuffix));
+    }
 
     CheckStartupLockOrder();
 

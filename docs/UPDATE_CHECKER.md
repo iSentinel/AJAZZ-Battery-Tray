@@ -68,6 +68,12 @@ first check is refused:
 - A working helper holds a lock (a named mutex for the Windows session).
   The locks are always taken in the same order, so no two programs wait
   for each other:
+  - the tray quits only after the helper holds the helper lock: the
+    helper writes a `.ready` file next to its copy, and the tray waits up
+    to 15 seconds for it (otherwise it stops the helper and keeps running).
+    So a normal start made just after the tray has closed cannot clean up
+    the files of the running update; the same applies to the rollback
+    helper, which is started before the "only one tray" mutex is released;
   - a normal start first waits for the helper lock and only then takes
     the "only one tray" mutex. It repairs the files while it holds the
     helper lock and releases that lock before the tray runs;
@@ -168,6 +174,9 @@ publishing; a release EXE that contains them stops the release.
   failed start and keeps the old EXE when the replacement fails; each
   interrupted state is repaired at the next start; helpers change nothing
   when the program does not close or another helper holds the lock; the
+  a helper that ends before it is ready is refused; a normal start made
+  after the tray closed but before the helper goes on cannot get the lock
+  and the helper then finishes the update; the
   startup lock order lets the new version run while a normal start waits,
   and a start that waits too long goes on without touching update files;
   setup runs silently with `/relaunch=1`.
