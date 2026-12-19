@@ -16,19 +16,31 @@ enum ApexBattery {
     private static let usagePage = 0xFFFF
     private static let usage = 0x02
 
-    /// Decode a feature report returned for report ID 0x05.
+    /// Decode a battery feature reply.
+    ///
+    /// macOS may return the report ID 0x05 or strip it from the dock's
+    /// unnumbered report; both are reduced to the same body here.
+    /// Body offsets: 0 ready, 1 keyboard battery, 2 mouse battery,
+    /// 3 keyboard link, 4 mouse link (0 online, 1 asleep), 5 can send,
+    /// 6 device type (2 mouse, 3 both), 8 radio start-up flag.
     static func parse(_ report: [UInt8]) -> Int? {
-        // macOS may return the report ID or strip it from an unnumbered reply.
-        if report.count >= 4 && report[0] == 0x05 &&
-           report[1] == 0 && report[2] == 0 &&
-           (1...100).contains(Int(report[3])) {
-            return Int(report[3])
+        let body = report.first == 0x05 ? Array(report.dropFirst()) : report
+        guard body.count >= 3, (1...100).contains(Int(body[2])) else {
+            return nil
         }
-        if report.count >= 3 && report[0] == 0 && report[1] == 0 &&
-           (1...100).contains(Int(report[2])) {
-            return Int(report[2])
+        if isMouseStatus(body) {
+            // A sleeping AJ159 (body[4] = 1) keeps an old charge in body[2].
+            return body[4] == 0 && body[5] == 1 && body[8] == 0
+                ? Int(body[2]) : nil
         }
-        return nil
+        return body[0] == 0 && body[1] == 0 ? Int(body[2]) : nil
+    }
+
+    /// The shared-receiver "mouse status" layout (see parse).
+    private static func isMouseStatus(_ body: [UInt8]) -> Bool {
+        return body.count >= 9 && body[0] <= 1 && body[3] <= 1 &&
+            body[4] <= 1 && body[5] <= 1 && body[8] <= 1 &&
+            (body[6] == 2 || body[6] == 3)
     }
 
     static func read() -> Status {
@@ -184,18 +196,28 @@ enum ApexBattery {
             }
             guard write == kIOReturnSuccess else { continue }
             Thread.sleep(forTimeInterval: 0.03)
-            var reply = [UInt8](repeating: 0, count: count)
-            reply[0] = 0x05
-            var actualLength: CFIndex = count
-            let read = reply.withUnsafeMutableBufferPointer { data in
-                IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature, 5, data.baseAddress!, &actualLength)
-            }
-            if read == kIOReturnSuccess && actualLength >= 3,
-               let percent = parse(Array(reply.prefix(Int(actualLength)))) {
-                return percent
+            // Report 00 is the dock's real (unnumbered) report; on Linux it
+            // returned the AJ159 charge, so it is the fallback after 05.
+            for reportID in [0x05, 0x00] {
+                if let percent = getReply(device, count: count, reportID: reportID) {
+                    return percent
+                }
             }
         }
         return nil
+    }
+
+    /// Read one battery reply with the given report ID and decode it.
+    private static func getReply(_ device: IOHIDDevice, count: Int, reportID: Int) -> Int? {
+        var reply = [UInt8](repeating: 0, count: count)
+        reply[0] = UInt8(reportID)
+        var actualLength: CFIndex = count
+        let read = reply.withUnsafeMutableBufferPointer { data in
+            IOHIDDeviceGetReport(device, kIOHIDReportTypeFeature,
+                                 CFIndex(reportID), data.baseAddress!, &actualLength)
+        }
+        guard read == kIOReturnSuccess && actualLength >= 3 else { return nil }
+        return parse(Array(reply.prefix(Int(actualLength))))
     }
 }
 
@@ -881,7 +903,12 @@ if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-
                 ApexBattery.parse([0, 0, 73]) == 73 &&
                 ApexBattery.parse([5, 0, 0, 0]) == nil &&
                 ApexBattery.parse([5, 0, 0, 255]) == nil &&
-                ApexBattery.parse([4, 0, 0, 30]) == nil
+                ApexBattery.parse([4, 0, 0, 30]) == nil &&
+                // Real AJ159 dock replies (Linux, 2026-12-13), report ID stripped.
+                ApexBattery.parse([0, 0, 0x5A, 1, 0, 1, 2, 0, 0]) == 90 &&
+                ApexBattery.parse([5, 0, 0, 0x64, 1, 0, 1, 2, 0, 0]) == 100 &&
+                ApexBattery.parse([0, 0, 0x63, 1, 1, 1, 2, 0, 0]) == nil &&
+                ApexBattery.parse([0, 0, 0x5A, 1, 0, 1, 2, 0, 1]) == nil
     print(valid ? "PASS: HID report parser" : "FAIL: HID report parser")
     if !valid { exit(1) }
 } else if CommandLine.arguments.contains("--diagnose") {

@@ -1,0 +1,63 @@
+name: Test Linux tool
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'linux/**'
+      - 'protocol/fixtures/**'
+      - '.github/workflows/test-linux.yml'
+  pull_request:
+    paths:
+      - 'linux/**'
+      - 'protocol/fixtures/**'
+      - '.github/workflows/test-linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libxkbcommon0
+          pip install ".[tray]" flake8
+      - name: Lint
+        run: python -m flake8 --max-line-length 79 ajazz_linux tests
+      - name: Unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -v
+      - name: Validate help
+        run: ajazz-linux --help
+
+  deb:
+    runs-on: ubuntu-latest
+    needs: python
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build package
+        run: sh packaging/build_deb.sh dist
+      - name: Install and run the packaged command
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/ajazz-linux_*_all.deb
+          cd / && ajazz-linux --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ajazz-linux-deb
+          path: linux/dist/*.deb

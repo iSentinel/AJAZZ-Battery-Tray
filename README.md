@@ -262,9 +262,13 @@ Windows now exposes independent receiver readings.
   on a fresh opted-in Bluetooth GATT reading while USB is absent.
 - Poll every 15, 30 (default), 60 or 120 seconds; double-click to refresh.
 - Optional autostart for the current Windows user (no administrator rights).
-- **HID command guard:** only documented battery poll and dock RTC packets are
-  permitted to reach the device; all other vendor SET_FEATURE opcodes are
+- **HID command guard:** only documented battery poll and dock RTC packets,
+  plus the read-only mouse identity question (0x8F) and its fetch step (0xFC),
+  are permitted to reach the device; all other vendor SET_FEATURE opcodes are
   rejected before transmission.
+- **Mouse model:** once the mouse answers over the 2.4 GHz dock, the tray asks
+  it which model it is and shows "AJAZZ AJ179 APEX" or "AJAZZ AJ159 APEX"
+  instead of the "model unverified" receiver guess.
 - **Dock Clock Sync:** set the 8K dock's screen clock to the computer's local time.
   Automatically on connection and every five minutes, or manually from the tray.
 - **Windows Battery History:** local 30-day CSV history with a 24-hour,

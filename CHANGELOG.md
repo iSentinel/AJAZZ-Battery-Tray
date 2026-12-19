@@ -12,12 +12,37 @@
   checksum file of each release is signed with the project's release key,
   and the app installs only a release with a valid signature.
 
+## Unreleased — mouse model on Windows
+- Windows: name the mouse behind the 8K dock from its own identity answer
+  (AJ159 APEX model 06DB, AJ179 APEX model 073C) instead of showing
+  "model unverified". Asked once per receiver, only while the mouse is awake.
+- Linux: `ajazz-linux info` shows the same model name; AJ179 dock and cable
+  answers recorded in docs/AJ179_PROTOCOL.md.
+
 ## Unreleased — guarded DPI and polling-rate research
 - Document GET-side vendor candidates for DPI stages, active profile,
   polling rate and mouse options, with explicit model uncertainty.
 - Explain that vendor GET commands may require host-to-device HID writes.
 - Preserve the 0xF7/0x28 allowlist and prohibit speculative probes.
 - Define capture, readback, source-of-truth and failure-handling gates.
+
+
+## 0.4.0-beta.1 (2026-12-14)
+- Add the Linux tool (ajazz-linux) for the AJ159 APEX and its 8K dock:
+  battery over the 2.4 GHz dock, cable and Bluetooth, clock sync,
+  low-battery and fully-charged notifications, history and time left.
+- Dock screen: charge shown all the time below 10% and every 10 minutes
+  at 10-25% (on by default, can be turned off); text, pictures,
+  CPU/RAM/temperature, a pomodoro timer and a return to the clock.
+- Full application window (Battery, Dock and Mouse tabs) with a 7-day
+  charge chart; the tray menu stays minimal.
+- Mouse settings: polling rate, DPI stages and factory reset, each with
+  a confirmation step and a read-back check. Rate 500/1000 Hz and the
+  active DPI stage were checked on the AJ159 through the dock after
+  the release build.
+- Plasma widget, .deb package, AUR PKGBUILD and Flatpak manifest.
+- Not included yet: debounce, sleep time and profiles (need Windows
+  captures). AJ179 and AULA L99 were not re-tested in this release.
 
 
 ## 0.3.0-beta.60 (2026-11-23)

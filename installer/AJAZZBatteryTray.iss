@@ -4,7 +4,7 @@
 ; AppVersion and AppSourceDir can be set with ISCC /D... (the CI upgrade
 ; test builds an older setup this way); releases use these defaults.
 #ifndef AppVersion
-#define AppVersion "0.3.0-beta.60"
+#define AppVersion "0.4.0-beta.1"
 #endif
 #ifndef AppSourceDir
 #define AppSourceDir "..\dist\app"

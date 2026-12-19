@@ -77,6 +77,10 @@
              Link="FileLog.cs" />
     <Compile Include="../../src/AjazzBatteryTray/HidFeaturePolicy.cs"
              Link="HidFeaturePolicy.cs" />
+    <Compile Include="../../src/AjazzBatteryTray/MouseModel.cs"
+             Link="MouseModel.cs" />
+    <Compile Include="../../src/AjazzBatteryTray/MouseModelCache.cs"
+             Link="MouseModelCache.cs" />
     <Compile Include="../../src/AjazzBatteryTray/HidEnumerationRules.cs"
              Link="HidEnumerationRules.cs" />
     <Compile Include="../../src/AjazzBatteryTray/BluetoothBatteryRules.cs"
@@ -91,5 +95,11 @@
              Link="BluetoothBatteryResult.cs" />
     <Compile Include="../../src/AjazzBatteryTray/BatteryDisplayState.cs"
              Link="BatteryDisplayState.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Real dock answers shared with the Linux tests. -->
+    <None Include="../../protocol/fixtures/dock_battery_replies.json"
+          Link="dock_battery_replies.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
