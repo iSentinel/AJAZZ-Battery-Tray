@@ -8,10 +8,11 @@ proof that a real device works.
 
 | File | Used by |
 | --- | --- |
-| `apex_feature_reports.v1.json` | APEX receiver replies. `tests/AjazzBatteryTray.Tests` (C#) and `rust/crates/ajazz-protocol` (Rust) |
+| `dock_battery_replies.json` | Real AJ159 dock captures (Linux and Windows) from PR 402. Own simple format (`replies`, `percent`, `last_known`). Read by `linux/tests` (Python), `tests/AjazzBatteryTray.Tests` (C#) and `rust/crates/ajazz-protocol` (Rust). |
+| `apex_feature_reports.v2.json` | APEX receiver rule cases (synthetic and sanitized captures) with exact reason texts and trust outcome. `tests/AjazzBatteryTray.Tests` (C#) and `rust/crates/ajazz-protocol` (Rust). |
 | `aula_l99_battery_replies.v1.json` | AULA L99 dongle replies and the one approved request. Same readers. The C# parser gives no reason text, so C# compares only the percent; Rust also compares the reason. |
 
-Both files use the format below. The AULA file also has
+The two corpus files (`apex_...` and `aula_...`) use the format below. The AULA file also has
 `approved_request`: the exact bytes of the only request the app may send.
 Both readers check that their request builder produces these bytes.
 
@@ -30,7 +31,7 @@ Each case:
 
 | Field | Meaning |
 | --- | --- |
-| `id` | Stable, unique name such as `apex-v1-012`. Never reuse an ID. |
+| `id` | Stable, unique name such as `apex-v1-012`. Never reuse an ID; the `v1` in old IDs stays even when the file version changes. |
 | `title` | One line saying what the case checks. |
 | `bytes` | Reply bytes in hex, separated by spaces, report ID first. Empty text means an empty reply. |
 | `provenance` | `synthetic` (written by hand) or `sanitized-owner-capture` (real reply prefix with nothing that identifies a device). |

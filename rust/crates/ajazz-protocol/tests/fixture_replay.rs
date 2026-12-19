@@ -10,7 +10,8 @@ mod common;
 use ajazz_protocol::{decode_feature_report, describe, BatteryReading, Rejection, Trust};
 use serde_json::Value;
 
-const CORPUS: &str = "apex_feature_reports.v1.json";
+const CORPUS: &str = "apex_feature_reports.v2.json";
+const VERSION: u64 = 2;
 const SCHEMA: &str = "ajazz-apex-feature-report-fixtures";
 
 /// Name the decoder result the same way the corpus does.
@@ -26,7 +27,8 @@ fn outcome_name(result: &Result<BatteryReading, Rejection>) -> &'static str {
 fn check_case(id: &str, bytes: &[u8], expected: &common::Expected) -> Option<String> {
     let result = decode_feature_report(bytes);
     let percent = result.as_ref().ok().map(|reading| reading.percent);
-    let actual = (percent, describe(&result), outcome_name(&result));
+    let reason = describe(&result);
+    let actual = (percent, reason.as_str(), outcome_name(&result));
     let wanted = (
         expected.percent,
         expected.reason.as_str(),
@@ -37,12 +39,12 @@ fn check_case(id: &str, bytes: &[u8], expected: &common::Expected) -> Option<Str
 
 #[test]
 fn every_fixture_matches_the_reference_parser() {
-    common::replay(&common::load_corpus(CORPUS, SCHEMA), check_case);
+    common::replay(&common::load_corpus(CORPUS, SCHEMA, VERSION), check_case);
 }
 
 #[test]
 fn case_ids_are_unique_and_provenance_is_known() {
-    common::check_ids_and_provenance(&common::load_corpus(CORPUS, SCHEMA));
+    common::check_ids_and_provenance(&common::load_corpus(CORPUS, SCHEMA, VERSION));
 }
 
 #[test]

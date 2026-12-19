@@ -1,6 +1,6 @@
 //! Helpers shared by the fixture replay tests.
 //!
-//! Every corpus file in `fixtures/protocol/` has the same frame: `schema`,
+//! Every corpus file in `protocol/fixtures/` written for these tests has the same frame: `schema`,
 //! `version`, `provenance_values` and a non-empty `cases` list whose
 //! entries carry `id`, `bytes`, `provenance` and `expected`. These helpers
 //! read that frame strictly, so a broken file fails instead of passing.
@@ -17,16 +17,16 @@ pub struct Expected {
     pub outcome: String,
 }
 
-/// Read a corpus from `fixtures/protocol/` and check its header.
-pub fn load_corpus(file_name: &str, schema: &str) -> Value {
+/// Read a corpus from `protocol/fixtures/` and check its schema name and version.
+pub fn load_corpus(file_name: &str, schema: &str, version: u64) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../fixtures/protocol")
+        .join("../../../protocol/fixtures")
         .join(file_name);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
     let corpus: Value = serde_json::from_str(&text).expect("corpus is not valid JSON");
     assert_eq!(corpus["schema"], schema, "{file_name}: wrong schema");
-    assert_eq!(corpus["version"], 1, "{file_name}: wrong version");
+    assert_eq!(corpus["version"], version, "{file_name}: wrong version");
     corpus
 }
 

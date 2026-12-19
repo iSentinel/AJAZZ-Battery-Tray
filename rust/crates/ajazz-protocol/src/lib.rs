@@ -3,8 +3,10 @@
 //! The crate root holds the AJAZZ APEX receiver rules. Other devices live
 //! in their own modules, for example [`aula_l99`].
 //!
-//! The receiver (USB `3151:5007`) answers feature report `05` with a short
-//! status reply. This crate turns those bytes into either a battery
+//! The receiver (USB `3151:5007`) answers the battery request with a short
+//! status reply. Byte 0 is the report ID: `05` when the request's report
+//! is read back (Windows), `00` when the dock's unnumbered report is read
+//! (Linux hidraw). This crate turns those bytes into either a battery
 //! percentage or a clear reason why no percentage can be trusted.
 //!
 //! The rules are a direct copy of the Windows parser
@@ -33,8 +35,16 @@ pub mod aula_l99;
 
 use std::fmt;
 
-/// Report ID that the receiver puts in the first byte of every reply.
+/// Report ID echoed by the battery request (Windows reads it back).
 pub const BATTERY_REPORT_ID: u8 = 0x05;
+
+/// Report ID of the dock's unnumbered report (Linux reads it this way).
+pub const UNNUMBERED_REPORT_ID: u8 = 0x00;
+
+/// True for both report IDs a battery reply may start with.
+pub fn is_reply_id(id: u8) -> bool {
+    id == BATTERY_REPORT_ID || id == UNNUMBERED_REPORT_ID
+}
 
 /// Shortest reply that can carry a battery byte (report ID + 3 bytes).
 const MIN_REPLY_LEN: usize = 4;
@@ -94,13 +104,14 @@ impl BatteryReading {
 
 /// Why a reply did not produce a trusted battery value.
 ///
-/// No variant carries a percentage on purpose: a rejected reply must never
-/// be shown as a battery level.
+/// A rejection never carries a fresh percentage: a rejected reply must
+/// never be shown as a current battery level. The only stored number is
+/// the remembered charge of a sleeping mouse, used in the reason text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejection {
     /// Fewer than four bytes were returned.
     ShortBuffer,
-    /// The first byte is not report ID `05`.
+    /// The first byte is neither report ID `05` nor `00`.
     UnexpectedReportId,
     /// Legacy reply whose second or third byte is not zero.
     UnexpectedStatusPrefix,
@@ -108,10 +119,15 @@ pub enum Rejection {
     ZeroBatteryField,
     /// Legacy reply with battery byte above 100.
     BatteryOutOfRange,
-    /// F7 reply: the receiver says the battery could not be read.
-    F7ReadingUnavailable,
-    /// F7 reply: the mouse is offline.
-    F7Offline,
+    /// F7 reply: the mouse is asleep or offline.
+    ///
+    /// A sleeping mouse keeps its last charge in the battery byte. It is
+    /// kept here (1..=100, else `None`) only for the diagnostic text, as a
+    /// remembered value. It is never a fresh battery reading.
+    F7AsleepOrOffline {
+        /// Charge the mouse reported before it went to sleep, if valid.
+        last_known: Option<u8>,
+    },
     /// F7 reply: the receiver cannot send to the mouse.
     F7CannotSend,
     /// F7 reply: the radio is still starting (RF boot).
@@ -124,15 +140,25 @@ pub enum Rejection {
 
 impl Rejection {
     /// Text that matches `BatteryReportParser.DescribeWindowsFeature`.
-    pub fn description(&self) -> &'static str {
+    pub fn description(&self) -> String {
+        if let Self::F7AsleepOrOffline { last_known } = self {
+            return match last_known {
+                Some(percent) => format!("F7 mouse: asleep or offline; last known {percent}%"),
+                None => "F7 mouse: asleep or offline; battery unverified".into(),
+            };
+        }
+        self.fixed_text().into()
+    }
+
+    /// Reason text for every variant whose text does not change.
+    fn fixed_text(&self) -> &'static str {
         match self {
             Self::ShortBuffer => "short buffer",
             Self::UnexpectedReportId => "unexpected report ID",
             Self::UnexpectedStatusPrefix => "unexpected status prefix",
             Self::ZeroBatteryField => "zero battery field; link/format unknown",
             Self::BatteryOutOfRange => "battery field out of range",
-            Self::F7ReadingUnavailable => "F7 mouse: reading unavailable; battery unverified",
-            Self::F7Offline => "F7 mouse: offline; battery unverified",
+            Self::F7AsleepOrOffline { .. } => "F7 mouse: asleep or offline",
             Self::F7CannotSend => "F7 mouse: cannot send; battery unverified",
             Self::F7RfBoot => "F7 mouse: RF boot active; battery unverified",
             Self::F7ZeroBatteryField => "F7 mouse: zero battery field; link/format unknown",
@@ -143,7 +169,7 @@ impl Rejection {
 
 impl fmt::Display for Rejection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.description())
+        f.write_str(&self.description())
     }
 }
 
@@ -160,7 +186,7 @@ pub fn decode_feature_report(report: &[u8]) -> Result<BatteryReading, Rejection>
     if report.len() < MIN_REPLY_LEN {
         return Err(Rejection::ShortBuffer);
     }
-    if report[0] != BATTERY_REPORT_ID {
+    if !is_reply_id(report[0]) {
         return Err(Rejection::UnexpectedReportId);
     }
     if is_shared_f7_status(report) {
@@ -186,14 +212,14 @@ fn is_shared_f7_status(report: &[u8]) -> bool {
 
 /// Decode a reply already recognised as the shared F7 status layout.
 ///
-/// Byte meaning: 1 = battery readable, 3 = battery, 5 = mouse offline,
-/// 6 = receiver can send, 9 = RF boot active.
+/// Byte meaning: 1 = "ready" flag, 3 = battery, 5 = mouse asleep or
+/// offline, 6 = receiver can send, 9 = RF boot active. The ready flag is
+/// not required: a real AJ159 reply carried a correct fresh charge with
+/// that flag at zero (Linux capture, 2026-12-13).
 fn decode_shared_f7(report: &[u8]) -> Result<BatteryReading, Rejection> {
-    if report[1] != 1 {
-        return Err(Rejection::F7ReadingUnavailable);
-    }
     if report[5] != 0 {
-        return Err(Rejection::F7Offline);
+        let last_known = (1..=100).contains(&report[3]).then_some(report[3]);
+        return Err(Rejection::F7AsleepOrOffline { last_known });
     }
     if report[6] != 1 {
         return Err(Rejection::F7CannotSend);
@@ -239,9 +265,9 @@ fn checked_percent(value: u8, layout: ReplyLayout) -> Result<BatteryReading, Rej
 }
 
 /// Short text for any decode result, as the Windows diagnostics show it.
-pub fn describe(result: &Result<BatteryReading, Rejection>) -> &'static str {
+pub fn describe(result: &Result<BatteryReading, Rejection>) -> String {
     match result {
-        Ok(reading) => reading.description(),
+        Ok(reading) => reading.description().into(),
         Err(rejection) => rejection.description(),
     }
 }

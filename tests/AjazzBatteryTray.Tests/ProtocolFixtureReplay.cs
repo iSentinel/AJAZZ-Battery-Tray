@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace AjazzBatteryTray.Tests;
 
 /// <summary>
-/// Replays the shared corpus files in fixtures/protocol/ through the
+/// Replays the shared corpus files in protocol/fixtures/ through the
 /// Windows parsers. The Rust crate in rust/crates/ajazz-protocol replays
 /// the same files, so any difference between the two shows up here.
 /// The corpus is checked strictly: an empty case list or a missing or
@@ -12,7 +12,7 @@ namespace AjazzBatteryTray.Tests;
 internal static class ProtocolFixtureReplay
 {
     /// <summary>APEX receiver corpus (feature report 05).</summary>
-    internal const string ApexCorpus = "apex_feature_reports.v1.json";
+    internal const string ApexCorpus = "apex_feature_reports.v2.json";
 
     /// <summary>AULA L99 dongle corpus (battery query 0x20).</summary>
     internal const string AulaCorpus = "aula_l99_battery_replies.v1.json";
@@ -28,13 +28,13 @@ internal static class ProtocolFixtureReplay
 
     /// <summary>Replay the APEX corpus through BatteryReportParser.</summary>
     internal static IReadOnlyList<CaseResult> RunApex()
-        => Run(ApexCorpus, "ajazz-apex-feature-report-fixtures", bytes => new Decoded(
+        => Run(ApexCorpus, "ajazz-apex-feature-report-fixtures", 2, bytes => new Decoded(
             BatteryReportParser.ParseWindowsFeature(bytes),
             BatteryReportParser.DescribeWindowsFeature(bytes)));
 
     /// <summary>Replay the AULA corpus through AulaL99Protocol (percent only).</summary>
     internal static IReadOnlyList<CaseResult> RunAula()
-        => Run(AulaCorpus, "ajazz-aula-l99-battery-fixtures", bytes => new Decoded(
+        => Run(AulaCorpus, "ajazz-aula-l99-battery-fixtures", 1, bytes => new Decoded(
             AulaL99Protocol.ParseBatteryReply(bytes), null));
 
     /// <summary>Read one top-level hex field of a corpus, such as approved_request.</summary>
@@ -45,13 +45,13 @@ internal static class ProtocolFixtureReplay
     }
 
     /// <summary>Run every case of one corpus and report each outcome.</summary>
-    private static IReadOnlyList<CaseResult> Run(string corpusFile, string schema,
+    private static IReadOnlyList<CaseResult> Run(string corpusFile, string schema, int version,
         Func<byte[], Decoded> decode)
     {
         using JsonDocument corpus = Load(corpusFile);
         JsonElement root = corpus.RootElement;
         if (root.GetProperty("schema").GetString() != schema ||
-            root.GetProperty("version").GetInt32() != 1)
+            root.GetProperty("version").GetInt32() != version)
             return new[] { new CaseResult(corpusFile, "unexpected schema or version") };
         CaseResult[] results = root.GetProperty("cases").EnumerateArray()
             .Select(testCase => CheckCase(testCase, decode)).ToArray();
