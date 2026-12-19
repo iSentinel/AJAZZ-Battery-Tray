@@ -1,3 +1,12 @@
+# Resume — S1 offline CLI (ajazz decode / replay)
+
+- New crate rust/crates/ajazz-cli, binary `ajazz`: `decode` one saved
+  reply or `replay` a file / stdin, for apex and aula-l99. No device
+  access; list/battery need hidapi and a separate reviewed step.
+- Exit codes: 0 all trusted, 1 usage/bad hex/no replies, 2 not trusted,
+  3 output write/flush failed. Hex must be ASCII digits only (no +9).
+  Baseline-only APEX values print as "not trusted".
+
 # Resume — Rust corpus follows main after PR 402/403
 
 - main e3138e6 changed BatteryReportParser.cs: report ID 00 valid, F7
