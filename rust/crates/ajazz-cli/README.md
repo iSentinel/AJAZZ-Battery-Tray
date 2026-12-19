@@ -36,6 +36,11 @@ Devices: `apex` (AJAZZ APEX receiver, feature report 05) and `aula-l99`
 | 0 | Every reply gave a trusted battery value. |
 | 1 | Wrong arguments, unreadable file, bad hex text, or no replies in the input. |
 | 2 | At least one reply gave no trusted battery value. |
+| 3 | The result could not be written (closed pipe, full disk). The report may be missing or incomplete. |
+
+Errors go to standard error; results go to standard output. Reply bytes
+must be ASCII hex digits only: signs such as `+9` or prefixes such as
+`0x` are refused with exit code 1.
 
 ## Example
 

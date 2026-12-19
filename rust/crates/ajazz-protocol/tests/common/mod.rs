@@ -39,9 +39,16 @@ pub fn cases(corpus: &Value) -> &Vec<Value> {
 }
 
 /// Turn "05 00 0A" into bytes. An empty string means an empty reply.
+///
+/// Every token must be exactly two ASCII hex digits, so a malformed
+/// corpus (signs, `0x`, one or three digits) fails instead of loading.
 pub fn parse_hex(text: &str) -> Vec<u8> {
     text.split_whitespace()
-        .map(|pair| u8::from_str_radix(pair, 16).expect("bad hex byte"))
+        .map(|pair| {
+            let valid = pair.len() == 2 && pair.bytes().all(|byte| byte.is_ascii_hexdigit());
+            assert!(valid, "bad hex byte '{pair}'");
+            u8::from_str_radix(pair, 16).unwrap()
+        })
         .collect()
 }
 

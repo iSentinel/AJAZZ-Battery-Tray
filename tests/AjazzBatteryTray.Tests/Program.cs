@@ -97,6 +97,13 @@ foreach (var fixture in AjazzBatteryTray.Tests.ProtocolFixtureReplay.RunApex()
     .Concat(AjazzBatteryTray.Tests.ProtocolFixtureReplay.RunAula()))
     Check($"Protocol fixture {fixture.Id}{(fixture.Error is null ? "" : ": " + fixture.Error)}",
         fixture.Error is null);
+foreach (string badHex in new[] { "+9", "0x5", "5", "005", "zz" })
+{
+    bool refused;
+    try { AjazzBatteryTray.Tests.ProtocolFixtureReplay.ParseHex(badHex); refused = false; }
+    catch (FormatException) { refused = true; }
+    Check($"Protocol fixture hex reader refuses '{badHex}'", refused);
+}
 foreach (string badCase in new[]
 {
     """{"expected": {"reason": "x", "outcome": "rejected"}}""",

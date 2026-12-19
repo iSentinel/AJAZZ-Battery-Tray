@@ -1,6 +1,7 @@
 //! Tests for the offline `ajazz` command line tool.
 
-use ajazz_cli::{parse_hex, run, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_USAGE};
+use ajazz_cli::{parse_hex, run, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_OUTPUT_FAILED, EXIT_USAGE};
+use std::io::{self, Write};
 
 /// Run the tool with text arguments and optional standard input.
 /// Returns (exit code, standard output, standard error).
@@ -56,16 +57,16 @@ fn replay_reads_stdin_and_skips_comments() {
 
 #[test]
 fn replay_stops_on_bad_hex() {
-    let (code, out, _) = ajazz("replay --device apex -", "05 00 00 64\nzz\n");
+    let (code, _, err) = ajazz("replay --device apex -", "05 00 00 64\nzz\n");
     assert_eq!(code, EXIT_USAGE);
-    assert!(out.contains("line 2: not hex bytes"));
+    assert!(err.contains("line 2: not hex bytes"));
 }
 
 #[test]
 fn replay_without_replies_is_not_a_pass() {
-    let (code, out, _) = ajazz("replay --device apex -", "# only a comment\n\n");
+    let (code, _, err) = ajazz("replay --device apex -", "# only a comment\n\n");
     assert_eq!(code, EXIT_USAGE);
-    assert!(out.contains("no replies found"));
+    assert!(err.contains("no replies found"));
 }
 
 #[test]
@@ -90,4 +91,61 @@ fn hex_parsing_accepts_spaces_or_none() {
     assert_eq!(parse_hex("050"), None);
     assert_eq!(parse_hex("0g"), None);
     assert_eq!(parse_hex("é0"), None);
+    assert_eq!(parse_hex("+9"), None);
+    assert_eq!(parse_hex("-1"), None);
+    assert_eq!(parse_hex("0x05"), None);
+    assert_eq!(parse_hex("05 00 00 +9"), None);
+}
+
+#[test]
+fn signed_or_malformed_bytes_are_usage_errors() {
+    for reply in ["05 00 00 +9", "05 00 00 -9", "05 00 00 0x49", "05 00 00 4"] {
+        let (code, out, err) = ajazz(&format!("decode --device apex {reply}"), "");
+        assert_eq!(code, EXIT_USAGE, "{reply}");
+        assert!(out.is_empty() && err.contains("not hex"), "{reply}");
+        let (code, _, _) = ajazz("replay --device apex -", &format!("{reply}\n"));
+        assert_eq!(code, EXIT_USAGE, "{reply}");
+    }
+}
+
+/// Output that fails on write, or only on flush.
+struct BrokenOutput {
+    fail_on_write: bool,
+}
+
+impl Write for BrokenOutput {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.fail_on_write {
+            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "closed pipe"));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::Error::other("disk full"))
+    }
+}
+
+#[test]
+fn output_failures_give_their_own_exit_code() {
+    let commands = ["--help", "--version", "decode --device apex 05 00 00 49"];
+    for fail_on_write in [true, false] {
+        for args in commands {
+            let args: Vec<String> = args.split_whitespace().map(String::from).collect();
+            let mut out = BrokenOutput { fail_on_write };
+            let mut err = Vec::new();
+            let code = run(&args, "".as_bytes(), &mut out, &mut err);
+            assert_eq!(code, EXIT_OUTPUT_FAILED, "{args:?}");
+            assert!(String::from_utf8(err).unwrap().contains("cannot write"));
+        }
+        let mut out = BrokenOutput { fail_on_write };
+        let args = [
+            "replay".into(),
+            "--device".into(),
+            "apex".into(),
+            "-".into(),
+        ];
+        let code = run(&args, "05 00 00 64\n".as_bytes(), &mut out, &mut Vec::new());
+        assert_eq!(code, EXIT_OUTPUT_FAILED);
+    }
 }

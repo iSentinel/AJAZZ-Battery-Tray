@@ -19,6 +19,9 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 1;
 /// Exit code: at least one reply gave no trusted battery value.
 pub const EXIT_NO_TRUSTED_BATTERY: i32 = 2;
+/// Exit code: the result could not be written (for example a closed pipe
+/// or a full disk), so the report may be missing or incomplete.
+pub const EXIT_OUTPUT_FAILED: i32 = 3;
 
 /// Help text shown by `ajazz --help`.
 pub const HELP: &str = "\
@@ -43,8 +46,9 @@ COMMANDS:
 
 EXIT CODES:
     0   every reply gave a trusted battery value
-    1   wrong arguments, unreadable file or bad hex text
+    1   wrong arguments, unreadable file, bad hex text or no replies
     2   at least one reply gave no trusted battery value
+    3   the result could not be written (closed pipe, full disk)
 
 EXAMPLES:
     ajazz decode --device apex 05 00 00 49
@@ -81,14 +85,22 @@ pub struct Verdict {
 }
 
 /// Turn "05 00 0a" or "05000a" into bytes; `None` when the text is not hex.
+///
+/// Every character other than whitespace must be an ASCII hex digit
+/// (0-9, a-f, A-F). Signs such as `+9`, `0x` prefixes and other letters are
+/// refused, so a typo can never turn into a battery value.
 pub fn parse_hex(text: &str) -> Option<Vec<u8>> {
-    let digits: String = text.split_whitespace().collect();
-    if !digits.len().is_multiple_of(2) {
+    let digits: Vec<u8> = text
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .collect();
+    if !digits.iter().all(u8::is_ascii_hexdigit) || !digits.len().is_multiple_of(2) {
         return None;
     }
-    (0..digits.len())
-        .step_by(2)
-        .map(|start| u8::from_str_radix(digits.get(start..start + 2)?, 16).ok())
+    let value = |digit: u8| (digit as char).to_digit(16).map(|number| number as u8);
+    digits
+        .chunks(2)
+        .map(|pair| Some(value(pair[0])? * 16 + value(pair[1])?))
         .collect()
 }
 
@@ -133,107 +145,136 @@ fn verdict(trusted: bool, text: String) -> Verdict {
     Verdict { trusted, text }
 }
 
+/// Why a command stopped early.
+#[derive(Debug)]
+enum Failure {
+    /// Wrong arguments, unreadable input, bad hex or no replies.
+    Usage(String),
+    /// Writing the result failed.
+    Output(std::io::Error),
+}
+
+impl From<std::io::Error> for Failure {
+    fn from(error: std::io::Error) -> Self {
+        Self::Output(error)
+    }
+}
+
+/// Exit code for a finished run: 0 when every reply was trusted, else 2.
+fn trusted_code(all_trusted: bool) -> i32 {
+    if all_trusted {
+        EXIT_OK
+    } else {
+        EXIT_NO_TRUSTED_BATTERY
+    }
+}
+
 /// Decode every reply line from `input` and print one result per line.
 ///
-/// Returns the exit code. A line that is not hex, or input without any
-/// reply, ends with [`EXIT_USAGE`] so a broken or empty file is never
-/// reported as checked.
-pub fn replay(device: Device, input: impl BufRead, out: &mut impl Write) -> i32 {
-    let mut code = EXIT_OK;
-    let mut decoded = 0;
+/// A line that is not hex, or input without any reply, is a usage failure
+/// so a broken or empty file is never reported as checked. A failed write
+/// is an output failure.
+fn replay_lines(device: Device, input: impl BufRead, out: &mut impl Write) -> Result<i32, Failure> {
+    let (mut decoded, mut all_trusted) = (0, true);
     for (index, line) in input.lines().enumerate() {
         let number = index + 1;
-        let Ok(line) = line else {
-            let _ = writeln!(out, "line {number}: cannot read input");
-            return EXIT_USAGE;
-        };
+        let line = line.map_err(|_| Failure::Usage(format!("line {number}: cannot read input")))?;
         let text = line.trim();
         if text.is_empty() || text.starts_with('#') {
             continue;
         }
-        let Some(bytes) = parse_hex(text) else {
-            let _ = writeln!(out, "line {number}: not hex bytes: {text}");
-            return EXIT_USAGE;
-        };
+        let bytes = parse_hex(text)
+            .ok_or_else(|| Failure::Usage(format!("line {number}: not hex bytes: {text}")))?;
         let result = decode(device, &bytes);
-        let _ = writeln!(out, "line {number}: {}", result.text);
+        writeln!(out, "line {number}: {}", result.text)?;
         decoded += 1;
-        if !result.trusted {
-            code = EXIT_NO_TRUSTED_BATTERY;
-        }
+        all_trusted &= result.trusted;
     }
     if decoded == 0 {
-        let _ = writeln!(out, "no replies found in the input");
-        return EXIT_USAGE;
+        return Err(Failure::Usage("no replies found in the input".into()));
     }
-    code
+    Ok(trusted_code(all_trusted))
 }
 
 /// Read `--device <name>` from the start of the remaining arguments.
-fn take_device(args: &[String]) -> Result<(Device, &[String]), String> {
+fn take_device(args: &[String]) -> Result<(Device, &[String]), Failure> {
     match args {
         [flag, name, rest @ ..] if flag == "--device" => Device::from_name(name)
             .map(|device| (device, rest))
-            .ok_or_else(|| format!("unknown device '{name}' (use apex or aula-l99)")),
-        _ => Err("missing --device <apex | aula-l99>".into()),
+            .ok_or_else(|| {
+                Failure::Usage(format!("unknown device '{name}' (use apex or aula-l99)"))
+            }),
+        _ => Err(Failure::Usage("missing --device <apex | aula-l99>".into())),
     }
 }
 
 /// Run the `decode` command: all remaining arguments form one reply.
-fn run_decode(args: &[String], out: &mut impl Write) -> Result<i32, String> {
+fn run_decode(args: &[String], out: &mut impl Write) -> Result<i32, Failure> {
     let (device, rest) = take_device(args)?;
     if rest.is_empty() {
-        return Err("decode needs the reply bytes, e.g. 05 00 00 49".into());
+        return Err(Failure::Usage(
+            "decode needs the reply bytes, e.g. 05 00 00 49".into(),
+        ));
     }
-    let bytes = parse_hex(&rest.join(" ")).ok_or("reply bytes are not hex")?;
+    let bytes = parse_hex(&rest.join(" "))
+        .ok_or_else(|| Failure::Usage("reply bytes are not hex".into()))?;
     let result = decode(device, &bytes);
-    let _ = writeln!(out, "{}", result.text);
-    Ok(if result.trusted {
-        EXIT_OK
-    } else {
-        EXIT_NO_TRUSTED_BATTERY
-    })
+    writeln!(out, "{}", result.text)?;
+    Ok(trusted_code(result.trusted))
 }
 
 /// Run the `replay` command on a file, or on `stdin` when the name is `-`.
-fn run_replay(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Result<i32, String> {
+fn run_replay(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Result<i32, Failure> {
     let (device, rest) = take_device(args)?;
     let [source] = rest else {
-        return Err("replay needs exactly one file name, or '-' for standard input".into());
+        return Err(Failure::Usage(
+            "replay needs exactly one file name, or '-' for standard input".into(),
+        ));
     };
     if source == "-" {
-        return Ok(replay(device, stdin, out));
+        return replay_lines(device, stdin, out);
     }
-    let file =
-        std::fs::File::open(source).map_err(|error| format!("cannot open {source}: {error}"))?;
-    Ok(replay(device, std::io::BufReader::new(file), out))
+    let file = std::fs::File::open(source)
+        .map_err(|error| Failure::Usage(format!("cannot open {source}: {error}")))?;
+    replay_lines(device, std::io::BufReader::new(file), out)
+}
+
+/// Pick and run the command named by the first argument.
+fn dispatch(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Result<i32, Failure> {
+    match args.first().map(String::as_str) {
+        None | Some("--help" | "-h" | "help") => write!(out, "{HELP}")?,
+        Some("--version" | "-V") => {
+            writeln!(out, "ajazz {}", env!("CARGO_PKG_VERSION"))?;
+        }
+        Some("decode") => return run_decode(&args[1..], out),
+        Some("replay") => return run_replay(&args[1..], stdin, out),
+        Some(other) => return Err(Failure::Usage(format!("unknown command '{other}'"))),
+    }
+    Ok(EXIT_OK)
 }
 
 /// Entry point used by `main.rs` and the tests.
 ///
-/// `args` are the arguments after the program name. Errors are written to
-/// `err` together with a hint to use `--help`.
+/// `args` are the arguments after the program name. The result is flushed
+/// before returning; any write or flush failure gives [`EXIT_OUTPUT_FAILED`].
+/// Usage errors are written to `err` together with a hint to use `--help`.
 pub fn run(
     args: &[String],
     stdin: impl BufRead,
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> i32 {
-    let result = match args.first().map(String::as_str) {
-        None | Some("--help" | "-h" | "help") => {
-            let _ = write!(out, "{HELP}");
-            Ok(EXIT_OK)
+    let result = dispatch(args, stdin, out).and_then(|code| Ok(out.flush().map(|_| code)?));
+    match result {
+        Ok(code) => code,
+        Err(Failure::Usage(message)) => {
+            // Nothing more can be done if the error text itself cannot be written.
+            let _ = writeln!(err, "error: {message}\nRun 'ajazz --help' for usage.");
+            EXIT_USAGE
         }
-        Some("--version" | "-V") => {
-            let _ = writeln!(out, "ajazz {}", env!("CARGO_PKG_VERSION"));
-            Ok(EXIT_OK)
+        Err(Failure::Output(error)) => {
+            let _ = writeln!(err, "error: cannot write the result: {error}");
+            EXIT_OUTPUT_FAILED
         }
-        Some("decode") => run_decode(&args[1..], out),
-        Some("replay") => run_replay(&args[1..], stdin, out),
-        Some(other) => Err(format!("unknown command '{other}'")),
-    };
-    result.unwrap_or_else(|message| {
-        let _ = writeln!(err, "error: {message}\nRun 'ajazz --help' for usage.");
-        EXIT_USAGE
-    })
+    }
 }

@@ -60,3 +60,11 @@ fn malformed_expected_fields_are_refused() {
         assert!(common::read_expected(&case).is_err(), "accepted {text}");
     }
 }
+
+#[test]
+fn malformed_hex_tokens_are_refused() {
+    for token in ["+9", "0x5", "5", "005", "zz"] {
+        let result = std::panic::catch_unwind(|| common::parse_hex(token));
+        assert!(result.is_err(), "accepted '{token}'");
+    }
+}
