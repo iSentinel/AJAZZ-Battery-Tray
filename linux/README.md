@@ -73,6 +73,17 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
+## Updates
+
+The tray checks GitHub releases a minute after it starts and then once
+a day. When it was installed from the `.deb` package it downloads the
+new package, checks its SHA-256 sum and asks whether to restart. After
+**Yes** the desktop asks for your password, the package is installed
+and the tray starts again. Other installs only get a notice and the
+release page. Use **Check for updates** in the tray menu to check at
+once, or untick **Automatically check for updates** to turn it off.
+Details: [docs/UPDATE_CHECKER.md](../docs/UPDATE_CHECKER.md).
+
 ## Use
 
 ```sh

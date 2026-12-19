@@ -11,4 +11,9 @@
     <Version>0.4.0-beta.1</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
+  <!-- CI test builds only: dotnet publish -p:UpdateSelfTest=true adds the
+       update test commands (see Program.cs). Release builds leave them out. -->
+  <PropertyGroup Condition="'$(UpdateSelfTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);UPDATE_SELF_TEST</DefineConstants>
+  </PropertyGroup>
 </Project>

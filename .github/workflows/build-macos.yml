@@ -24,6 +24,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build universal menu-bar app
         run: bash macos/build-macos.sh
+      - name: Test updating from an older app, with rollback
+        run: bash macos/test-update-e2e.sh "dist/mac/AJAZZ Battery Tray.app"
       - name: Upload macOS ZIP (one extraction)
         uses: actions/upload-artifact@v4
         with:

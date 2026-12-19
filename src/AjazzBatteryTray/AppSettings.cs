@@ -6,8 +6,10 @@ namespace AjazzBatteryTray;
 public sealed class AppSettings
 {
     public int PollSeconds { get; set; } = 30;
-    public bool AutomaticUpdateChecks { get; set; } = false;
-    public bool ExperimentalUpdateChannel { get; set; } = false;
+    // On by default: check GitHub releases shortly after start and then daily.
+    public bool AutomaticUpdateChecks { get; set; } = true;
+    // Beta builds follow beta releases by default, otherwise they would never update.
+    public bool ExperimentalUpdateChannel { get; set; } = RunningBetaBuild();
     public string Language { get; set; } = "en";
     public bool NotificationsEnabled { get; set; } = true;
     public bool AlertBelow50 { get; set; } = true;
@@ -28,6 +30,16 @@ public sealed class AppSettings
     public Dictionary<string, string> DeviceTrayColors { get; set; } = new(StringComparer.Ordinal);
     public HashSet<string> HiddenTrayDevices { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, string> DeviceAliases { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>True when this program's own version carries a "-beta.N" suffix.</summary>
+    private static bool RunningBetaBuild()
+    {
+        string? version = typeof(AppSettings).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()
+            ?.InformationalVersion.Split('+')[0];
+        return ReleaseVersion.Parse(version)?.Beta.HasValue == true;
+    }
 
     public static string DirectoryPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

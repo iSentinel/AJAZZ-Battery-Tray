@@ -1,0 +1,5 @@
+# Public keys trusted to sign ajazz-linux-SHA256SUMS (ssh-keygen -Y format).
+# One line per key: ajazz-release namespaces="ajazz-release" ssh-ed25519 AAAA...
+# While this file has no key line, the tray never installs updates itself
+# and only shows a notice. See docs/UPDATE_CHECKER.md, "Release signing key".
+ajazz-release namespaces="ajazz-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHSF7A7w71VkdX0xHDDhMANPSua5VhQwZscg418lzGLt

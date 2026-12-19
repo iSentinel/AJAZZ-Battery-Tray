@@ -10,11 +10,15 @@ Colors: green 21..100 %, amber 11..20 %, red 1..10 %, gray when there
 is no fresh value (then the last known charge or "?" is shown). Both
 looks read well on light and dark panels.
 
-The menu is short on purpose: the values, "Open application" and
-"Quit". A left click on the icon also opens the application window
-(:mod:`app`), where everything else lives. Battery reading uses the
-same code as the ``daemon`` command and runs in a background thread,
-so a slow device never freezes the desktop.
+The menu is short on purpose: the values, "Open application",
+the two update items and "Quit". A left click on the icon also opens
+the application window (:mod:`app`), where everything else lives.
+Battery reading uses the same code as the ``daemon`` command and runs
+in a background thread, so a slow device never freezes the desktop.
+
+Updates: a minute after start and then once a day the tray looks for
+a newer GitHub release (see :mod:`updater`). A verified new ``.deb``
+is installed only after the user agrees to restart.
 
 Install PyQt6 first, e.g. ``sudo apt install python3-pyqt6``.
 """
@@ -23,17 +27,20 @@ import threading
 from datetime import datetime
 
 from loguru import logger
-from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import (QAction, QColor, QFont, QIcon, QPainter, QPen,
-                         QPixmap)
-from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import (QAction, QColor, QDesktopServices, QFont, QIcon,
+                         QPainter, QPen, QPixmap)
+from PyQt6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from ajazz_linux import alerts, config, daemon, dock_charge, history
+from ajazz_linux import (alerts, config, daemon, dock_charge, history,
+                         updater)
 from ajazz_linux.app import MainWindow
 from ajazz_linux.app_battery import describe
 from ajazz_linux.i18n import tr
 
 ICON_SIZE = 64
+FIRST_UPDATE_CHECK_MS = 60 * 1000
+UPDATE_CHECK_MS = 24 * 60 * 60 * 1000
 GREEN, AMBER, RED, GRAY = "#2e9e44", "#e0a000", "#d03030", "#808080"
 
 
@@ -114,6 +121,8 @@ class TrayApp(QObject):
 
     # Carries results from the background thread to the Qt main thread.
     readings_ready = pyqtSignal(list)
+    # Carries (Update, None or the error, manual check) to the main thread.
+    update_result = pyqtSignal(object, bool)
 
     def __init__(self, settings: daemon.DaemonSettings) -> None:
         """Create the icon, its menu and the refresh timer."""
@@ -139,6 +148,7 @@ class TrayApp(QObject):
         self._show([])
         self._icon.show()
         self.refresh()
+        self._start_update_timers()
 
     def refresh(self) -> None:
         """Start one background reading unless one is already running."""
@@ -173,6 +183,81 @@ class TrayApp(QObject):
         if self._window is not None:
             self._window.show_readings(readings)
 
+    def _start_update_timers(self) -> None:
+        """Check for updates a minute after start, then once a day."""
+        self._update_busy = threading.Lock()
+        self._offered: set[str] = set()  # versions already offered
+        self.update_result.connect(self._update_finished)
+        QTimer.singleShot(FIRST_UPDATE_CHECK_MS, self._automatic_check)
+        self._update_timer = QTimer(self)
+        self._update_timer.timeout.connect(self._automatic_check)
+        self._update_timer.start(UPDATE_CHECK_MS)
+
+    def _automatic_check(self) -> None:
+        """Timer: check only while automatic updates are turned on."""
+        if config.load().automatic_updates:
+            self.check_updates(manual=False)
+
+    def check_updates(self, manual: bool = True) -> None:
+        """Start one background update check unless one is running."""
+        if not self._update_busy.acquire(blocking=False):
+            return
+        threading.Thread(target=self._update_worker, args=(manual,),
+                         daemon=True).start()
+
+    def _update_worker(self, manual: bool) -> None:
+        """Background thread: look for (and download) a newer release."""
+        try:
+            result = updater.check()
+        except Exception as error:  # network or file problems
+            logger.warning("Update check failed: {}", error)
+            result = error
+        finally:
+            self._update_busy.release()
+        self.update_result.emit(result, manual)
+
+    def _update_finished(self, result, manual: bool) -> None:
+        """Main thread: report the result or offer the restart."""
+        if isinstance(result, Exception) or result is None:
+            if manual:
+                key = "update failed" if result else "latest version"
+                self._icon.showMessage("AJAZZ battery", tr(key))
+            return
+        if result.tag in self._offered and not manual:
+            updater.discard(result)
+            return  # do not ask again until the next start
+        self._offered.add(result.tag)
+        if result.package is None:
+            # Not a .deb install: its own package tool updates it.
+            self._icon.showMessage("AJAZZ battery",
+                                   tr("update available", tag=result.tag))
+            QDesktopServices.openUrl(QUrl(result.page))
+            return
+        self._offer_restart(result)
+
+    def _offer_restart(self, update: updater.Update) -> None:
+        """Ask to restart; on "Yes" install the package and restart."""
+        answer = QMessageBox.question(
+            None, "AJAZZ battery", tr("update ready", tag=update.tag))
+        if answer != QMessageBox.StandardButton.Yes:
+            updater.discard(update)
+            return
+        try:
+            updater.install_and_restart(update)
+        except (OSError, updater.UpdateError) as error:
+            logger.error("Update install failed: {}", error)
+            QMessageBox.warning(None, "AJAZZ battery",
+                                tr("update install failed"))
+            QDesktopServices.openUrl(QUrl(update.page))
+
+    def _toggle_automatic_updates(self, enabled: bool) -> None:
+        """Save the "Automatically check for updates" menu choice."""
+        settings = config.load()
+        settings.automatic_updates = enabled
+        config.save(settings)
+        if self._window is not None:  # keep the window's copy in step
+            self._window.settings.automatic_updates = enabled
+
     def _notify(self, readings: list) -> None:
         """Show a desktop pop-up for low battery, full charge or loss."""
         for message in self._alerts.check(readings):
@@ -188,10 +273,16 @@ class TrayApp(QObject):
             self._menu.addAction(line).setEnabled(False)
         self._menu.addSeparator()
         for title, handler in ((tr("open app"), self.open_window),
+                               (tr("check updates"), self.check_updates),
                                (tr("quit"), QApplication.quit)):
             action = QAction(title, self._menu)
-            action.triggered.connect(handler)
+            action.triggered.connect(lambda _=False, run=handler: run())
             self._menu.addAction(action)
+        automatic = QAction(tr("auto updates"), self._menu)
+        automatic.setCheckable(True)
+        automatic.setChecked(config.load().automatic_updates)
+        automatic.toggled.connect(self._toggle_automatic_updates)
+        self._menu.insertAction(self._menu.actions()[-1], automatic)
 
     def _clicked(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         """Open the application window on a left click."""

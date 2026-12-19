@@ -8,7 +8,9 @@ Settings:
 * ``dock_charge`` - show a low charge on the dock screen (default on;
   the ``--no-dock-charge`` option turns it off for one run);
 * ``icon_style`` - tray icon look: ``"number"`` (colored badge with the
-  percent) or ``"battery"`` (battery outline filled to the charge).
+  percent) or ``"battery"`` (battery outline filled to the charge);
+* ``automatic_updates`` - check GitHub releases a minute after the tray
+  starts and then once a day (default on, see :mod:`updater`).
 """
 
 import json
@@ -27,6 +29,7 @@ class Settings:
 
     dock_charge: bool = True
     icon_style: str = "number"
+    automatic_updates: bool = True
 
 
 def default_path() -> Path:
