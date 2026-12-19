@@ -98,14 +98,25 @@ public static class PortableUpdate
     /// Helper: replace the EXE once the tray (<paramref name="trayProcessId"/>)
     /// has closed, start the new version and watch it. The staged file is
     /// used only if it still has the SHA-256 <paramref name="expected"/>.
-    /// Returns 0 when the new version confirmed its start (or still runs),
-    /// otherwise 1.
+    /// Nothing is changed when the tray does not close in time or the
+    /// helper lock cannot be taken. Returns 0 when the new version confirmed
+    /// its start (or still runs), otherwise 1.
     /// </summary>
     public static int FinishUpdate(string exePath, int trayProcessId, byte[] expected,
-        Func<ProcessStartInfo, Process?> start, Action<int> waitForExit)
+        Func<ProcessStartInfo, Process?> start, Func<int, bool> waitForExit,
+        int lockTimeoutMilliseconds = HelperLockWaitMilliseconds)
     {
-        waitForExit(trayProcessId);
-        using var helperLock = HelperLock.Take(HelperLockWaitMilliseconds);
+        if (!waitForExit(trayProcessId))
+        {
+            FileLog.Write("WARN", "Update helper: the tray did not close; nothing was changed");
+            return 1;
+        }
+        using var helperLock = HelperLock.Take(lockTimeoutMilliseconds);
+        if (helperLock is null)
+        {
+            FileLog.Write("WARN", "Update helper: another helper is still working; nothing was changed");
+            return 1;
+        }
         FileLog.Write("INFO", "Update helper: replacing the program");
         if (!SwapInNewVersion(exePath, expected))
         {
@@ -127,20 +138,26 @@ public static class PortableUpdate
     /// <summary>
     /// Helper: put the backup back once the failed new version
     /// (<paramref name="failedProcessId"/>) has closed, and start it.
+    /// Nothing is changed when that copy does not close in time or the
+    /// helper lock cannot be taken; the next start tries again.
     /// </summary>
     public static void FinishRollback(string exePath, int failedProcessId,
-        Func<ProcessStartInfo, Process?> start, Action<int> waitForExit)
+        Func<ProcessStartInfo, Process?> start, Func<int, bool> waitForExit,
+        int lockTimeoutMilliseconds = HelperLockWaitMilliseconds)
     {
-        waitForExit(failedProcessId);
-        using var helperLock = HelperLock.Take(HelperLockWaitMilliseconds);
+        if (!waitForExit(failedProcessId))
+        {
+            FileLog.Write("WARN", "Rollback helper: the failed copy did not close; nothing was changed");
+            return;
+        }
+        using var helperLock = HelperLock.Take(lockTimeoutMilliseconds);
+        if (helperLock is null)
+        {
+            FileLog.Write("WARN", "Rollback helper: another helper is still working; nothing was changed");
+            return;
+        }
         RestoreBackup(exePath, start);
     }
-
-    /// <summary>
-    /// Called at a normal start: wait until no update helper is working, so
-    /// the start does not look at the files while the helper changes them.
-    /// </summary>
-    public static IDisposable WaitForHelpers() => HelperLock.Take(HelperLockWaitMilliseconds);
 
     /// <summary>
     /// Steps 1 to 3 of the update. Returns false, with the old EXE unchanged
@@ -233,11 +250,18 @@ public static class PortableUpdate
             SetErrorMode(failCriticalErrors | noGpFaultErrorBox | noOpenFileErrorBox);
     }
 
-    /// <summary>Wait up to 30 seconds for a process to close.</summary>
-    public static void WaitForExit(int processId)
+    /// <summary>Wait up to 30 seconds for a process to close; true when it has closed.</summary>
+    public static bool WaitForExit(int processId)
     {
-        try { Process.GetProcessById(processId).WaitForExit(30_000); }
-        catch (ArgumentException) { /* The process has already closed. */ }
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            return process.WaitForExit(30_000);
+        }
+        catch (ArgumentException)
+        {
+            return true; // The process has already closed.
+        }
     }
 
     /// <summary>Delete helper copies left in the temporary folder by earlier updates.</summary>
@@ -252,37 +276,84 @@ public static class PortableUpdate
 
     /// <summary>
     /// The helper lock (a named mutex). If a helper was stopped while it held
-    /// the lock, the next one gets it at once. If the wait times out, the
-    /// caller goes on without it.
+    /// the lock, the next one gets it at once. <see cref="Take"/> returns
+    /// null when the lock is not free in time: the caller must then change
+    /// no update file.
     /// </summary>
-    private sealed class HelperLock : IDisposable
+    internal sealed class HelperLock : IDisposable
     {
         private readonly Mutex mutex;
-        private readonly bool owned;
 
-        private HelperLock(Mutex mutex, bool owned)
-        {
-            this.mutex = mutex;
-            this.owned = owned;
-        }
+        private HelperLock(Mutex mutex) => this.mutex = mutex;
 
-        public static HelperLock Take(int timeoutMilliseconds)
+        public static HelperLock? Take(int timeoutMilliseconds)
         {
             var mutex = new Mutex(false, HelperLockName);
             try
             {
-                return new HelperLock(mutex, mutex.WaitOne(timeoutMilliseconds));
+                if (mutex.WaitOne(timeoutMilliseconds)) return new HelperLock(mutex);
             }
             catch (AbandonedMutexException)
             {
-                return new HelperLock(mutex, true); // an earlier helper was stopped
+                return new HelperLock(mutex); // an earlier helper was stopped; the lock is ours
             }
+            mutex.Dispose();
+            return null;
         }
 
         public void Dispose()
         {
-            if (owned) mutex.ReleaseMutex();
+            mutex.ReleaseMutex();
             mutex.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The locks of a starting tray, always taken in the same order so that
+    /// no two programs can wait for each other: first the helper lock (only
+    /// for a normal start), then the single-instance mutex. The new version
+    /// started by a helper takes only the single-instance mutex, so it never
+    /// waits for the helper that is watching it.
+    /// </summary>
+    public sealed class StartupLocks : IDisposable
+    {
+        private HelperLock? helperLock;
+        private readonly Mutex singleInstance;
+
+        private StartupLocks(HelperLock? helperLock, Mutex singleInstance, bool first)
+        {
+            this.helperLock = helperLock;
+            this.singleInstance = singleInstance;
+            IsFirstInstance = first;
+        }
+
+        /// <summary>True when no other copy of the tray runs.</summary>
+        public bool IsFirstInstance { get; }
+
+        /// <summary>True while the helper lock is held: only then may update files be repaired.</summary>
+        public bool HelperLockHeld => helperLock is not null;
+
+        /// <summary>Take the locks of a starting tray in the fixed order.</summary>
+        public static StartupLocks Enter(string singleInstanceName, bool afterUpdate,
+            int helperWaitMilliseconds = HelperLockWaitMilliseconds)
+        {
+            HelperLock? helper = afterUpdate ? null : HelperLock.Take(helperWaitMilliseconds);
+            var singleInstance = new Mutex(true, singleInstanceName, out bool first);
+            return new StartupLocks(helper, singleInstance, first);
+        }
+
+        /// <summary>Let helpers work again; the single-instance mutex stays held.</summary>
+        public void ReleaseHelperLock()
+        {
+            helperLock?.Dispose();
+            helperLock = null;
+        }
+
+        public void Dispose()
+        {
+            ReleaseHelperLock();
+            if (IsFirstInstance) singleInstance.ReleaseMutex();
+            singleInstance.Dispose();
         }
     }
 }

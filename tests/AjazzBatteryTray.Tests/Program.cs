@@ -1269,7 +1269,8 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
         try { action(); return false; }
         catch (Exception) { return true; }
     }
-    void NoWait(int processId) { }
+    bool NoWait(int processId) => true;
+    bool NeverEnds(int processId) => false;
     var started = new List<System.Diagnostics.ProcessStartInfo>();
     System.Diagnostics.Process? Running(System.Diagnostics.ProcessStartInfo info)
     {
@@ -1403,6 +1404,49 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     PortableUpdate.FinishRollback(exe, 1, Running, NoWait);
     Check("Update rollback without backup does nothing", started.Count == 0 && Read("") == "old version");
 
+    // The program to replace did not close in time: nothing may change.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int notClosed = PortableUpdate.FinishUpdate(exe, 1, hash, Running, NeverEnds);
+    Check("Update helper changes nothing when the tray does not close",
+        notClosed == 1 && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
+
+    Reset();
+    File.WriteAllText(exe, "new version");
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    started.Clear();
+    PortableUpdate.FinishRollback(exe, 1, Running, NeverEnds);
+    Check("Rollback helper changes nothing when the failed copy does not close",
+        Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" &&
+        !Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
+
+    // Another helper holds the lock: a second helper must not touch the files.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int busyUpdate = WhileOtherHelperWorks(() => PortableUpdate.FinishUpdate(exe, 1, hash, Running, NoWait, 200));
+    Check("Update helper changes nothing while another helper holds the lock",
+        busyUpdate == 1 && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
+        Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
+
+    Reset();
+    File.WriteAllText(exe, "new version");
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    started.Clear();
+    WhileOtherHelperWorks(() => { PortableUpdate.FinishRollback(exe, 1, Running, NoWait, 200); return 0; });
+    Check("Rollback helper changes nothing while another helper holds the lock",
+        Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" && started.Count == 0);
+    // Once the lock is free again, the same rollback works.
+    PortableUpdate.FinishRollback(exe, 1, Running, NoWait, 200);
+    Check("Rollback helper works after the other helper has finished",
+        Read("") == "old version" && Missing(UpdateInstaller.PendingSuffix) && started.Count == 1);
+
+    CheckStartupLockOrder();
+
     Reset();
     var setup = update with { InstalledCopy = true };
     started.Clear();
@@ -1413,6 +1457,77 @@ Check("Update picks setup file for installed copy and EXE for portable copy",
     Check("Update refuses a setup that did not start",
         Throws(() => UpdateInstaller.Apply(setup, exe, Crashing)));
     Directory.Delete(folder, true);
+}
+
+// Run an action on this thread while another thread holds the update helper
+// lock, as a second update helper would. The lock is released afterwards.
+int WhileOtherHelperWorks(Func<int> action)
+{
+    using var held = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var helper = new Thread(() =>
+    {
+        using var helperLock = PortableUpdate.HelperLock.Take(5_000);
+        held.Set();
+        release.Wait(10_000);
+    });
+    helper.Start();
+    held.Wait(5_000);
+    try { return action(); }
+    finally
+    {
+        release.Set();
+        helper.Join(10_000);
+    }
+}
+
+// Startup lock order: while a helper works, a normal start waits for it
+// without holding the single-instance mutex, so the new version that the
+// helper started still becomes the running copy. Each step has a time
+// limit, so a wait cycle shows up as a failed check instead of a hang.
+void CheckStartupLockOrder()
+{
+    string name = "Local\\AJAZZBatteryTray_LockTest_" + Guid.NewGuid().ToString("N");
+    bool newVersionFirst = false, normalFirst = true, normalHadHelperLock = false;
+    using var newVersionDone = new ManualResetEventSlim();
+    using var normalDone = new ManualResetEventSlim();
+    using var newVersionMayQuit = new ManualResetEventSlim();
+    WhileOtherHelperWorks(() =>
+    {
+        var normalStart = new Thread(() =>
+        {
+            using var locks = PortableUpdate.StartupLocks.Enter(name, false, 10_000);
+            (normalFirst, normalHadHelperLock) = (locks.IsFirstInstance, locks.HelperLockHeld);
+            normalDone.Set();
+        });
+        normalStart.Start();
+        new Thread(() =>
+        {
+            using var locks = PortableUpdate.StartupLocks.Enter(name, true);
+            newVersionFirst = locks.IsFirstInstance;
+            newVersionDone.Set();
+            newVersionMayQuit.Wait(10_000);
+        }).Start();
+        newVersionDone.Wait(5_000);
+        return 0;
+    });
+    bool normalFinished = normalDone.Wait(10_000);
+    newVersionMayQuit.Set();
+    Check("Startup: the new version runs while a normal start waits for the helper", newVersionFirst);
+    Check("Startup: the waiting normal start continues once the helper is done",
+        normalFinished && normalHadHelperLock && !normalFirst);
+
+    bool timedOutFirst = false, timedOutHadLock = true;
+    WhileOtherHelperWorks(() =>
+    {
+        using var locks = PortableUpdate.StartupLocks.Enter(name, false, 200);
+        (timedOutFirst, timedOutHadLock) = (locks.IsFirstInstance, locks.HelperLockHeld);
+        return 0;
+    });
+    Check("Startup: a normal start that waits too long goes on without the helper lock",
+        timedOutFirst && !timedOutHadLock);
+    using (var again = PortableUpdate.StartupLocks.Enter(name, false, 200))
+        Check("Startup: the helper lock is free again after the timeout", again.HelperLockHeld && again.IsFirstInstance);
 }
 
 // No HTTP calls: exercise the exact GitHub response decoder.

@@ -66,8 +66,22 @@ first check is refused:
     helper copies are deleted.
 - A normal start also waits these 10 seconds before deleting a backup.
 - A working helper holds a lock (a named mutex for the Windows session).
-  A normal start waits for it before it looks at these files, so the two
-  never change them at the same time.
+  The locks are always taken in the same order, so no two programs wait
+  for each other:
+  - a normal start first waits for the helper lock and only then takes
+    the "only one tray" mutex. It repairs the files while it holds the
+    helper lock and releases that lock before the tray runs;
+  - the new version started by a helper takes only the "only one tray"
+    mutex, so it never waits for the helper that watches it. A normal
+    start made at the same moment waits, then sees that a tray already
+    runs and closes;
+  - if the helper lock stays busy for longer than the helper can work
+    (90 seconds), the tray starts but leaves every update file as it
+    is; the next start repairs them.
+- A helper changes nothing when it cannot get the lock in time, or when
+  the program it waits for does not close within 30 seconds. An update
+  helper then leaves the old EXE and the `.new` file in place; a rollback
+  helper leaves the files for the next start.
 - The helper commands are part of the release build, because they must
   run there. They only ever swap the EXE with its own `.new`, `.old` and
   `.failed` files, and `--finish-update` uses the new file only if it
@@ -152,8 +166,11 @@ publishing; a release EXE that contains them stops the release.
   be started; the helper replaces the EXE and keeps the
   backup until the start is confirmed, restores the old version after a
   failed start and keeps the old EXE when the replacement fails; each
-  interrupted state is repaired at the next start; setup runs silently
-  with `/relaunch=1`.
+  interrupted state is repaired at the next start; helpers change nothing
+  when the program does not close or another helper holds the lock; the
+  startup lock order lets the new version run while a normal start waits,
+  and a start that waits too long goes on without touching update files;
+  setup runs silently with `/relaunch=1`.
 - macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
   rollback after a failed start or move, and backup cleanup. The app's
   `--self-test` also checks that a signed checksum file is accepted and a
