@@ -52,11 +52,8 @@ internal static class Program
             return;
         }
         // A failed start right after an update is undone by the update helper,
-        // which is still watching. A start that finds an unconfirmed update
-        // from earlier starts the rollback helper, which waits until this
-        // copy has closed and released the mutex.
-        if (!RunSingleInstance(afterUpdate, exePath) && !afterUpdate)
-            PortableUpdate.StartHelper(exePath, PortableUpdate.FinishRollbackSwitch, Process.Start);
+        // which is still watching.
+        RunSingleInstance(afterUpdate, exePath);
     }
 
     /// <summary>
@@ -64,6 +61,10 @@ internal static class Program
     /// update left. Returns false when the last update never confirmed its
     /// start; the caller then starts the rollback helper.
     /// </summary>
+    /// <remarks>
+    /// No helper can be working here: a helper takes the helper lock before
+    /// the tray that started it quits, and this start holds that lock.
+    /// </remarks>
     private static bool RepairInterruptedUpdate(string exePath)
     {
         if (UpdateInstaller.StartWasNotConfirmed(exePath))
@@ -85,12 +86,15 @@ internal static class Program
         if (args.Length < 3 || !File.Exists(args[1]) || !int.TryParse(args[2], out int processId))
             return false;
         PortableUpdate.SuppressErrorDialogs();
+        // The ready file goes next to this helper copy; the tray waits for it.
+        var waits = new PortableUpdate.HelperWaits(PortableUpdate.WaitForExit,
+            () => PortableUpdate.SignalReady(Environment.ProcessPath ?? ""));
         if (args[0] == PortableUpdate.FinishUpdateSwitch && args.Length == 4 &&
             args[3].Length == 64 && args[3].All(Uri.IsHexDigit))
             Environment.ExitCode = PortableUpdate.FinishUpdate(args[1], processId,
-                Convert.FromHexString(args[3]), Process.Start, PortableUpdate.WaitForExit);
+                Convert.FromHexString(args[3]), Process.Start, waits);
         else if (args[0] == PortableUpdate.FinishRollbackSwitch && args.Length == 3)
-            PortableUpdate.FinishRollback(args[1], processId, Process.Start, PortableUpdate.WaitForExit);
+            PortableUpdate.FinishRollback(args[1], processId, Process.Start, waits);
         else
             return false;
         return true;
@@ -98,7 +102,8 @@ internal static class Program
 
     /// <summary>
     /// Run the tray once per user. Returns false when a fresh update failed
-    /// to start, now or before it was confirmed last time.
+    /// to start, now or before it was confirmed last time (then the
+    /// rollback helper has been started).
     /// The locks are taken in a fixed order (see
     /// <see cref="PortableUpdate.StartupLocks"/>), so a normal start and an
     /// update helper never wait for each other.
@@ -119,9 +124,31 @@ internal static class Program
         if (!mayTouchUpdateFiles)
             FileLog.Write("WARN", "An update helper is still busy; update files are left as they are");
         else if (!afterUpdate && !RepairInterruptedUpdate(exePath))
+        {
+            locks.ReleaseHelperLock(); // the rollback helper needs it
+            StartRollbackHelper(exePath);
             return false;
+        }
         locks.ReleaseHelperLock();
         return RunTray(afterUpdate, exePath, mayTouchUpdateFiles);
+    }
+
+    /// <summary>
+    /// Start the rollback helper while this copy still holds the
+    /// single-instance mutex, so no other normal start runs before the
+    /// helper holds the helper lock. The helper then waits until this copy
+    /// has closed.
+    /// </summary>
+    private static void StartRollbackHelper(string exePath)
+    {
+        try
+        {
+            PortableUpdate.StartHelper(exePath, PortableUpdate.FinishRollbackSwitch, Process.Start);
+        }
+        catch (Exception error)
+        {
+            FileLog.Write("ERROR", "Rollback helper did not start; the next start tries again", error);
+        }
     }
 
     /// <summary>
