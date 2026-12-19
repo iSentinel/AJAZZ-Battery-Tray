@@ -1,0 +1,160 @@
+{
+  "schema": "ajazz-aula-l99-battery-fixtures",
+  "version": 1,
+  "description": "Replies to the AULA L99 2.4 GHz dongle battery query (Windows interface 05AC:024F MI_03, 32-byte body, optional report ID 00). Expected results follow the Windows parser in src/AjazzBatteryTray/AulaL99Protocol.cs. The Windows parser returns only a percent or nothing, so it checks battery_percent; the Rust decoder also checks reason.",
+  "reference_parser": "src/AjazzBatteryTray/AulaL99Protocol.cs",
+  "approved_request": "00 20 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 21",
+  "provenance_values": {
+    "synthetic": "Bytes written by hand to exercise one rule. Not observed on hardware."
+  },
+  "outcome_values": {
+    "trusted": "The value may be shown.",
+    "rejected": "No battery value. battery_percent must be null."
+  },
+  "cases": [
+    {
+      "id": "aula-l99-v1-001",
+      "title": "Windows 33-byte reply reports 83 percent",
+      "bytes": "00 20 01 00 53 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AULA battery 83% parsing",
+      "expected": {
+        "battery_percent": 83,
+        "reason": "accepted",
+        "outcome": "trusted"
+      }
+    },
+    {
+      "id": "aula-l99-v1-002",
+      "title": "32-byte body without report ID reports 83 percent",
+      "bytes": "20 01 00 53 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AULA raw 32 byte reply parsing",
+      "expected": {
+        "battery_percent": 83,
+        "reason": "accepted",
+        "outcome": "trusted"
+      }
+    },
+    {
+      "id": "aula-l99-v1-003",
+      "title": "Battery byte 0 means no reading, not 0 percent",
+      "bytes": "00 20 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AULA no reading is not zero",
+      "expected": {
+        "battery_percent": null,
+        "reason": "no reading (battery byte 0)",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-004",
+      "title": "Battery byte above 100 is rejected",
+      "bytes": "00 20 01 00 65 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AULA invalid percentage rejected",
+      "expected": {
+        "battery_percent": null,
+        "reason": "battery field out of range",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-005",
+      "title": "Reply to another command is rejected",
+      "bytes": "00 05 01 00 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AULA unrelated response rejected",
+      "expected": {
+        "battery_percent": null,
+        "reason": "not a battery reply",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-006",
+      "title": "Battery reply reports 100 percent",
+      "bytes": "00 20 01 00 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: upper bound",
+      "expected": {
+        "battery_percent": 100,
+        "reason": "accepted",
+        "outcome": "trusted"
+      }
+    },
+    {
+      "id": "aula-l99-v1-007",
+      "title": "Battery reply reports 1 percent",
+      "bytes": "00 20 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: lower bound",
+      "expected": {
+        "battery_percent": 1,
+        "reason": "accepted",
+        "outcome": "trusted"
+      }
+    },
+    {
+      "id": "aula-l99-v1-008",
+      "title": "Wrong sub-command is rejected",
+      "bytes": "00 20 02 00 53 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: body[1] check",
+      "expected": {
+        "battery_percent": null,
+        "reason": "not a battery reply",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-009",
+      "title": "Non-zero status byte is rejected",
+      "bytes": "00 20 01 01 53 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: body[2] check",
+      "expected": {
+        "battery_percent": null,
+        "reason": "not a battery reply",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-010",
+      "title": "33 bytes with report ID 01 is rejected",
+      "bytes": "01 20 01 00 53 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: report ID must be 00",
+      "expected": {
+        "battery_percent": null,
+        "reason": "unexpected report length",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-011",
+      "title": "65-byte buffer is rejected",
+      "bytes": "00 20 01 00 53 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: only 32 or 33 bytes",
+      "expected": {
+        "battery_percent": null,
+        "reason": "unexpected report length",
+        "outcome": "rejected"
+      }
+    },
+    {
+      "id": "aula-l99-v1-012",
+      "title": "Empty reply is rejected",
+      "bytes": "",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/AulaL99Protocol.cs: only 32 or 33 bytes",
+      "expected": {
+        "battery_percent": null,
+        "reason": "unexpected report length",
+        "outcome": "rejected"
+      }
+    }
+  ]
+}

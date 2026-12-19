@@ -1,0 +1,6 @@
+# Pinned Rust version for the experimental workspace, so local runs and CI
+# use the same compiler and lint rules. Update together with CI on purpose.
+[toolchain]
+channel = "1.97.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
