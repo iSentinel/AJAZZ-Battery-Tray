@@ -12,8 +12,13 @@ Columns: ``time`` (local, ``YYYY-MM-DD HH:MM:SS``), ``device``,
 
 :func:`write_state` keeps only the latest values in ``state.json`` next
 to the history file, for desktop widgets (see ``plasma/`` folder):
-``{"updated": "...", "readings": [{"label", "percent", "detail",
-"last_known"}, ...]}``.
+``{"updated": "...", "updated_unix": ..., "valid_until": ...,
+"readings": [{"label", "percent", "detail", "last_known"}, ...]}``.
+
+``updated_unix`` and ``valid_until`` are seconds since 1970 (UTC). When
+the clock passes ``valid_until``, the tray or daemon has stopped
+writing (closed, crashed, computer asleep) and a widget must show the
+values as out of date instead of as the current charge.
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -31,6 +37,12 @@ if TYPE_CHECKING:  # only for type hints; avoids a circular import
     from ajazz_linux.daemon import Reading
 
 HEADER = ("time", "device", "percent")
+
+# The values in state.json stay valid for this many polls in a row,
+# so one slow or skipped poll does not make the widget flicker gray.
+VALID_POLLS = 3
+# Extra seconds for the widget itself: it reads the file every 30 s.
+WIDGET_GRACE_SECONDS = 60
 
 
 def default_path() -> Path:
@@ -44,14 +56,25 @@ def state_path() -> Path:
     return default_path().with_name("state.json")
 
 
-def write_state(readings: list[Reading], path: Path | None = None) -> bool:
+def write_state(readings: list[Reading], path: Path | None = None,
+                poll_interval: float = 60.0) -> bool:
     """Save the latest values for widgets; ``True`` when written.
 
     The file is written under a temporary name and then renamed, so a
     widget never reads a half-written file.
+
+    Args:
+        readings: Values from the last poll.
+        path: File to write; the standard ``state.json`` by default.
+        poll_interval: Seconds until the next poll. It decides how long
+            these values count as current (``valid_until``).
     """
     path = path or state_path()
-    state = {"updated": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+    now = time.time()
+    lifetime = VALID_POLLS * poll_interval + WIDGET_GRACE_SECONDS
+    state = {"updated": f"{datetime.fromtimestamp(now):%Y-%m-%d %H:%M:%S}",
+             "updated_unix": int(now),
+             "valid_until": int(now + lifetime),
              "readings": [item.to_dict() for item in readings]}
     temporary = path.with_suffix(".tmp")
     try:

@@ -155,15 +155,17 @@ def log_readings(readings: list[Reading]) -> None:
 
 
 def finish_round(readings: list[Reading], saved: history.BatteryHistory,
-                 display: dock_charge.ChargeDisplay | None) -> None:
+                 display: dock_charge.ChargeDisplay | None,
+                 poll_interval: float) -> None:
     """Log one round, save charge changes and update the dock screen.
 
     Used by the daemon and the tray. ``display`` is ``None`` when the
-    user turned off the charge on the dock screen.
+    user turned off the charge on the dock screen. ``poll_interval``
+    tells widgets how long the values stay current.
     """
     log_readings(readings)
     saved.record(readings)
-    history.write_state(readings)
+    history.write_state(readings, poll_interval=poll_interval)
     if display is not None:
         display.update(readings)
 
@@ -187,7 +189,7 @@ def run(settings: DaemonSettings) -> None:
     try:
         while True:
             readings = poll_once(settings, schedule)
-            finish_round(readings, saved, display)
+            finish_round(readings, saved, display, settings.poll_interval)
             for message in tracker.check(readings):
                 logger.warning(message)
             time.sleep(settings.poll_interval)
