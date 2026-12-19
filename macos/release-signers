@@ -1,0 +1,5 @@
+# Public key of the project's release signing key. The app accepts an
+# automatic update only when the release checksum file is signed with the
+# matching private key (GitHub secret RELEASE_SIGNING_KEY).
+# Format: name, allowed purpose, key. See docs/UPDATE_CHECKER.md.
+ajazz-release namespaces="ajazz-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHSF7A7w71VkdX0xHDDhMANPSua5VhQwZscg418lzGLt

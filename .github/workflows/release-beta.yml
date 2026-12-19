@@ -27,10 +27,12 @@ jobs:
           SETUP_VERSION="$(sed -nE 's/^#define AppVersion "([^"]+)".*/\1/p' installer/AJAZZBatteryTray.iss)"
           MAC_VERSION="$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' macos/Info.plist)"
           RELEASE_TAG="$(sed -nE 's/^[[:space:]]*TAG="(v[^"]+)".*/\1/p' .github/workflows/release-beta.yml)"
+          MAC_TAG="$(sed -nE 's|.*<key>AJAZZReleaseTag</key><string>([^<]+)</string>.*|\1|p' macos/Info.plist)"
           if [[ -z "$APP_VERSION" ||
                 "$SETUP_VERSION" != "$APP_VERSION" ||
                 "$MAC_VERSION" != "${APP_VERSION%%-*}" ||
-                "$RELEASE_TAG" != "v$APP_VERSION" ]]; then
+                "$RELEASE_TAG" != "v$APP_VERSION" ||
+                "$MAC_TAG" != "$RELEASE_TAG" ]]; then
             echo "::error::Release version mismatch between app, installer, macOS and workflow."
             exit 1
           fi
@@ -60,6 +62,8 @@ jobs:
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
             -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+          # The published EXE (also packed into the setup) has no test hooks.
+          ./tools/Assert-NoTestHooks.ps1 dist/app/AJAZZBatteryTray.exe
           New-Item -ItemType Directory -Force dist/release | Out-Null
           Copy-Item dist/app/AJAZZBatteryTray.exe dist/release/AJAZZBatteryTray-win-x64.exe
           $hash = (Get-FileHash dist/release/AJAZZBatteryTray-win-x64.exe -Algorithm SHA256).Hash.ToLower()
@@ -123,12 +127,31 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build macOS universal app
         run: bash macos/build-macos.sh
+      - name: Sign the macOS checksum file for automatic updates
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          # The app installs an update only when this signature matches
+          # the public key in macos/release-signers.
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::Secret RELEASE_SIGNING_KEY is missing; see docs/UPDATE_CHECKER.md."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/release-key"
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key")
+          sums=dist/AJAZZBatteryTray-macOS-universal.sha256
+          ssh-keygen -q -Y sign -f "$key" -n ajazz-release "$sums"
+          rm -f "$key"
+          ssh-keygen -Y verify -f macos/release-signers -I ajazz-release \
+            -n ajazz-release -s "$sums.sig" < "$sums"
       - uses: actions/upload-artifact@v4
         with:
           name: mac-release
           path: |
             dist/AJAZZBatteryTray-macOS-universal.zip
             dist/AJAZZBatteryTray-macOS-universal.sha256
+            dist/AJAZZBatteryTray-macOS-universal.sha256.sig
           if-no-files-found: error
 
   linux:
@@ -274,6 +297,7 @@ jobs:
             AJAZZBatteryTray-Setup-win-x64.sha256
             AJAZZBatteryTray-macOS-universal.zip
             AJAZZBatteryTray-macOS-universal.sha256
+            AJAZZBatteryTray-macOS-universal.sha256.sig
             ajazz-linux_0.4.0b1_all.deb
             org.ajazz.battery.plasmoid
             PKGBUILD
