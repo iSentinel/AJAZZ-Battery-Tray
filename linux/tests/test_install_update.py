@@ -9,11 +9,12 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 HELPER = Path(__file__).resolve().parents[1] / "packaging" / "install-update"
-TOOLS = all(shutil.which(tool) for tool in ("ssh-keygen", "dpkg-deb"))
+TOOLS = all(shutil.which(tool) for tool in ("ssh-keygen", "dpkg-deb", "flock"))
 
 
 @unittest.skipUnless(TOOLS, "ssh-keygen and dpkg-deb are needed")
@@ -87,7 +88,7 @@ class InstallUpdateTests(unittest.TestCase):
         return subprocess.run(
             ["sh", str(HELPER), str(deb or self.deb), str(self.sums),
              str(self.dir / "SHA256SUMS.sig"), tag],
-            env=env, capture_output=True, check=False).returncode
+            env=env, capture_output=True, check=False, timeout=40).returncode
 
     def test_signed_newer_package_is_installed(self):
         self.assertEqual(self._run(), 0)
@@ -133,6 +134,68 @@ class InstallUpdateTests(unittest.TestCase):
     def test_failed_apt_get_reports_five(self):
         self._tool(self.dir / "bin" / "apt-get", "exit 100")
         self.assertEqual(self._run(), 5)
+
+    def test_special_files_and_oversized_package_are_refused(self):
+        fifo = self.dir / "input.fifo"
+        os.mkfifo(fifo)
+        self.assertEqual(self._run(deb=fifo), 2)
+        self.assertEqual(self._run(deb=self.dir), 2)
+        large = self.dir / "large.deb"
+        with large.open("wb") as stream:
+            stream.truncate(52428801)
+        self.assertEqual(self._run(deb=large), 2)
+        self.assertFalse(self.apt_log.exists())
+
+    def test_lock_failure_refuses_install(self):
+        self._tool(self.dir / "bin" / "flock", "exit 1")
+        self.assertEqual(self._run(), 6)
+        self.assertFalse(self.apt_log.exists())
+
+    def _start_helper(self):
+        """Launch one helper with the same test lock and signed artifact."""
+        return subprocess.Popen(
+            ["sh", str(HELPER), str(self.deb), str(self.sums),
+             str(self.dir / "SHA256SUMS.sig"), "v0.4.0-beta.2"],
+            env={"PATH": self.path,
+                 "AJAZZ_TEST_SIGNERS": str(self.signers)},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _wait_file(self, path, count=1):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if path.exists() and len(path.read_text().splitlines()) >= count:
+                return
+            time.sleep(0.02)
+        self.fail(f"timed out waiting for {path}")
+
+    def test_concurrent_install_rechecks_version_after_lock(self):
+        """A second request reaches the lock while the first installs."""
+        arrival = self.dir / "lock-arrival"
+        permission = self.dir / "finish-install"
+        self._tool(self.dir / "bin" / "flock",
+                   f'echo wait >> "{arrival}"\nexec /usr/bin/flock "$@"')
+        self._tool(self.dir / "bin" / "apt-get",
+                   f'echo install >> "{self.apt_log}"\n'
+                   f'while [ ! -e "{permission}" ]; do sleep 0.05; done\n'
+                   f'echo 0.4.0b2 > "{self.installed}"')
+        first = self._start_helper()
+        second = None
+        try:
+            self._wait_file(self.apt_log)
+            second = self._start_helper()
+            self._wait_file(arrival, count=2)
+            self.assertIsNone(second.poll())
+            permission.touch()
+            self.assertEqual(first.wait(timeout=10), 0)
+            self.assertEqual(second.wait(timeout=10), 4)
+            self.assertEqual(self.apt_log.read_text().splitlines(),
+                             ["install"])
+        finally:
+            permission.touch()
+            for process in (first, second):
+                if process is not None and process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=5)
 
 
 if __name__ == "__main__":
