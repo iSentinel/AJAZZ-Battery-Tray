@@ -92,6 +92,20 @@ Check("Protocol reason: accepted", BatteryReportParser.DescribeWindowsFeature(ne
 foreach (var fixture in AjazzBatteryTray.Tests.ProtocolFixtureReplay.Run())
     Check($"Protocol fixture {fixture.Id}{(fixture.Error is null ? "" : ": " + fixture.Error)}",
         fixture.Error is null);
+foreach (string badCase in new[]
+{
+    """{"expected": {"reason": "x", "outcome": "rejected"}}""",
+    """{"expected": {"battery_percent": "83", "reason": "x", "outcome": "trusted"}}""",
+    """{"expected": {"battery_percent": 101, "reason": "x", "outcome": "trusted"}}""",
+    """{"expected": {"battery_percent": null, "reason": "x", "outcome": "trusted"}}""",
+    """{"expected": {"battery_percent": 50, "reason": "", "outcome": "trusted"}}""",
+})
+{
+    using var badJson = System.Text.Json.JsonDocument.Parse(badCase);
+    Check($"Protocol fixture harness refuses {badCase}",
+        AjazzBatteryTray.Tests.ProtocolFixtureReplay.ReadExpected(
+            badJson.RootElement, out _, out _) is not null);
+}
 
 // Diagnostic paths expose descriptors only, never the private instance suffix.
 Check("AJ159 alternate receiver metadata", DiagnosticHidIdentity.FromPath(

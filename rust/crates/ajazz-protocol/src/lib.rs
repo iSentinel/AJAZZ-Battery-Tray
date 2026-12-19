@@ -9,12 +9,18 @@
 //! reference for fixture corpus version 1. The crate never talks to a
 //! device and never sends anything; it only reads a byte slice.
 //!
+//! The Windows parser also accepts some full-length replies that look like
+//! a broken F7 status reply (see [`Trust::BaselineOnly`]). This crate keeps
+//! that result so both parsers stay comparable, but marks it as not
+//! trusted. Only [`BatteryReading::is_trusted`] readings may be shown.
+//!
 //! ```
-//! use ajazz_protocol::{decode_feature_report, ReplyLayout};
+//! use ajazz_protocol::{decode_feature_report, ReplyLayout, Trust};
 //!
 //! let reading = decode_feature_report(&[0x05, 0, 0, 73]).unwrap();
 //! assert_eq!(reading.percent, 73);
 //! assert_eq!(reading.layout, ReplyLayout::Legacy);
+//! assert_eq!(reading.trust, Trust::Trusted);
 //! ```
 
 #![forbid(unsafe_code)]
@@ -40,16 +46,38 @@ pub enum ReplyLayout {
     SharedF7Mouse,
 }
 
-/// A battery value that passed every check.
+/// How far an accepted value can be relied on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trust {
+    /// Every check for the reply layout passed.
+    Trusted,
+    /// Accepted only because the Windows parser accepts it today.
+    ///
+    /// The reply is long enough to be an F7 status reply but failed the F7
+    /// shape checks (for example a keyboard-only slot or a flag byte above
+    /// 1), so the legacy rule read byte 3 instead. Such a value must not be
+    /// shown, stored or used for alerts. Tracked as an open PROTO-01 parser
+    /// policy blocker; changing it needs a separately reviewed change.
+    BaselineOnly,
+}
+
+/// A battery value accepted by the decoding rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatteryReading {
     /// Battery charge, always between 1 and 100.
     pub percent: u8,
     /// Reply layout the value came from.
     pub layout: ReplyLayout,
+    /// Whether the value can be relied on.
+    pub trust: Trust,
 }
 
 impl BatteryReading {
+    /// True only when the value may be shown as a battery level.
+    pub fn is_trusted(&self) -> bool {
+        self.trust == Trust::Trusted
+    }
+
     /// Text that matches `BatteryReportParser.DescribeWindowsFeature`.
     pub fn description(&self) -> &'static str {
         match self.layout {
@@ -118,7 +146,9 @@ impl std::error::Error for Rejection {}
 
 /// Decode one feature report reply, report ID byte included.
 ///
-/// Returns the battery value only when every check passes. Any other
+/// Returns a reading when the Windows parser rules accept the reply. Check
+/// [`BatteryReading::trust`] before showing it: a full-length reply that
+/// failed the F7 checks comes back as [`Trust::BaselineOnly`]. Any other
 /// reply, including all-zero or sleeping replies, becomes a [`Rejection`].
 /// The function never panics, whatever the length or content.
 pub fn decode_feature_report(report: &[u8]) -> Result<BatteryReading, Rejection> {
@@ -170,11 +200,18 @@ fn decode_shared_f7(report: &[u8]) -> Result<BatteryReading, Rejection> {
 }
 
 /// Decode the older short reply: `05 00 00 <percent>`.
+///
+/// A reply of F7 length that reaches this point failed the F7 shape
+/// checks, so its value is only kept as [`Trust::BaselineOnly`].
 fn decode_legacy(report: &[u8]) -> Result<BatteryReading, Rejection> {
     if report[1] != 0 || report[2] != 0 {
         return Err(Rejection::UnexpectedStatusPrefix);
     }
-    checked_percent(report[3], ReplyLayout::Legacy)
+    let mut reading = checked_percent(report[3], ReplyLayout::Legacy)?;
+    if report.len() >= F7_STATUS_LEN {
+        reading.trust = Trust::BaselineOnly;
+    }
+    Ok(reading)
 }
 
 /// Accept a battery byte only in the range 1..=100.
@@ -189,6 +226,7 @@ fn checked_percent(value: u8, layout: ReplyLayout) -> Result<BatteryReading, Rej
         1..=100 => Ok(BatteryReading {
             percent: value,
             layout,
+            trust: Trust::Trusted,
         }),
         _ if f7 => Err(Rejection::F7BatteryOutOfRange),
         _ => Err(Rejection::BatteryOutOfRange),
@@ -214,6 +252,13 @@ mod tests {
             decode_feature_report(&reply),
             Err(Rejection::UnexpectedStatusPrefix)
         );
+    }
+
+    #[test]
+    fn keyboard_slot_with_clear_prefix_is_baseline_only() {
+        let reading = decode_feature_report(&[5, 0, 0, 83, 1, 0, 1, 1, 0, 0]).unwrap();
+        assert_eq!(reading.percent, 83);
+        assert!(!reading.is_trusted());
     }
 
     #[test]

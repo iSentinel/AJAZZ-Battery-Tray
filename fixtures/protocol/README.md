@@ -18,6 +18,7 @@ Top level:
   any other value.
 - `reference_parser`: the implementation whose results are expected.
 - `provenance_values`: allowed values for a case's `provenance`.
+- `outcome_values`: meaning of each `expected.outcome` value.
 - `cases`: list of cases.
 
 Each case:
@@ -30,7 +31,8 @@ Each case:
 | `provenance` | `synthetic` (written by hand) or `sanitized-owner-capture` (real reply prefix with nothing that identifies a device). |
 | `origin` | Where the case came from, usually an existing test. |
 | `expected.battery_percent` | Accepted percentage, or `null` when nothing may be shown. |
-| `expected.reason` | Exact diagnostic text from the reference parser. |
+| `expected.reason` | Exact diagnostic text from the reference parser. Must not be empty. |
+| `expected.outcome` | `trusted` (may be shown), `baseline-only` (the Windows parser accepts it, but it must not be shown; open blocker) or `rejected` (percent must be `null`). |
 | `known_drift` | Optional. How another implementation behaves differently today. |
 
 ## Adding a case
@@ -44,6 +46,9 @@ Each case:
    (cd rust && cargo test --workspace --locked)
    dotnet run -c Release --project tests/AjazzBatteryTray.Tests/AjazzBatteryTray.Tests.csproj
    ```
+
+Both checks fail when the case list is empty or when an expected field
+is missing or malformed, so a broken file can never pass by accident.
 
 Changing what an existing case expects changes the decoding rules. Do it
 in its own reviewed change, together with the parser change.

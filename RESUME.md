@@ -1,6 +1,6 @@
 # Resume — PROTO-01 slice 1: shared fixtures and read-only Rust decoder
 
-- New `fixtures/protocol/apex_feature_reports.v1.json`: 22 versioned
+- New `fixtures/protocol/apex_feature_reports.v1.json`: 24 versioned
   feature-report 05 cases taken from existing C#/Swift/ObjC tests,
   each tagged synthetic or sanitized owner capture.
 - New isolated `rust/` workspace with `ajazz-protocol`: no I/O, no
@@ -8,6 +8,10 @@
   Rust and C# tests both replay the same corpus.
 - Drift recorded, not fixed: macOS parsers accept stripped `00 00 NN`
   replies and reject valid F7 replies. Needs hardware evidence first.
+- Review fix: F7-length replies that fail F7 checks but pass the
+  legacy `05 00 00 NN` rule are `baseline-only` (cases 023/024), never
+  trusted. Open blocker: reject them in a reviewed parser-policy change.
+  Both replay harnesses now fail on empty or malformed expectations.
 - No production code, CI, release or HID command changes. Rust tests
   are not in CI yet.
 

@@ -4,7 +4,8 @@ Status: EXPERIMENT. Nothing here is built, shipped or loaded by the
 Windows, macOS, High Sierra or Linux apps. The existing apps stay the
 only supported versions. See the
 [development plan](../docs/NEXT_DEVELOPMENT_PLAN.md) (task PROTO-01) and the
-[Rust core architecture](../docs/RUST_CORE_ARCHITECTURE.md).
+[Rust core architecture](../docs/RUST_CORE_ARCHITECTURE.md). Both links
+work once PR 406 is merged.
 
 ## What is here
 
@@ -45,14 +46,17 @@ dotnet run -c Release --project tests/AjazzBatteryTray.Tests/AjazzBatteryTray.Te
 use ajazz_protocol::{decode_feature_report, Rejection};
 
 match decode_feature_report(&[0x05, 0x00, 0x00, 0x49]) {
-    Ok(reading) => println!("battery {}%", reading.percent),
+    Ok(reading) if reading.is_trusted() => println!("battery {}%", reading.percent),
+    Ok(_) => println!("accepted by the old rules only; not shown"),
     Err(Rejection::ZeroBatteryField) => println!("no link to the mouse"),
     Err(other) => println!("not trusted: {other}"),
 }
 ```
 
-A rejected reply never carries a percentage, so it cannot be shown as a
-battery level by mistake.
+A rejected reply never carries a percentage. An accepted reply also says
+how far it can be relied on (`trust`): only `Trust::Trusted` values may be
+shown, stored or used for alerts. `Trust::BaselineOnly` exists so this
+crate can be compared with the Windows parser; see the blocker below.
 
 ## Rules for this folder
 
@@ -65,6 +69,20 @@ battery level by mistake.
   separate reviewed step (see the qualification plan).
 
 ## Known differences found so far
+
+### Open blocker: F7 look-alike replies (PROTO-01 parser policy)
+
+The Windows parser, and this crate in order to match it, read byte 3 of a
+reply that has F7 length (10 bytes or more) but fails the F7 checks, for
+example a keyboard-only slot (`05 00 00 53 01 00 01 01 00 00`) or a flag
+byte above 1 (`05 00 00 53 01 02 01 02 00 00`). Both give 83 %. This is an
+existing weakness of the Windows parser, also noted in PR 99, not a new
+one. Here such values are marked `Trust::BaselineOnly` and fixture
+outcome `baseline-only` (cases `apex-v1-023`, `apex-v1-024`). Nothing
+uses this crate live. Rejecting these replies in the Windows parser needs
+its own reviewed parser-policy change.
+
+### Differences from the macOS parsers
 
 The fixture file marks cases where the macOS parsers disagree with the
 Windows reference (`known_drift`):

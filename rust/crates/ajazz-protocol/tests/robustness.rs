@@ -29,7 +29,7 @@ impl Xorshift {
         let len = (self.next() % (MAX_LEN as u64 + 1)) as usize;
         let mut bytes: Vec<u8> = (0..len).map(|_| (self.next() & 0x03) as u8).collect();
         if let Some(first) = bytes.first_mut() {
-            if self.next() % 8 != 0 {
+            if !self.next().is_multiple_of(8) {
                 *first = BATTERY_REPORT_ID;
             }
         }
@@ -40,15 +40,44 @@ impl Xorshift {
     }
 }
 
+/// Independent statement of when a reply deserves a trusted value.
+///
+/// Written separately from the crate so that a mistake in the decoder
+/// does not hide itself: a full F7 reply must pass the F7 shape and every
+/// gate; a shorter reply must have the `05 00 00` legacy prefix.
+fn deserves_trust(reply: &[u8]) -> bool {
+    let in_range = (1..=100).contains(&reply[3]);
+    if reply.len() < 10 {
+        return reply[1] == 0 && reply[2] == 0 && in_range;
+    }
+    let f7_shape = reply[1] <= 1
+        && reply[4] <= 1
+        && reply[5] <= 1
+        && reply[6] <= 1
+        && matches!(reply[7], 2 | 3)
+        && reply[9] <= 1;
+    let f7_gates = reply[1] == 1 && reply[5] == 0 && reply[6] == 1 && reply[9] == 0;
+    f7_shape && f7_gates && in_range
+}
+
 #[test]
 fn random_replies_never_panic_and_never_invent_a_battery() {
     let mut random = Xorshift(0x5EED_A1A2_2026_1218);
     for _ in 0..ROUNDS {
         let reply = random.reply();
-        if let Ok(reading) = decode_feature_report(&reply) {
+        let result = decode_feature_report(&reply);
+        let trusted = matches!(result, Ok(reading) if reading.is_trusted());
+        if reply.len() >= 4 && reply[0] == BATTERY_REPORT_ID {
+            assert_eq!(trusted, deserves_trust(&reply), "{reply:02X?}");
+        }
+        if let Ok(reading) = result {
             assert!((1..=100).contains(&reading.percent), "{reply:02X?}");
             assert_eq!(reading.percent, reply[3], "{reply:02X?}");
             assert_eq!(reply[0], BATTERY_REPORT_ID, "{reply:02X?}");
+            if !reading.is_trusted() {
+                assert_eq!(reading.layout, ReplyLayout::Legacy, "{reply:02X?}");
+                assert!(reply.len() >= 10, "{reply:02X?}");
+            }
         }
     }
 }
