@@ -26,9 +26,12 @@
     <Compile Include="../../src/AjazzBatteryTray/ApexProtocolMatrix.cs" Link="ApexProtocolMatrix.cs" />
     <Compile Include="../../src/AjazzBatteryTray/BatteryReportParser.cs"
              Link="BatteryReportParser.cs" />
-    <!-- Shared protocol corpus, also replayed by rust/crates/ajazz-protocol. -->
+    <!-- Shared protocol corpora, also replayed by rust/crates/ajazz-protocol. -->
     <None Include="../../fixtures/protocol/apex_feature_reports.v1.json"
           Link="apex_feature_reports.v1.json"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../fixtures/protocol/aula_l99_battery_replies.v1.json"
+          Link="aula_l99_battery_replies.v1.json"
           CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/AjazzBatteryTray/AlertPolicy.cs"
              Link="AlertPolicy.cs" />

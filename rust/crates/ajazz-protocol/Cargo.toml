@@ -1,6 +1,6 @@
 [package]
 name = "ajazz-protocol"
-description = "Read-only decoder for AJAZZ receiver battery replies. No device I/O."
+description = "Read-only decoders for AJAZZ and AULA receiver battery replies. No device I/O."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

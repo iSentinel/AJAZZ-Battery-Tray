@@ -128,7 +128,12 @@ Check("Protocol reason: out of range", BatteryReportParser.DescribeWindowsFeatur
 Check("Protocol reason: accepted", BatteryReportParser.DescribeWindowsFeature(new byte[] { 5, 0, 0, 100 }) == "accepted by existing parser");
 
 // Shared fixture corpus: the Rust decoder must give the same answers.
-foreach (var fixture in AjazzBatteryTray.Tests.ProtocolFixtureReplay.Run())
+Check("AULA approved request matches the shared corpus",
+    AulaL99Protocol.BatteryRequest().SequenceEqual(
+        AjazzBatteryTray.Tests.ProtocolFixtureReplay.ReadHexField(
+            AjazzBatteryTray.Tests.ProtocolFixtureReplay.AulaCorpus, "approved_request")));
+foreach (var fixture in AjazzBatteryTray.Tests.ProtocolFixtureReplay.RunApex()
+    .Concat(AjazzBatteryTray.Tests.ProtocolFixtureReplay.RunAula()))
     Check($"Protocol fixture {fixture.Id}{(fixture.Error is null ? "" : ": " + fixture.Error)}",
         fixture.Error is null);
 foreach (string badCase in new[]
