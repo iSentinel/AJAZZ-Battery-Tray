@@ -11,12 +11,13 @@ work once PR 406 is merged.
 
 | Crate | What it does |
 | --- | --- |
-| [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Read-only: it never opens a device and never sends a command. |
+| [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Module `aula_l99` does the same for the AULA L99 dongle and builds its single approved battery query. Read-only: it never opens a device and never sends a command. |
 
 The decoder follows the Windows parser
 (`src/AjazzBatteryTray/BatteryReportParser.cs`) exactly, including the
-reason texts shown in diagnostics. Both are checked against the same
-[shared fixture file](../fixtures/protocol/README.md).
+reason texts shown in diagnostics. The AULA L99 rules follow
+`src/AjazzBatteryTray/AulaL99Protocol.cs`. Rust and C# are checked against
+the same [shared fixture files](../fixtures/protocol/README.md).
 
 ## Requirements
 

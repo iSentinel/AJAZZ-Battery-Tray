@@ -1,4 +1,7 @@
-//! Read-only decoder for the AJAZZ APEX receiver battery reply.
+//! Read-only decoders for AJAZZ receiver battery replies.
+//!
+//! The crate root holds the AJAZZ APEX receiver rules. Other devices live
+//! in their own modules, for example [`aula_l99`].
 //!
 //! The receiver (USB `3151:5007`) answers feature report `05` with a short
 //! status reply. This crate turns those bytes into either a battery
@@ -25,6 +28,8 @@
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+
+pub mod aula_l99;
 
 use std::fmt;
 
