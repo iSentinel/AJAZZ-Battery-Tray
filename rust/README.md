@@ -20,7 +20,8 @@ reason texts shown in diagnostics. Both are checked against the same
 
 ## Requirements
 
-- Rust stable with `cargo` (tested with 1.97). Install from <https://rustup.rs>.
+- Rust through `rustup` (<https://rustup.rs>). The version is pinned in
+  `rust-toolchain.toml` (1.97.0); `rustup` installs it on first use.
 - No device is needed. All tests are offline.
 
 ## Commands
@@ -65,8 +66,9 @@ crate can be compared with the Windows parser; see the blocker below.
   to read the fixture file. `Cargo.lock` is committed so builds repeat.
 - A change in decoding behaviour must change the fixture file first and
   pass in both Rust and C#.
-- CI does not run these tests yet; adding a narrow Rust check is a
-  separate reviewed step (see the qualification plan).
+- CI runs the same three checks in `.github/workflows/test-rust.yml` when
+  `rust/` or `fixtures/` change. It is an offline check only, not a
+  release gate, and builds nothing that ships.
 
 ## Known differences found so far
 

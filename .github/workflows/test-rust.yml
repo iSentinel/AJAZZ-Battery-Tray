@@ -1,0 +1,43 @@
+name: Test experimental Rust core
+
+# Offline checks for the isolated rust/ workspace and the shared protocol
+# fixtures. This workflow builds nothing that ships and is not a release gate.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - 'fixtures/**'
+      - '.github/workflows/test-rust.yml'
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'fixtures/**'
+      - '.github/workflows/test-rust.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      # rustup reads rust/rust-toolchain.toml and installs the pinned version.
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Lints
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests (unit, fixture replay, robustness, doc examples)
+        run: cargo test --workspace --locked

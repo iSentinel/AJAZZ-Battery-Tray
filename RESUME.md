@@ -12,8 +12,9 @@
   legacy `05 00 00 NN` rule are `baseline-only` (cases 023/024), never
   trusted. Open blocker: reject them in a reviewed parser-policy change.
   Both replay harnesses now fail on empty or malformed expectations.
-- No production code, CI, release or HID command changes. Rust tests
-  are not in CI yet.
+- New offline workflow test-rust.yml (fmt, clippy, tests, pinned 1.97.0)
+  for rust/** and fixtures/**; build.yml push paths include fixtures/**.
+- No production code, release or HID command changes.
 
 # Resume — beta.60 released; AJ159 physical battery acceptance open
 

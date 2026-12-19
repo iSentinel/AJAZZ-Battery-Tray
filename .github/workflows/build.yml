@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'fixtures/**'
       - 'tools/Measure-TrayResources.ps1'
       - '.github/workflows/build.yml'
   pull_request:
