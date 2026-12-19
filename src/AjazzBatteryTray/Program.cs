@@ -2,7 +2,6 @@
 using System.Security.Cryptography;
 #endif
 using System.Diagnostics;
-using System.Threading;
 using System.Windows.Forms;
 
 namespace AjazzBatteryTray;
@@ -23,6 +22,9 @@ internal static class Program
     /// <summary>Set to 1 in CI to make a freshly updated copy fail before its start is confirmed.</summary>
     private const string FailAfterUpdateTest = "AJAZZ_TEST_FAIL_AFTER_UPDATE";
 #endif
+
+    /// <summary>Name of the mutex that lets only one tray run per user.</summary>
+    private const string SingleInstanceName = "Local\\AJAZZBatteryTray_AJ179_APEX";
 
     [STAThread]
     private static void Main(string[] args)
@@ -58,21 +60,18 @@ internal static class Program
     }
 
     /// <summary>
-    /// Normal start: wait until no update helper is working, then repair
-    /// what an interrupted update left. Returns false when the last update
-    /// never confirmed its start; the caller then starts the rollback helper.
+    /// Normal start, with the helper lock held: repair what an interrupted
+    /// update left. Returns false when the last update never confirmed its
+    /// start; the caller then starts the rollback helper.
     /// </summary>
     private static bool RepairInterruptedUpdate(string exePath)
     {
-        using (PortableUpdate.WaitForHelpers())
+        if (UpdateInstaller.StartWasNotConfirmed(exePath))
         {
-            if (UpdateInstaller.StartWasNotConfirmed(exePath))
-            {
-                FileLog.Write("WARN", "Updated version ended before confirming its start");
-                return false;
-            }
-            UpdateInstaller.CleanUpInterruptedUpdate(exePath);
+            FileLog.Write("WARN", "Updated version ended before confirming its start");
+            return false;
         }
+        UpdateInstaller.CleanUpInterruptedUpdate(exePath);
         return true;
     }
 
@@ -100,18 +99,37 @@ internal static class Program
     /// <summary>
     /// Run the tray once per user. Returns false when a fresh update failed
     /// to start, now or before it was confirmed last time.
+    /// The locks are taken in a fixed order (see
+    /// <see cref="PortableUpdate.StartupLocks"/>), so a normal start and an
+    /// update helper never wait for each other.
     /// </summary>
     private static bool RunSingleInstance(bool afterUpdate, string exePath)
     {
-        using Mutex singleInstance = new(true, "Local\\AJAZZBatteryTray_AJ179_APEX", out bool first);
-        if (!first)
+        using var locks = PortableUpdate.StartupLocks.Enter(SingleInstanceName, afterUpdate);
+        if (!locks.IsFirstInstance)
         {
+            locks.ReleaseHelperLock();
             MessageBox.Show("AJAZZ Battery Tray is already running.",
                 "AJAZZ Battery Tray", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
-        if (!afterUpdate && !RepairInterruptedUpdate(exePath))
+        // Update files may be changed only by the copy that a helper started,
+        // or while no helper works. If a helper is stuck, leave its files alone.
+        bool mayTouchUpdateFiles = afterUpdate || locks.HelperLockHeld;
+        if (!mayTouchUpdateFiles)
+            FileLog.Write("WARN", "An update helper is still busy; update files are left as they are");
+        else if (!afterUpdate && !RepairInterruptedUpdate(exePath))
             return false;
+        locks.ReleaseHelperLock();
+        return RunTray(afterUpdate, exePath, mayTouchUpdateFiles);
+    }
+
+    /// <summary>
+    /// Create the tray and run it until the user quits. Returns false when
+    /// the freshly updated copy fails to start.
+    /// </summary>
+    private static bool RunTray(bool afterUpdate, string exePath, bool mayTouchUpdateFiles)
+    {
         ApplicationConfiguration.Initialize();
         FileLog.Write("INFO", "Application started");
         TrayAppContext context;
@@ -128,7 +146,8 @@ internal static class Program
             FileLog.Write("ERROR", "Updated version failed to start", error);
             return false;
         }
-        ConfirmStart(afterUpdate, exePath);
+        if (mayTouchUpdateFiles)
+            ConfirmStart(afterUpdate, exePath);
         Application.Run(context);
         return true;
     }
