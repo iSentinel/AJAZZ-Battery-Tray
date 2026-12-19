@@ -156,6 +156,15 @@ first check is refused:
   against `ajazz-linux-SHA256SUMS` from the same release and, after **Yes**,
   runs the root step described above through `pkexec` (the desktop asks
   for the password). Then the tray starts again with the new version.
+- The root helper pins each input inode without opening special files,
+  rejects symlinks/non-regular files and oversized input, then copies
+  bounded bytes from that pinned inode into private staging. Signature,
+  checksum and package metadata are checked on the staged copy.
+- A fixed root-owned lock in `/run` serializes signature verification,
+  installed-version validation and installation across helper invocations.
+  If unavailable after 30 seconds, the helper refuses with exit code 6.
+  This lock does not serialize unrelated package managers; apt retains
+  its own package database locking and default no-downgrade behavior.
 - Other installs (pip, Arch PKGBUILD, Flatpak): the tray only shows a notice
   and opens the release page, because their own package tools update them.
 - Downloads go to a new private folder under `~/.cache/ajazz-linux/updates`
@@ -203,8 +212,11 @@ publishing; a release EXE that contains them stops the release.
   startup lock order lets the new version run while a normal start waits,
   and a start that waits too long goes on without touching update files;
   setup runs silently with `/relaunch=1`.
-- Linux (`tests/test_updater.py`): the root step runs with stand-in
-  `apt-get`/`dpkg-deb`; a changed file or another package name is refused.
+- Linux (`tests/test_install_update.py`): unprivileged fixtures use real
+  signatures and package metadata with stand-in installation. They reject
+  special files, oversized input and failed lock acquisition, and force
+  overlapping requests to verify that only one can install the same
+  version. Native privileged package installation remains a separate gate.
 - macOS (`macos/test-update-helper.sh`, run by the macOS build): replace,
   rollback after a failed start or move, and backup cleanup. The app's
   `--self-test` also checks that a signed checksum file is accepted and a
