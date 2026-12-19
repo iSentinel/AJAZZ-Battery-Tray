@@ -17,7 +17,7 @@
 #   3. package name is ajazz-linux, version matches TAG and is newer than
 #      the installed one (no downgrade).
 # Exit codes: 0 installed, 2 bad input, 3 no release key, 4 check failed,
-# 5 apt-get failed (the installed version is left as it was).
+# 5 apt-get failed, 6 update lock unavailable or timed out.
 set -eu
 RELEASE_SIGNERS=${AJAZZ_TEST_SIGNERS:-/usr/share/ajazz-linux/release-signers}
 MAX_PACKAGE=52428800
@@ -43,19 +43,65 @@ version=$(printf '%s\n' "$tag" | sed -nE \
 [ -n "$version" ] || exit 2
 name="ajazz-linux_${version}_all.deb"
 
-work=$(mktemp -d)
+work=$(mktemp -d /tmp/ajazz-linux-update.XXXXXXXXXX)
 trap 'rm -rf "$work"' EXIT
 
-# Copy one regular file (no links), refusing files above the size limit.
+# Pin the source inode without opening a potentially special file. Only
+# regular files are reopened via the pinned descriptor, never by pathname.
+# The bounded copy is verified later in this private staging directory.
 copy_bounded() {
-  [ -f "$1" ] && [ ! -L "$1" ] || exit 2
-  head -c "$(($3 + 1))" -- "$1" > "$work/$2"
-  [ "$(wc -c < "$work/$2")" -le "$3" ] || exit 2
+  /usr/bin/python3 -I - "$1" "$work/$2" "$3" <<'PY' || exit 2
+import os
+import stat
+import sys
+
+
+def copy_bounded(source, target, limit):
+    """Stage at most limit bytes from one pinned regular-file inode."""
+    fd = os.open(source, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            raise ValueError("not a bounded regular file")
+        read_fd = os.open(f"/proc/self/fd/{fd}",
+                          os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(read_fd, "rb") as incoming, open(target, "xb") as out:
+            remaining = limit
+            while chunk := incoming.read(min(65536, remaining + 1)):
+                if len(chunk) > remaining:
+                    raise ValueError("file exceeds limit")
+                out.write(chunk)
+                remaining -= len(chunk)
+    finally:
+        os.close(fd)
+
+
+try:
+    copy_bounded(sys.argv[1], sys.argv[2], int(sys.argv[3]))
+except (OSError, ValueError):
+    sys.exit(2)
+PY
 }
 copy_bounded "$deb" update.deb "$MAX_PACKAGE"
 copy_bounded "$sums" SHA256SUMS "$MAX_SUMS"
 copy_bounded "$sig" SHA256SUMS.sig "$MAX_SIG"
 
+# Serialize all helper transactions across users. /run is root-owned;
+# never remove this lock file (waiters must keep the same inode).
+# The alternate path exists only for unprivileged fixture tests.
+if [ "$(id -u)" = 0 ]; then
+  lock=/run/ajazz-linux-install-update.lock
+else
+  [ -n "${AJAZZ_TEST_SIGNERS:-}" ] || exit 2
+  lock="$(dirname "$RELEASE_SIGNERS")/install-update.lock"
+fi
+umask 077
+exec 9>"$lock" || exit 6
+flock -x -w 30 9 || exit 6
+
+# Recheck the release key after acquiring ownership; a prior install can
+# have rotated it. Keep the lock through version validation and apt-get.
+[ -s "$RELEASE_SIGNERS" ] || exit 3
 ssh-keygen -Y verify -f "$RELEASE_SIGNERS" -I ajazz-release -n ajazz-release \
   -s "$work/SHA256SUMS.sig" < "$work/SHA256SUMS" > /dev/null || exit 4
 
