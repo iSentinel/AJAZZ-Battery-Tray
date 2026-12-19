@@ -4,7 +4,7 @@
 //! A small fixed-seed random generator makes the run repeatable: the same
 //! inputs are produced on every machine.
 
-use ajazz_protocol::{decode_feature_report, ReplyLayout, BATTERY_REPORT_ID};
+use ajazz_protocol::{decode_feature_report, is_reply_id, ReplyLayout, BATTERY_REPORT_ID};
 
 /// Number of random replies to try.
 const ROUNDS: usize = 200_000;
@@ -56,7 +56,8 @@ fn deserves_trust(reply: &[u8]) -> bool {
         && reply[6] <= 1
         && matches!(reply[7], 2 | 3)
         && reply[9] <= 1;
-    let f7_gates = reply[1] == 1 && reply[5] == 0 && reply[6] == 1 && reply[9] == 0;
+    // The "ready" flag (byte 1) is not a gate: see decode_shared_f7.
+    let f7_gates = reply[5] == 0 && reply[6] == 1 && reply[9] == 0;
     f7_shape && f7_gates && in_range
 }
 
@@ -67,13 +68,13 @@ fn random_replies_never_panic_and_never_invent_a_battery() {
         let reply = random.reply();
         let result = decode_feature_report(&reply);
         let trusted = matches!(result, Ok(reading) if reading.is_trusted());
-        if reply.len() >= 4 && reply[0] == BATTERY_REPORT_ID {
+        if reply.len() >= 4 && is_reply_id(reply[0]) {
             assert_eq!(trusted, deserves_trust(&reply), "{reply:02X?}");
         }
         if let Ok(reading) = result {
             assert!((1..=100).contains(&reading.percent), "{reply:02X?}");
             assert_eq!(reading.percent, reply[3], "{reply:02X?}");
-            assert_eq!(reply[0], BATTERY_REPORT_ID, "{reply:02X?}");
+            assert!(is_reply_id(reply[0]), "{reply:02X?}");
             if !reading.is_trusted() {
                 assert_eq!(reading.layout, ReplyLayout::Legacy, "{reply:02X?}");
                 assert!(reply.len() >= 10, "{reply:02X?}");

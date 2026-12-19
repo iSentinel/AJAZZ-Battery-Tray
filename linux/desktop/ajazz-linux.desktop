@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=AJAZZ Mouse and Dock
+Comment=Battery chart, dock screen and mouse information for AJAZZ 8K dock mice
+Exec=ajazz-linux app --bluetooth AJ
+Icon=input-mouse
+Terminal=false
+Categories=Utility;Settings;HardwareSettings;

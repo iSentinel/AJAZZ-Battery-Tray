@@ -7,9 +7,19 @@
   3 output write/flush failed. Hex must be ASCII digits only (no +9).
   Baseline-only APEX values print as "not trusted".
 
+# Resume — Rust corpus follows main after PR 402/403
+
+- main e3138e6 changed BatteryReportParser.cs: report ID 00 valid, F7
+  ready flag no longer a gate, sleeping mouse keeps "last known N%" in
+  the reason. The merge tree failed 4 C# fixture cases, as designed.
+- Corpus bumped to apex_feature_reports.v2.json (cases 010/013/014/022
+  updated, 025-027 added); Rust decoder follows the new rules.
+- Corpora moved to protocol/fixtures/ next to dock_battery_replies.json
+  (no second fixture folder); Rust also replays the real dock captures.
+
 # Resume — PROTO-01 slice 2: AULA L99 fixtures and decoder
 
-- New `fixtures/protocol/aula_l99_battery_replies.v1.json`: 12 synthetic
+- New `protocol/fixtures/aula_l99_battery_replies.v1.json`: 12 synthetic
   battery replies plus the single approved 33-byte battery query.
 - Rust module `ajazz_protocol::aula_l99` follows AulaL99Protocol.cs:
   32-byte body or 33 bytes with report ID 00, command 20 01 00, value
@@ -21,7 +31,8 @@
 
 # Resume — PROTO-01 slice 1: shared fixtures and read-only Rust decoder
 
-- New `fixtures/protocol/apex_feature_reports.v1.json`: 24 versioned
+- New `fixtures/protocol/apex_feature_reports.v1.json` (now
+  `protocol/fixtures/apex_feature_reports.v2.json`): 24 versioned
   feature-report 05 cases taken from existing C#/Swift/ObjC tests,
   each tagged synthetic or sanitized owner capture.
 - New isolated `rust/` workspace with `ajazz-protocol`: no I/O, no

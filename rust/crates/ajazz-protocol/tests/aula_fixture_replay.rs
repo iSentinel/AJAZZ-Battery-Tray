@@ -27,17 +27,17 @@ fn check_case(id: &str, bytes: &[u8], expected: &common::Expected) -> Option<Str
 
 #[test]
 fn every_fixture_matches_the_reference_parser() {
-    common::replay(&common::load_corpus(CORPUS, SCHEMA), check_case);
+    common::replay(&common::load_corpus(CORPUS, SCHEMA, 1), check_case);
 }
 
 #[test]
 fn case_ids_are_unique_and_provenance_is_known() {
-    common::check_ids_and_provenance(&common::load_corpus(CORPUS, SCHEMA));
+    common::check_ids_and_provenance(&common::load_corpus(CORPUS, SCHEMA, 1));
 }
 
 #[test]
 fn approved_request_matches_the_corpus() {
-    let corpus = common::load_corpus(CORPUS, SCHEMA);
+    let corpus = common::load_corpus(CORPUS, SCHEMA, 1);
     let request = common::parse_hex(corpus["approved_request"].as_str().unwrap());
     assert_eq!(request, battery_request());
     assert!(is_approved_request(&request));

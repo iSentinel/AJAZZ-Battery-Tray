@@ -18,7 +18,7 @@ The decoder follows the Windows parser
 (`src/AjazzBatteryTray/BatteryReportParser.cs`) exactly, including the
 reason texts shown in diagnostics. The AULA L99 rules follow
 `src/AjazzBatteryTray/AulaL99Protocol.cs`. Rust and C# are checked against
-the same [shared fixture files](../fixtures/protocol/README.md).
+the same [shared fixture files](../protocol/fixtures/README.md).
 
 ## Requirements
 

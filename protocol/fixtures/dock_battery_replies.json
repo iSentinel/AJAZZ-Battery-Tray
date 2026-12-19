@@ -1,0 +1,23 @@
+{
+  "about": "Real answers of the AJAZZ 8K dock (USB 3151:5007) to the 0xF7 battery request. Byte 0 is the report ID (00 on Linux, 05 on Windows). 'percent' is the charge the app must show (null = do not show a fresh value); 'last_known' is the remembered charge while the mouse sleeps. Shared by the Linux and Windows tests.",
+  "replies": [
+    {"name": "AJ159 awake 90%", "source": "Linux hidraw, 2026-12-13",
+     "bytes": "00 00 00 5a 01 00 01 02 00 00", "percent": 90, "last_known": null},
+    {"name": "AJ159 awake 89%", "source": "Linux hidraw, 2026-12-13",
+     "bytes": "00 00 00 59 01 00 01 02 00 00", "percent": 89, "last_known": null},
+    {"name": "AJ159 awake 100%", "source": "Linux hidraw, 2026-12-13",
+     "bytes": "00 00 00 64 01 00 01 02 00 00", "percent": 100, "last_known": null},
+    {"name": "AJ159 awake 100%, report ID 05", "source": "same bytes as Windows reads them",
+     "bytes": "05 00 00 64 01 00 01 02 00 00", "percent": 100, "last_known": null},
+    {"name": "AJ159 asleep, last 99%", "source": "Linux hidraw, 2026-12-13",
+     "bytes": "00 00 00 63 01 01 01 02 00 00", "percent": null, "last_known": 99},
+    {"name": "AJ159 asleep, last 100%", "source": "Linux tray log, 2026-12-13",
+     "bytes": "00 00 00 64 01 01 01 02 00 00", "percent": null, "last_known": 100},
+    {"name": "AJ159 zero battery field", "source": "Windows capture",
+     "bytes": "05 00 00 00 01 00 01 02 00 00", "percent": null, "last_known": null},
+    {"name": "AJ159 on cable repeats the request", "source": "Linux hidraw 3151:4026, 2026-12-13",
+     "bytes": "00 f7 00 00 00 00 00 00 00 00 00 00", "percent": null, "last_known": null},
+    {"name": "Legacy 8-byte status 100%", "source": "ajazz-control-center, Windows",
+     "bytes": "05 00 00 64 01 01 01 02", "percent": 100, "last_known": null}
+  ]
+}
