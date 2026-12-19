@@ -160,7 +160,8 @@ class TrayApp(QObject):
         """Background thread: read all values and hand them to the UI."""
         try:
             readings = daemon.poll_once(self._settings, self._schedule)
-            daemon.finish_round(readings, self._history, self._display)
+            daemon.finish_round(readings, self._history, self._display,
+                                self._settings.poll_interval)
         except Exception:  # keep the tray alive whatever happens
             logger.exception("Battery reading failed")
             readings = []

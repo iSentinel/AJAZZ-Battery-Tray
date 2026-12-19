@@ -15,6 +15,13 @@
   verifies it against `ajazz-linux-SHA256SUMS` and installs it with
   `pkexec apt-get` after the user agrees. Other installs get a notice.
 
+## Unreleased — mouse model on Windows
+- Windows: name the mouse behind the 8K dock from its own identity answer
+  (AJ159 APEX model 06DB, AJ179 APEX model 073C) instead of showing
+  "model unverified". Asked once per receiver, only while the mouse is awake.
+- Linux: `ajazz-linux info` shows the same model name; AJ179 dock and cable
+  answers recorded in docs/AJ179_PROTOCOL.md.
+
 ## Unreleased — guarded DPI and polling-rate research
 - Document GET-side vendor candidates for DPI stages, active profile,
   polling rate and mouse options, with explicit model uncertainty.

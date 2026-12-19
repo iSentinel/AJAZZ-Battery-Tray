@@ -10,6 +10,11 @@ official drivers do (USB captures, 2026-12-13/14):
    so the dock status is checked first.
 3. Wait a moment and read again to check the mouse kept the values.
 
+All steps of one change run as a single device transaction (see
+:mod:`ajazz_linux.device_lock`): the tray, the daemon or another
+command cannot talk to the device between "read" and "read again".
+If the device is busy, nothing is sent and the change fails.
+
 Factory reset (``0x02``) is the same as "Reset" in the official
 program; it restores all settings, including DPI and polling rate.
 
@@ -18,17 +23,46 @@ does what: debounce, double-click, sleep timers, lift-off and profile
 switching.
 """
 
+import functools
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
+from typing import Callable, TypeVar
 
 from loguru import logger
 
-from ajazz_linux import device_info, dock, hidraw, protocol
+from ajazz_linux import device_info, device_lock, dock, hidraw, protocol
 from ajazz_linux.hidraw import FeatureChannel, HidrawDevice
 
 # Seconds to wait after a write before reading back. The mouse reports
 # "busy" for about 5 ms on a cable and 150-230 ms through the dock.
 SETTLE_SECONDS = {True: 0.6, False: 0.15}  # key: through the dock
+
+Result = TypeVar("Result")
+
+
+def _one_transaction(busy_result: object) -> Callable:
+    """Run the decorated function as one device transaction.
+
+    The function must take the device as its first argument. When
+    another program keeps the device busy, or the device file cannot
+    be opened (unplugged, no permission), the function is not run, a
+    warning is logged and ``busy_result`` is returned instead.
+    """
+    def decorate(function: Callable[..., Result]) -> Callable[..., Result]:
+        @functools.wraps(function)
+        def wrapper(device: HidrawDevice, *args, **kwargs):
+            with ExitStack() as stack:
+                try:
+                    stack.enter_context(device_lock.transaction(device.node))
+                except OSError as error:  # includes DeviceBusy
+                    logger.warning("{}: nothing sent: {}", device.node,
+                                   error)
+                    return busy_result
+                # Locked: run the whole change before the lock is freed.
+                return function(device, *args, **kwargs)
+        return wrapper
+    return decorate
 
 
 @dataclass(frozen=True)
@@ -75,6 +109,7 @@ def parse_dpi_list(text: str) -> list[int]:
     return values
 
 
+@_one_transaction(busy_result=None)
 def read_settings(device: HidrawDevice) -> MouseSettings | None:
     """Read options and DPI table; ``None`` if the mouse did not answer."""
     answers = [device_info.ask_one(device, command)
@@ -96,7 +131,7 @@ def _send_write(device: HidrawDevice, message: bytes) -> bool:
                        "again", device.node)
         return False
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             channel.send(message)
     except OSError as error:
         logger.warning("{}: setting not sent: {}", device.node, error)
@@ -105,6 +140,7 @@ def _send_write(device: HidrawDevice, message: bytes) -> bool:
     return True
 
 
+@_one_transaction(busy_result=False)
 def set_rate(device: HidrawDevice, hertz: int) -> bool:
     """Set the polling rate; ``True`` when read back as asked."""
     codes = {value: code for code, value in protocol.RATE_CODES.items()}
@@ -121,6 +157,7 @@ def set_rate(device: HidrawDevice, hertz: int) -> bool:
     return ok
 
 
+@_one_transaction(busy_result=False)
 def set_dpi(device: HidrawDevice, values: list[int], active: int) -> bool:
     """Set the DPI stages and the stage in use; ``True`` when confirmed.
 
@@ -146,6 +183,7 @@ def set_dpi(device: HidrawDevice, values: list[int], active: int) -> bool:
     return ok
 
 
+@_one_transaction(busy_result=False)
 def factory_reset(device: HidrawDevice) -> bool:
     """Restore the factory settings (same as "Reset" in the program)."""
     ok = _send_write(device, protocol.build_factory_reset())

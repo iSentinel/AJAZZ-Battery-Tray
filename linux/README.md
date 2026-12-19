@@ -9,7 +9,11 @@ and factory reset are also available. They change the device.
 Status: **first version.** Tested on 2026-12-13 with an AJ159 APEX and
 its 8K dock on Debian 13 (kernel 6.12): battery over 2.4 GHz read
 correctly (89-100%), dock clock set correctly, Bluetooth battery read
-through BlueZ (100%). AJ179 and AULA L99 are not tested yet.
+through BlueZ (100%). On 2026-12-18 an AJ179 APEX with its dock
+answered the battery and `info` questions (see
+`docs/AJ179_PROTOCOL.md`), on a USB cable too, and its dock clock
+was set correctly. The dock screen, polling rate and DPI writes
+also worked on the AJ179. AULA L99 is not tested yet.
 
 ## What it does
 
@@ -100,7 +104,9 @@ ajazz-linux -v battery           # same, with detailed messages
 
 `info` only asks questions (identity, firmware version, mouse
 options, DPI table), in the same form as the official AJAZZ web
-driver; it never changes a setting. The AJ159 can answer on a USB
+driver; it never changes a setting. The identity line names the
+mouse model (AJ159 APEX or AJ179 APEX), so you can tell which mouse
+answers even when two docks look the same. The AJ159 can answer on a USB
 cable or through the 8K dock. Through the dock the tool first waits
 until the dock says the answer is ready, then fetches it. `--raw`
 prints the bytes so they can be studied.
@@ -157,7 +163,22 @@ Both looks read well on light and dark panels. Hover for all values.
 The menu is short on purpose: the values, "Open application" and
 "Quit"; a left click on the icon also opens the application window.
 The tray also sets the dock clock like the `daemon` command and accepts
-the same options. Do not run `tray` and the `daemon` service together.
+the same options. Do not run `tray` and the `daemon` service together:
+both would poll and write the same history.
+
+Only one program talks to a device at a time. The tray, the daemon,
+the application window and every command lock the device file itself
+(`/dev/hidrawN`) for the whole exchange: one battery read, one picture
+upload, or a full setting change (read, write, read back). The lock
+belongs to the device, so it works between a desktop session and an
+SSH login, between users and for the Flatpak copy (it sees the same
+`/dev`). If another program keeps the device busy for more than
+10 seconds, nothing is sent and the action fails with "used by
+another program". All messages of one exchange go through the same
+locked file. Before sending, the tool asks that file which device it
+is (AJAZZ vendor and product ID, command interface). If the device was
+unplugged and something else now has its `/dev/hidrawN` name, nothing
+is sent.
 
 Warnings: a pop-up appears once when the charge drops to 50%, 25% and
 10%, once when it is back to 100% after charging, and once when a
@@ -215,6 +236,13 @@ cp desktop/ajazz-linux-tray.desktop ~/.config/autostart/
 A small panel widget shows the charge that the tray or the `daemon`
 writes to `state.json` (one of them must be running). Click it for all
 values and an "Open application" button.
+
+Every file says until when its values count as current: three poll
+intervals plus one minute (4 minutes with the default 60 s). If the
+tray or daemon stops, the file stays on disk but is not renewed; after
+that time the widget turns gray, shows "?" and says "out of date"
+(also in the tooltip). It shows the charge again as soon as the tray
+or daemon writes a new file.
 
 ```sh
 kpackagetool6 -t Plasma/Applet -i plasma/org.ajazz.battery   # install

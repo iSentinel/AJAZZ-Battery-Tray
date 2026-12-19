@@ -14,7 +14,8 @@ says "ready", then send ``protocol.FETCH_COMMAND`` and read the
 mouse's answer.
 
 Field positions come from a USB capture of the official AJAZZ web
-driver talking to the AJ159 on a cable (2026-12-13). Fields marked
+driver talking to the AJ159 on a cable (2026-12-13). The AJ179 gave
+answers with the same layout through its dock (2026-12-18). Fields marked
 "unconfirmed" still need a capture that changes only that setting.
 """
 
@@ -70,8 +71,14 @@ def _word(body: bytes, offset: int) -> int:
 
 
 def _identity(body: bytes) -> str:
-    """Identity answer: meaning not known yet, so show bytes 1..6."""
-    return f"bytes {body[1:7].hex(' ')}"
+    """Identity answer: mouse model from bytes 1..2, then raw bytes 1..6.
+
+    Only the model number is understood; the other bytes are shown
+    as they are so that a new model can be added from this output.
+    """
+    number = _word(body, 1)
+    model = protocol.MOUSE_MODELS.get(number, "unknown model")
+    return f"{model} (model 0x{number:04X}); bytes {body[1:7].hex(' ')}"
 
 
 def _firmware(body: bytes) -> str:
@@ -201,7 +208,7 @@ def read_info(device: HidrawDevice) -> list[InfoAnswer]:
     answers: list[InfoAnswer] = []
     through_dock = device.product == protocol.DOCK_PRODUCT_ID
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             for command in protocol.INFO_COMMANDS:
                 answers.append(_ask(channel, command, through_dock))
     except OSError as error:
@@ -213,7 +220,7 @@ def ask_one(device: HidrawDevice, command: int) -> InfoAnswer:
     """Ask one read-only question (``0xD3``, ``0xD4``...) and decode it."""
     through_dock = device.product == protocol.DOCK_PRODUCT_ID
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             return _ask(channel, command, through_dock)
     except OSError as error:
         logger.warning("{}: read failed: {}", device.node, error)

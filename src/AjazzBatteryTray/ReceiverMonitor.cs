@@ -13,6 +13,8 @@ internal sealed class ReceiverMonitor : IDisposable
         internal string? Alias { get; set; }
         internal string DisplayLabel => DeviceAliasRules.DisplayName(Label, Alias);
         internal ushort? Revision { get; set; }
+        // Mouse model reported by the mouse itself; null until it answers.
+        internal string? Model { get; set; }
         internal BatteryHistory History { get; }
         internal AlertPolicy Alerts { get; } = new();
         internal ConnectionAlertPolicy Connection { get; } = new();
@@ -27,6 +29,7 @@ internal sealed class ReceiverMonitor : IDisposable
             Key = item.Key;
             Label = label;
             Revision = item.Revision;
+            Model = item.Model;
             Reading = item.Reading;
             History = new BatteryHistory("ajazz-" + item.Key + "-history.csv");
         }
@@ -95,6 +98,14 @@ internal sealed class ReceiverMonitor : IDisposable
             {
                 State missing = _states[missingKey];
                 missing.Present = false;
+                // The dock was removed: whatever comes back under this key
+                // must name its mouse again before the model is shown.
+                if (missing.Model is not null)
+                {
+                    missing.Model = ReceiverIdentity.KeptModel(missing.Model,
+                        present: false, revisionChanged: false, reported: null);
+                    Relabel(missing);
+                }
                 missing.Reading = AbsentReading;
                 missing.ScheduledSkip = false;
                 missing.MeasuredAt = null;
@@ -123,23 +134,37 @@ internal sealed class ReceiverMonitor : IDisposable
     {
         if (_states.TryGetValue(item.Key, out State? state))
         {
-            if (!state.Revision.HasValue && item.Revision.HasValue)
+            // A different dock can come back under the same key (same USB
+            // port), so a new revision replaces the old model.
+            bool newRevision = item.Revision.HasValue && item.Revision != state.Revision;
+            string? model = ReceiverIdentity.KeptModel(state.Model, present: true,
+                newRevision, item.Model);
+            if (newRevision || model != state.Model)
             {
-                state.Revision = item.Revision;
-                state.Label = UniqueLabel(item.Revision);
-                state.Window?.Dispose();
-                state.Window = null;
+                state.Revision = item.Revision ?? state.Revision;
+                state.Model = model;
+                Relabel(state);
             }
             return state;
         }
-        state = new State(item, UniqueLabel(item.Revision));
+        state = new State(item, UniqueLabel(item.Revision, item.Model));
         _states.Add(item.Key, state);
         return state;
     }
 
-    private string UniqueLabel(ushort? revision)
+    /// <summary>Recompute the label after a revision or model change.</summary>
+    private void Relabel(State state)
     {
-        string label = ReceiverIdentity.Label(revision);
+        // Pick the label without counting this receiver's old one.
+        state.Label = "";
+        state.Label = UniqueLabel(state.Revision, state.Model);
+        state.Window?.Dispose();
+        state.Window = null;
+    }
+
+    private string UniqueLabel(ushort? revision, string? model)
+    {
+        string label = ReceiverIdentity.Label(revision, model);
         string unique = label;
         int index = 2;
         while (_states.Values.Any(x => x.Label == unique))

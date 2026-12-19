@@ -2,11 +2,14 @@
 // or "ajazz-linux daemon" to ~/.local/state/ajazz-linux/state.json.
 // The widget never talks to the mouse itself; it only reads that file
 // every 30 seconds, so the tray or the daemon must be running.
+// When the file is not renewed in time (see freshness.mjs), the values
+// are shown gray as "out of date" instead of as the current charge.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
+import "freshness.mjs" as Freshness
 
 PlasmoidItem {
     id: root
@@ -14,6 +17,10 @@ PlasmoidItem {
     // Values from state.json: [{label, percent, detail, last_known}, ...]
     property var readings: []
     property string updated: ""
+    // Parsed state.json, kept to check its age on every refresh.
+    property var stateFile: null
+    // False when the tray or daemon stopped renewing the file.
+    property bool fresh: false
     readonly property string stateCommand:
         "cat \"${XDG_STATE_HOME:-$HOME/.local/state}/ajazz-linux/state.json\""
 
@@ -24,13 +31,18 @@ PlasmoidItem {
     }
 
     function shortText(item) {
-        if (!item) return "?"
+        if (!item || !root.fresh) return "?"
         if (item.percent !== null) return item.percent + "%"
         if (item.last_known !== null) return item.last_known + "%*"
         return "?"
     }
 
     function lineText(item) {
+        if (!root.fresh) {
+            const value = item.percent !== null ? item.percent : item.last_known
+            return item.label + ": out of date"
+                + (value != null ? " (was " + value + "%)" : "")
+        }
         if (item.percent !== null) return item.label + ": " + item.percent + "%"
         if (item.last_known !== null)
             return item.label + ": asleep, last " + item.last_known + "%"
@@ -38,7 +50,7 @@ PlasmoidItem {
     }
 
     function chargeColor(item) {
-        if (!item || item.percent === null) return "#808080"
+        if (!item || !root.fresh || item.percent === null) return "#808080"
         if (item.percent <= 10) return "#d03030"
         if (item.percent <= 20) return "#e0a000"
         return "#2e9e44"
@@ -52,15 +64,24 @@ PlasmoidItem {
         onNewData: (source, data) => {
             if (source === root.stateCommand) {
                 try {
-                    const state = JSON.parse(data["stdout"])
-                    root.readings = state.readings
-                    root.updated = state.updated
+                    root.stateFile = JSON.parse(data["stdout"])
+                    root.readings = root.stateFile.readings
+                    root.updated = root.stateFile.updated
                 } catch (error) {
+                    // No file yet, or it could not be read.
+                    root.stateFile = null
                     root.readings = []
                 }
+                root.checkFresh()
             }
             disconnectSource(source)
         }
+    }
+
+    // Checked after every read of the file, so a stopped tray or daemon
+    // is noticed even when the file itself stays on disk.
+    function checkFresh() {
+        root.fresh = Freshness.isFresh(root.stateFile, Date.now() / 1000)
     }
 
     Timer {
@@ -72,7 +93,13 @@ PlasmoidItem {
     }
 
     toolTipMainText: "AJAZZ"
-    toolTipSubText: readings.map(lineText).join("\n")
+    toolTipSubText: {
+        const lines = readings.map(lineText)
+        if (!fresh && readings.length)
+            lines.push("No fresh data since " + updated
+                       + ": is the tray or daemon running?")
+        return lines.join("\n")
+    }
 
     compactRepresentation: PlasmaComponents.Label {
         text: root.shortText(root.main)
@@ -95,6 +122,10 @@ PlasmoidItem {
         PlasmaComponents.Label {
             visible: root.readings.length === 0
             text: "No data: start \"ajazz-linux tray\" or the daemon"
+        }
+        PlasmaComponents.Label {
+            visible: !root.fresh && root.readings.length > 0
+            text: "Out of date: start \"ajazz-linux tray\" or the daemon"
         }
         PlasmaComponents.Label {
             text: "Updated " + root.updated

@@ -301,6 +301,104 @@ Check("Shared rev0002 cannot prove AJ179 or AJ159 model",
     !ReceiverIdentity.Label(0x0002).Contains("AJ179"));
 Check("Unknown revision remains generic", ReceiverIdentity.Label(0x4321) == "AJAZZ (rev. 4321)");
 Check("Missing revision remains generic", ReceiverIdentity.Label(null) == "AJAZZ (unknown revision)");
+Check("Mouse-reported model wins over revision guess",
+    ReceiverIdentity.Label(0x0002, "AJAZZ AJ179 APEX") == "AJAZZ AJ179 APEX");
+Check("Revision guess used until the mouse answers",
+    ReceiverIdentity.Label(0x0002, null) == ReceiverIdentity.Label(0x0002));
+
+// Model kept across polls: detect AJ179, remove the dock, a same-revision
+// dock returns while the mouse sleeps -> "model unverified" again.
+string? keptModel = ReceiverIdentity.KeptModel(null, true, false, "AJAZZ AJ179 APEX");
+Check("Model learned from the first answer", keptModel == "AJAZZ AJ179 APEX");
+Check("Scheduled skip keeps the model",
+    ReceiverIdentity.KeptModel(keptModel, true, false, null) == keptModel);
+keptModel = ReceiverIdentity.KeptModel(keptModel, false, false, null);
+Check("Removed dock drops the model", keptModel is null);
+keptModel = ReceiverIdentity.KeptModel(keptModel, true, false, null);
+Check("Returned dock with sleeping mouse stays unverified",
+    keptModel is null && ReceiverIdentity.Label(0x0002, keptModel).Contains("model unverified"));
+Check("Changed revision drops the old model",
+    ReceiverIdentity.KeptModel("AJAZZ AJ159 APEX", true, true, null) is null);
+Check("Changed revision takes the new answer",
+    ReceiverIdentity.KeptModel("AJAZZ AJ159 APEX", true, true, "AJAZZ AJ179 APEX") == "AJAZZ AJ179 APEX");
+
+// Dock swap A -> B -> A under one key, run through the same cache the
+// reader uses and the same KeptModel rule the receiver monitor uses.
+// (ReadAll and ReceiverMonitor need Windows HID and WinForms, so the
+// test drives their two decision pieces in the same order they do.)
+MouseModelCache swapCache = new();
+string? shownModel = null;
+ushort? shownRevision = null;
+int questions = 0;
+void SwapPoll(ushort? revision, string? mouseAnswer, bool sampled = true)
+{
+    if (!sampled) return;  // scheduled skip: neither part runs
+    string? reported = swapCache.Lookup("dock", revision);
+    if (reported is null && mouseAnswer is not null)
+    {
+        questions++;
+        reported = mouseAnswer;
+        swapCache.Remember("dock", revision, reported);
+    }
+    bool changed = revision.HasValue && revision != shownRevision;
+    shownModel = ReceiverIdentity.KeptModel(shownModel, true, changed, reported);
+    shownRevision = revision ?? shownRevision;
+}
+SwapPoll(0x0002, "AJAZZ AJ179 APEX");
+SwapPoll(0x0002, "AJAZZ AJ179 APEX");
+Check("Same dock asked once", questions == 1 && shownModel == "AJAZZ AJ179 APEX");
+SwapPoll(0x0002, null, sampled: false);
+Check("Scheduled skip keeps the model", shownModel == "AJAZZ AJ179 APEX");
+SwapPoll(0x0300, "AJAZZ AJ159 APEX");
+Check("Dock B is asked and shown", questions == 2 && shownModel == "AJAZZ AJ159 APEX");
+SwapPoll(0x0002, null);  // dock A back, its mouse asleep
+Check("Dock A back is not shown with its old answer", shownModel is null &&
+    swapCache.Lookup("dock", 0x0002) is null);
+SwapPoll(0x0002, "AJAZZ AJ179 APEX");
+Check("Dock A is asked again", questions == 3 && shownModel == "AJAZZ AJ179 APEX");
+SwapPoll(null, null);  // revision unreadable in this poll
+Check("Unknown revision drops the cache entry",
+    swapCache.Lookup("dock", 0x0002) is null);
+MouseModelCache unknownCache = new();
+unknownCache.Remember("dock", null, "AJAZZ AJ179 APEX");
+Check("Nothing kept for an unknown revision", unknownCache.Lookup("dock", null) is null);
+MouseModelCache goneCache = new();
+goneCache.Remember("a", 0x0002, "AJAZZ AJ179 APEX");
+goneCache.Remember("b", 0x0300, "AJAZZ AJ159 APEX");
+goneCache.ForgetMissing(new[] { "b" });
+Check("Missing receiver forgotten, present one kept",
+    goneCache.Lookup("a", 0x0002) is null &&
+    goneCache.Lookup("b", 0x0300) == "AJAZZ AJ159 APEX");
+
+// The identity question goes only to a re-checked dock command interface.
+Check("Dock endpoint accepted", MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x3151, 0x5007));
+Check("Other usage rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x01, 65, 0x3151, 0x5007));
+Check("Other usage page rejected", !MouseModel.IsDockEndpoint(0x000C, 0x02, 65, 0x3151, 0x5007));
+Check("Too short report rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 64, 0x3151, 0x5007));
+Check("Other product rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x3151, 0x4026));
+Check("Other vendor rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, 0x05AC, 0x5007));
+Check("Unreadable USB ID rejected", !MouseModel.IsDockEndpoint(0xFFFF, 0x02, 65, null, null));
+
+// Identity answers seen on Linux (report ID byte first, then the message).
+byte[] IdentityReply(byte reportId, string message)
+{
+    byte[] reply = new byte[65];
+    reply[0] = reportId;
+    Convert.FromHexString(message).CopyTo(reply, 1);
+    return reply;
+}
+Check("AJ179 identity names the model",
+    MouseModel.Parse(IdentityReply(0x00, "8F3C070000050070")) == "AJAZZ AJ179 APEX");
+Check("AJ159 identity names the model",
+    MouseModel.Parse(IdentityReply(0x05, "8FDB060000060070")) == "AJAZZ AJ159 APEX");
+Check("Unknown model keeps its number",
+    MouseModel.Parse(IdentityReply(0x00, "8F34120000050070")) == "AJAZZ mouse (model 1234)");
+Check("Battery status is not an identity answer",
+    MouseModel.Parse(IdentityReply(0x00, "0001004801000102")) is null);
+Check("Empty identity echo is not a model",
+    MouseModel.Parse(IdentityReply(0x00, "8F")) is null);
+Check("Dock ready flag", MouseModel.IsDockReady(IdentityReply(0x00, "01004801000102")) &&
+    !MouseModel.IsDockReady(IdentityReply(0x00, "00004801000102")));
 
 Check("CPU load computes busy fraction", HostMetricsRules.CpuLoad(40, 60, 40) == 60);
 Check("CPU idle is legitimate zero", HostMetricsRules.CpuLoad(100, 100, 0) == 0);
@@ -818,6 +916,20 @@ damagedClock[11] = 2;
 Check("impossible date rejected", !HidFeaturePolicy.IsApproved(damagedClock));
 telemetry[5] = 42;
 Check("nonzero telemetry payload blocked", !HidFeaturePolicy.IsApproved(telemetry));
+
+// Read-only mouse identity question and its fetch step through the dock.
+Check("identity question allowed",
+    HidFeaturePolicy.IsApproved(MouseModel.IdentityRequest(65)));
+Check("fetch step allowed", HidFeaturePolicy.IsApproved(MouseModel.FetchRequest(65)));
+byte[] damagedIdentity = MouseModel.IdentityRequest(65);
+damagedIdentity[8] = 0;
+Check("identity with wrong check byte blocked", !HidFeaturePolicy.IsApproved(damagedIdentity));
+damagedIdentity = MouseModel.IdentityRequest(65);
+damagedIdentity[20] = 1;
+Check("identity with extra data blocked", !HidFeaturePolicy.IsApproved(damagedIdentity));
+byte[] damagedFetch = MouseModel.FetchRequest(65);
+damagedFetch[3] = 1;
+Check("fetch with extra data blocked", !HidFeaturePolicy.IsApproved(damagedFetch));
 
 bool AllowedCommand(byte opcode)
 {

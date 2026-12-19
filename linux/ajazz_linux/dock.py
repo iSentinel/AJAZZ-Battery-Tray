@@ -38,7 +38,7 @@ def read_battery(device: HidrawDevice) -> protocol.BatteryResult:
         the device could not be reached or the answer is not usable.
     """
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             result = _query_once(channel)
     except OSError as error:
         result = protocol.BatteryResult(None, f"transfer failed: {error}")
@@ -62,7 +62,7 @@ def sync_clock(device: HidrawDevice, moment: datetime | None = None) -> bool:
     moment = moment or datetime.now()
     report = protocol.build_clock_request(moment)
     try:
-        with FeatureChannel(device.node) as channel:
+        with FeatureChannel(device.node, device.product) as channel:
             channel.send(report)
     except OSError as error:
         logger.warning("{}: clock update failed: {}", device.node, error)
