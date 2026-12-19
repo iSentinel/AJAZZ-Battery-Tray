@@ -1,3 +1,15 @@
+# Resume — PROTO-01 slice 2: AULA L99 fixtures and decoder
+
+- New `fixtures/protocol/aula_l99_battery_replies.v1.json`: 12 synthetic
+  battery replies plus the single approved 33-byte battery query.
+- Rust module `ajazz_protocol::aula_l99` follows AulaL99Protocol.cs:
+  32-byte body or 33 bytes with report ID 00, command 20 01 00, value
+  1..100; byte 0 means no reading. Only the exact query is approved.
+- Shared strict replay helpers in Rust (tests/common) and C#
+  (ProtocolFixtureReplay.RunApex/RunAula). C# compares percent only.
+- Physical L99 behaviour (sleep, wake, shared receiver IDs) stays a
+  hardware gate under KEY-01; this is offline replay only.
+
 # Resume — PROTO-01 slice 1: shared fixtures and read-only Rust decoder
 
 - New `fixtures/protocol/apex_feature_reports.v1.json`: 24 versioned

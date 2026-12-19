@@ -3,38 +3,70 @@ using System.Text.Json;
 namespace AjazzBatteryTray.Tests;
 
 /// <summary>
-/// Replays fixtures/protocol/apex_feature_reports.v1.json through the
-/// Windows parser. The Rust crate in rust/crates/ajazz-protocol replays
-/// the same file, so any difference between the two shows up here.
+/// Replays the shared corpus files in fixtures/protocol/ through the
+/// Windows parsers. The Rust crate in rust/crates/ajazz-protocol replays
+/// the same files, so any difference between the two shows up here.
 /// The corpus is checked strictly: an empty case list or a missing or
 /// malformed expected field fails instead of passing silently.
 /// </summary>
 internal static class ProtocolFixtureReplay
 {
-    /// <summary>Corpus file name; the test project copies it next to the binary.</summary>
-    private const string CorpusFile = "apex_feature_reports.v1.json";
+    /// <summary>APEX receiver corpus (feature report 05).</summary>
+    internal const string ApexCorpus = "apex_feature_reports.v1.json";
+
+    /// <summary>AULA L99 dongle corpus (battery query 0x20).</summary>
+    internal const string AulaCorpus = "aula_l99_battery_replies.v1.json";
 
     /// <summary>One result line: case ID and an error text, or null when it matched.</summary>
     internal readonly record struct CaseResult(string Id, string? Error);
 
-    /// <summary>Run every corpus case and report each outcome.</summary>
-    internal static IReadOnlyList<CaseResult> Run()
+    /// <summary>
+    /// What a parser returned for one reply. Reason is null when the
+    /// parser gives no reason text, and then only the percent is compared.
+    /// </summary>
+    internal readonly record struct Decoded(int? Percent, string? Reason);
+
+    /// <summary>Replay the APEX corpus through BatteryReportParser.</summary>
+    internal static IReadOnlyList<CaseResult> RunApex()
+        => Run(ApexCorpus, "ajazz-apex-feature-report-fixtures", bytes => new Decoded(
+            BatteryReportParser.ParseWindowsFeature(bytes),
+            BatteryReportParser.DescribeWindowsFeature(bytes)));
+
+    /// <summary>Replay the AULA corpus through AulaL99Protocol (percent only).</summary>
+    internal static IReadOnlyList<CaseResult> RunAula()
+        => Run(AulaCorpus, "ajazz-aula-l99-battery-fixtures", bytes => new Decoded(
+            AulaL99Protocol.ParseBatteryReply(bytes), null));
+
+    /// <summary>Read one top-level hex field of a corpus, such as approved_request.</summary>
+    internal static byte[] ReadHexField(string corpusFile, string field)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, CorpusFile);
-        using JsonDocument corpus = JsonDocument.Parse(File.ReadAllText(path));
-        JsonElement root = corpus.RootElement;
-        if (root.GetProperty("schema").GetString() != "ajazz-apex-feature-report-fixtures" ||
-            root.GetProperty("version").GetInt32() != 1)
-            return new[] { new CaseResult("corpus header", "unexpected schema or version") };
-        CaseResult[] results = root.GetProperty("cases").EnumerateArray()
-            .Select(CheckCase).ToArray();
-        return results.Length > 0
-            ? results
-            : new[] { new CaseResult("corpus cases", "corpus has no cases") };
+        using JsonDocument corpus = Load(corpusFile);
+        return ParseHex(corpus.RootElement.GetProperty(field).GetString() ?? "");
     }
 
-    /// <summary>Compare one case with ParseWindowsFeature and DescribeWindowsFeature.</summary>
-    private static CaseResult CheckCase(JsonElement testCase)
+    /// <summary>Run every case of one corpus and report each outcome.</summary>
+    private static IReadOnlyList<CaseResult> Run(string corpusFile, string schema,
+        Func<byte[], Decoded> decode)
+    {
+        using JsonDocument corpus = Load(corpusFile);
+        JsonElement root = corpus.RootElement;
+        if (root.GetProperty("schema").GetString() != schema ||
+            root.GetProperty("version").GetInt32() != 1)
+            return new[] { new CaseResult(corpusFile, "unexpected schema or version") };
+        CaseResult[] results = root.GetProperty("cases").EnumerateArray()
+            .Select(testCase => CheckCase(testCase, decode)).ToArray();
+        return results.Length > 0
+            ? results
+            : new[] { new CaseResult(corpusFile, "corpus has no cases") };
+    }
+
+    /// <summary>Open a corpus file; the test project copies it next to the binary.</summary>
+    private static JsonDocument Load(string corpusFile)
+        => JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, corpusFile)));
+
+    /// <summary>Compare one case with the parser result.</summary>
+    private static CaseResult CheckCase(JsonElement testCase, Func<byte[], Decoded> decode)
     {
         string id = testCase.GetProperty("id").GetString() ?? "<no id>";
         byte[] bytes = ParseHex(testCase.GetProperty("bytes").GetString() ?? "");
@@ -42,12 +74,12 @@ internal static class ProtocolFixtureReplay
             out string expectedReason);
         if (invalid is not null)
             return new CaseResult(id, invalid);
-        int? actualPercent = BatteryReportParser.ParseWindowsFeature(bytes);
-        string actualReason = BatteryReportParser.DescribeWindowsFeature(bytes);
-        if (actualPercent == expectedPercent && actualReason == expectedReason)
+        Decoded actual = decode(bytes);
+        bool reasonMatches = actual.Reason is null || actual.Reason == expectedReason;
+        if (actual.Percent == expectedPercent && reasonMatches)
             return new CaseResult(id, null);
         return new CaseResult(id,
-            $"got {actualPercent?.ToString() ?? "null"} / '{actualReason}', " +
+            $"got {actual.Percent?.ToString() ?? "null"} / '{actual.Reason}', " +
             $"expected {expectedPercent?.ToString() ?? "null"} / '{expectedReason}'");
     }
 

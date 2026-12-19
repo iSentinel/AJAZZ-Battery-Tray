@@ -8,9 +8,14 @@ proof that a real device works.
 
 | File | Used by |
 | --- | --- |
-| `apex_feature_reports.v1.json` | `tests/AjazzBatteryTray.Tests` (C#) and `rust/crates/ajazz-protocol` (Rust) |
+| `apex_feature_reports.v1.json` | APEX receiver replies. `tests/AjazzBatteryTray.Tests` (C#) and `rust/crates/ajazz-protocol` (Rust) |
+| `aula_l99_battery_replies.v1.json` | AULA L99 dongle replies and the one approved request. Same readers. The C# parser gives no reason text, so C# compares only the percent; Rust also compares the reason. |
 
-## Format of `apex_feature_reports.v1.json`
+Both files use the format below. The AULA file also has
+`approved_request`: the exact bytes of the only request the app may send.
+Both readers check that their request builder produces these bytes.
+
+## Format
 
 Top level:
 
