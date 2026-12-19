@@ -1,6 +1,9 @@
 namespace AjazzBatteryTray;
 
-/// <summary>Allow only the two verified AJAZZ 8K telemetry/clock write frames.</summary>
+/// <summary>
+/// Allow only the verified AJAZZ 8K frames: battery status, dock clock,
+/// and the read-only mouse identity question with its fetch step.
+/// </summary>
 public static class HidFeaturePolicy
 {
     /// <summary>Validate a Windows HID report before any SetFeature transfer.</summary>
@@ -11,6 +14,8 @@ public static class HidFeaturePolicy
         {
             0xF7 => IsZero(report[2..]),
             0x28 => IsValidClock(report),
+            MouseModel.IdentityCommand => MouseModel.IsIdentityRequest(report),
+            MouseModel.FetchCommand => IsZero(report[2..]),
             _ => false
         };
     }

@@ -34,7 +34,9 @@ VENDOR_ID = 0x3151
 DOCK_PRODUCT_ID = 0x5007
 PRODUCT_IDS = {
     DOCK_PRODUCT_ID: "2.4 GHz",  # AJAZZ 2.4G 8K dock
-    0x4026: "USB cable",  # AJ159 APEX plugged in with a cable
+    # AJ159 APEX or AJ179 APEX plugged in with a cable; both mice use
+    # this same ID (AJ179 checked 2026-12-18).
+    0x4026: "USB cable",
 }
 # The dock has several USB interfaces; only number 2 understands
 # the battery and clock messages.
@@ -67,6 +69,18 @@ INFO_COMMANDS = {
     0x80: "firmware version",
     0xD3: "mouse options",
     0xD4: "DPI table",
+}
+# Mouse model number: bytes 1..2 of the 0x8F "device identity" answer,
+# a 2-byte number stored low byte first. Each model answers with its
+# own number, on a cable and through the dock alike:
+# AJ159 "8f db 06 ..." (2026-12-13), AJ179 "8f 3c 07 ..." (2026-12-18).
+# Byte 5 is not the model: on the AJ179 it is 06 on a cable and 05
+# through the dock (the AJ159 on a cable also gave 06).
+# The dock's USB revision is not used for this: it belongs to the
+# dock, not to the mouse paired with it.
+MOUSE_MODELS = {
+    0x06DB: "AJ159 APEX",
+    0x073C: "AJ179 APEX",
 }
 # Dock screen picture upload (official Windows program, USB capture):
 # a header with the size and the screen rectangle, then data frames.

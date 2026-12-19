@@ -9,7 +9,11 @@ and factory reset are also available. They change the device.
 Status: **first version.** Tested on 2026-12-13 with an AJ159 APEX and
 its 8K dock on Debian 13 (kernel 6.12): battery over 2.4 GHz read
 correctly (89-100%), dock clock set correctly, Bluetooth battery read
-through BlueZ (100%). AJ179 and AULA L99 are not tested yet.
+through BlueZ (100%). On 2026-12-18 an AJ179 APEX with its dock
+answered the battery and `info` questions (see
+`docs/AJ179_PROTOCOL.md`), on a USB cable too, and its dock clock
+was set correctly. The dock screen, polling rate and DPI writes
+also worked on the AJ179. AULA L99 is not tested yet.
 
 ## What it does
 
@@ -89,7 +93,9 @@ ajazz-linux -v battery           # same, with detailed messages
 
 `info` only asks questions (identity, firmware version, mouse
 options, DPI table), in the same form as the official AJAZZ web
-driver; it never changes a setting. The AJ159 can answer on a USB
+driver; it never changes a setting. The identity line names the
+mouse model (AJ159 APEX or AJ179 APEX), so you can tell which mouse
+answers even when two docks look the same. The AJ159 can answer on a USB
 cable or through the 8K dock. Through the dock the tool first waits
 until the dock says the answer is ready, then fetches it. `--raw`
 prints the bytes so they can be studied.
