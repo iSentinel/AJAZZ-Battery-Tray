@@ -79,9 +79,10 @@ No new receiver write commands have been enabled.
 | Temporary Windows HID enumeration error | Unknown state kept separate from confirmed USB absence in code | **Pending:** real transient HID error |
 
 | USB receiver disconnect and reconnect | State-handling code and unit tests | **Pending:** real sleep/replug matrix |
-| Dock time and date sync | Documented 0x28 report implemented and tested | **Pending:** visibly confirm clock update on dock screen |
+| Dock time and date sync | Documented 0x28 report implemented and tested | **Confirmed (Linux, AJ159 dock, 2026-12-13):** owner saw the correct time and date; Windows/macOS send the same bytes |
 | AJ159 APEX via 8K receiver | Experimental shared-receiver implementation | **Confirmed:** owner's AJ159 returned 95% via F7/05 on Windows |
-| AJ159 APEX via Bluetooth | Standard Battery Service inspector available | **Pending:** actual AJ159 hardware |
+| AJ159 APEX via Bluetooth | Standard Battery Service inspector available | **Confirmed (Linux, 2026-12-13):** "AJ159 APEX" exposes 0x180F; BlueZ reports 100%. Windows/macOS readers pending |
+| AJ159 APEX 2.4 GHz reply format | Report 00 fallback, no ready-flag gate, sleep flag | **Confirmed (Linux):** awake `00 00 00 5A 01 00 01 02`, asleep byte 5 = 1 with last charge. Windows/macOS pending |
 | macOS battery / dock RTC | Swift universal build and self-tests PASS | **Pending:** real AJ179/AJ159 on a Mac |
 | macOS Bluetooth and notifications | Manual CoreBluetooth and notification code build PASS | **Pending:** actual device and OS permission prompts |
 | Windows installer | Inno Setup x64; GitHub smoke-test PASS | **Pending:** end-user upgrade/uninstall on own PC |

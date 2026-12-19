@@ -40,7 +40,7 @@ byte[] observedAj159F7 = { 5, 0, 0, 0, 1, 0, 1, 2, 0, 0 };
 Check("AJ159 observed F7 no false zero battery",
     BatteryReportParser.ParseWindowsFeature(observedAj159F7) is null &&
     BatteryReportParser.DescribeWindowsFeature(observedAj159F7)
-        .StartsWith("F7 mouse: reading unavailable"));
+        .StartsWith("F7 mouse: zero battery field"));
 byte[] aj159ReadableWithoutCharge = { 5, 1, 0, 0, 1, 0, 1, 2, 0, 0 };
 Check("AJ159 readable flag but zero field remains unknown",
     BatteryReportParser.ParseWindowsFeature(aj159ReadableWithoutCharge) is null &&
@@ -51,10 +51,49 @@ Check("Gated F7 can decode synthetic 83 percent",
     BatteryReportParser.ParseWindowsFeature(syntheticGatedMouse) == 83 &&
     BatteryReportParser.DescribeWindowsFeature(syntheticGatedMouse) ==
         "accepted by gated F7 mouse parser");
-byte[] f7Unreadable = (byte[])syntheticGatedMouse.Clone();
-f7Unreadable[1] = 0;
-Check("F7 unreadable status rejects stale 83 percent",
-    BatteryReportParser.ParseWindowsFeature(f7Unreadable) is null);
+byte[] f7NotReady = (byte[])syntheticGatedMouse.Clone();
+f7NotReady[1] = 0;
+Check("F7 ready flag is not required (AJ159 Linux evidence)",
+    BatteryReportParser.ParseWindowsFeature(f7NotReady) == 83);
+
+// Real AJ159 dock replies captured on Linux (2026-12-13). Linux reads the
+// unnumbered report as ID 00; the same bytes with ID 05 must decode alike.
+byte[] aj159Awake = { 0, 0, 0, 0x5A, 1, 0, 1, 2, 0, 0 };
+byte[] aj159AwakeId05 = { 5, 0, 0, 0x5A, 1, 0, 1, 2, 0, 0 };
+byte[] aj159Asleep = { 0, 0, 0, 0x63, 1, 1, 1, 2, 0, 0 };
+Check("AJ159 awake reply with report ID 00 gives 90 percent",
+    BatteryReportParser.ParseWindowsFeature(aj159Awake) == 90);
+Check("AJ159 awake reply with report ID 05 gives 90 percent",
+    BatteryReportParser.ParseWindowsFeature(aj159AwakeId05) == 90);
+Check("AJ159 asleep reply is not shown as fresh, reason keeps last value",
+    BatteryReportParser.ParseWindowsFeature(aj159Asleep) is null &&
+    BatteryReportParser.DescribeWindowsFeature(aj159Asleep)
+        .Contains("asleep or offline; last known 99%"));
+
+// Shared real dock answers (also used by the Linux tests): every
+// version of the app must decode them the same way.
+string fixturePath = Path.Combine(
+    AppContext.BaseDirectory, "dock_battery_replies.json");
+using (var fixtures = System.Text.Json.JsonDocument.Parse(
+    File.ReadAllText(fixturePath)))
+{
+    foreach (var item in fixtures.RootElement
+        .GetProperty("replies").EnumerateArray())
+    {
+        byte[] bytes = Convert.FromHexString(
+            item.GetProperty("bytes").GetString()!.Replace(" ", ""));
+        var percent = item.GetProperty("percent");
+        int? expected = percent.ValueKind == System.Text.Json.JsonValueKind.Null
+            ? null : percent.GetInt32();
+        var lastKnown = item.GetProperty("last_known");
+        bool reasonOk = lastKnown.ValueKind == System.Text.Json.JsonValueKind.Null
+            || BatteryReportParser.DescribeWindowsFeature(bytes)
+                .Contains($"last known {lastKnown.GetInt32()}%");
+        Check($"shared fixture: {item.GetProperty("name").GetString()}",
+            BatteryReportParser.ParseWindowsFeature(bytes) == expected
+            && reasonOk);
+    }
+}
 byte[] f7Offline = (byte[])syntheticGatedMouse.Clone();
 f7Offline[5] = 1;
 Check("F7 mouse offline rejects 83 percent",

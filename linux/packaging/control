@@ -1,0 +1,15 @@
+Package: ajazz-linux
+Version: @VERSION@
+Architecture: all
+Maintainer: AJAZZ Battery Tray project <noreply@users.noreply.github.com>
+Depends: python3 (>= 3.10), python3-loguru
+Recommends: python3-pyqt6, bluez
+Section: utils
+Priority: optional
+Homepage: https://github.com/iSentinel/AJAZZ-Battery-Tray
+Description: battery, dock clock and dock screen for AJAZZ 8K dock mice
+ Reads the mouse battery through the AJAZZ 2.4 GHz 8K dock
+ (USB 3151:5007), the mouse cable and Bluetooth (BlueZ), sets the
+ clock on the dock screen, shows text, pictures and a low charge on
+ the dock screen, changes the polling rate and DPI stages, and shows
+ the charge as a tray icon with an application window.

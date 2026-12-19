@@ -1,0 +1,51 @@
+# AUR package that builds ajazz-linux from the newest code on GitHub.
+#
+# Build and install (Arch Linux, Manjaro, EndeavourOS):
+#   cd packaging/aur && makepkg -si
+#
+# Installs the command, the udev rule, menu entries, the background
+# service and the Plasma widget. After installing, plug the dock in
+# again (or run "sudo udevadm trigger") so the rule takes effect.
+pkgname=ajazz-linux-git
+pkgver=r0
+pkgrel=1
+pkgdesc="Battery, dock clock and dock screen for AJAZZ 8K dock mice"
+arch=('any')
+url="https://github.com/iSentinel/AJAZZ-Battery-Tray"
+license=('MIT')
+depends=('python' 'python-loguru')
+optdepends=('python-pyqt6: tray icon and application window'
+            'bluez: battery of Bluetooth mice')
+makedepends=('git' 'python-build' 'python-installer' 'python-setuptools'
+             'python-wheel')
+provides=('ajazz-linux')
+conflicts=('ajazz-linux')
+source=("$pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$pkgname"
+    printf "r%s.%s" "$(git rev-list --count HEAD)" \
+        "$(git rev-parse --short HEAD)"
+}
+
+build() {
+    cd "$pkgname/linux"
+    python -m build --wheel --no-isolation
+}
+
+package() {
+    cd "$pkgname/linux"
+    python -m installer --destdir="$pkgdir" dist/*.whl
+    install -Dm644 udev/70-ajazz-dock.rules \
+        "$pkgdir/usr/lib/udev/rules.d/70-ajazz-dock.rules"
+    install -Dm644 -t "$pkgdir/usr/share/applications" \
+        desktop/ajazz-linux-tray.desktop desktop/ajazz-linux.desktop
+    install -d "$pkgdir/usr/lib/systemd/user"
+    sed 's|%h/.local/bin/ajazz-linux|/usr/bin/ajazz-linux|' \
+        systemd/ajazz-linux.service \
+        > "$pkgdir/usr/lib/systemd/user/ajazz-linux.service"
+    install -d "$pkgdir/usr/share/plasma/plasmoids"
+    cp -r plasma/org.ajazz.battery "$pkgdir/usr/share/plasma/plasmoids/"
+    install -Dm644 ../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
