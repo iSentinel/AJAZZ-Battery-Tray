@@ -12,6 +12,9 @@ ajazz-core = { path = "../ajazz-core" }
 # The tray icon exists for Windows and macOS. On other systems the crate
 # still builds, so its display rules can be tested.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# For the diagnostic report, so the menu and `ajazz diagnose` give the
+# same text.
+ajazz-cli = { path = "../ajazz-cli" }
 ajazz-hid = { path = "../ajazz-hid" }
 ajazz-service = { path = "../ajazz-service" }
 sys-locale = "0.3"
