@@ -2,7 +2,7 @@
 # Nothing in the shipped Windows, macOS or Linux apps depends on it.
 [workspace]
 resolver = "2"
-members = ["crates/ajazz-protocol"]
+members = ["crates/ajazz-protocol", "crates/ajazz-cli"]
 
 [workspace.package]
 version = "0.0.1"

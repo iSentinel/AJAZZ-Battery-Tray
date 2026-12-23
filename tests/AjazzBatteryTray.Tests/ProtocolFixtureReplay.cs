@@ -118,8 +118,18 @@ internal static class ProtocolFixtureReplay
         return consistent ? null : $"outcome '{outcome}' does not fit battery_percent";
     }
 
-    /// <summary>Turn "05 00 0A" into bytes. An empty string means an empty reply.</summary>
-    private static byte[] ParseHex(string text)
+    /// <summary>
+    /// Turn "05 00 0A" into bytes. An empty string means an empty reply.
+    /// Every token must be exactly two ASCII hex digits, so a malformed
+    /// corpus (signs, 0x, one or three digits) fails instead of loading.
+    /// </summary>
+    internal static byte[] ParseHex(string text)
         => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Select(pair => Convert.ToByte(pair, 16)).ToArray();
+            .Select(ParseHexPair).ToArray();
+
+    /// <summary>Convert one two-digit token, refusing anything else.</summary>
+    private static byte ParseHexPair(string pair)
+        => pair.Length == 2 && pair.All(char.IsAsciiHexDigit)
+            ? Convert.ToByte(pair, 16)
+            : throw new FormatException($"bad hex byte '{pair}'");
 }
