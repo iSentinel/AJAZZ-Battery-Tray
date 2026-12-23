@@ -22,19 +22,30 @@ fn failure_reason(query: &Query) -> String {
     }
 }
 
-/// Text for one received report, for `battery --verbose`. All 32 or 33
-/// bytes are shown; they hold no serial number.
+/// How many bytes of an accepted battery reply `battery --verbose`
+/// shows. The command, status and battery fields sit in the first five.
+const SHOWN_REPLY_BYTES: usize = 12;
+
+/// Text for one received report, for `battery --verbose`.
+///
+/// Only an accepted battery reply is shown, and only its first 12 bytes.
+/// A rejected report may be anything the keyboard sent on this interface
+/// (its content was not checked), so only its size and the reason are
+/// printed, never its bytes.
 fn describe_reply(bytes: &[u8], result: Result<u8, impl ToString>) -> String {
-    let shown: Vec<String> = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
-    let meaning = match result {
-        Ok(percent) => format!("battery {percent}%"),
-        Err(rejection) => rejection.to_string(),
-    };
-    format!(
-        "  reply {} bytes: {} -> {meaning}",
-        bytes.len(),
-        shown.join(" ")
-    )
+    let size = bytes.len();
+    match result {
+        Ok(percent) => {
+            let shown = bytes.iter().take(SHOWN_REPLY_BYTES);
+            let shown: Vec<String> = shown.map(|byte| format!("{byte:02X}")).collect();
+            let (count, hex) = (shown.len(), shown.join(" "));
+            format!("  reply {size} bytes, first {count}: {hex} -> battery {percent}%")
+        }
+        Err(rejection) => {
+            let reason = rejection.to_string();
+            format!("  report of {size} bytes not shown -> {reason}")
+        }
+    }
 }
 
 /// Query one L99 dongle interface and print the result. Returns whether

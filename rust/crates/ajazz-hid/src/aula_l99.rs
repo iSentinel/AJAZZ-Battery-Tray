@@ -40,8 +40,9 @@ pub fn is_battery_endpoint(info: &InterfaceInfo) -> bool {
 
 /// An open HID interface that exchanges input and output reports.
 pub trait ReportDevice {
-    /// Send one output report. Byte 0 is the report ID.
-    fn write_output(&mut self, report: &[u8]) -> Result<(), HidError>;
+    /// Send one output report. Byte 0 is the report ID. Returns how
+    /// many bytes the system accepted.
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError>;
     /// Wait up to `timeout` for one input report. `None` means nothing
     /// arrived in time.
     fn read_input(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, HidError>;
@@ -76,12 +77,24 @@ impl Query {
 ///
 /// Sends the one approved query, then reads up to three reports (300 ms
 /// each) and stops at the first valid battery reply. A sleeping keyboard
-/// does not answer; the result then has no replies and no error.
+/// does not answer; the result then has no replies and no error. If the
+/// system accepted only a part of the query, nothing is read at all.
 pub fn query_battery(device: &mut dyn ReportDevice) -> Query {
     let mut query = Query::default();
     // `battery_request` is the only request this module can build, so
     // nothing else can be written from here.
-    if let Err(error) = device.write_output(&battery_request()) {
+    let request = battery_request();
+    let sent = match device.write_output(&request) {
+        // A partly sent query is not the approved query, so whatever
+        // comes back is not read as its answer.
+        Ok(count) if count < request.len() => Err(HidError::ShortWrite {
+            sent: count,
+            expected: request.len(),
+        }),
+        Ok(_) => Ok(()),
+        Err(error) => Err(error),
+    };
+    if let Err(error) = sent {
         query.error = Some(error);
         return query;
     }

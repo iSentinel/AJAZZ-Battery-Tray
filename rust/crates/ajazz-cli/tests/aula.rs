@@ -12,9 +12,9 @@ use std::time::Duration;
 struct FakeDongle(Option<Vec<u8>>);
 
 impl ReportDevice for FakeDongle {
-    fn write_output(&mut self, report: &[u8]) -> Result<(), HidError> {
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError> {
         assert!(is_approved_request(report), "unapproved request");
-        Ok(())
+        Ok(report.len())
     }
 
     fn read_input(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {
@@ -85,8 +85,8 @@ fn reads_the_keyboard_battery_when_asked() {
 #[test]
 fn verbose_shows_the_whole_reply() {
     let (_, out, _) = ajazz("battery --verbose --aula-l99", battery_reply(76));
-    assert!(out.contains("  reply 32 bytes: 20 01 00 4C 00"));
-    assert!(out.trim_end().ends_with("-> battery 76%"));
+    let shown = "  reply 32 bytes, first 12: 20 01 00 4C 00 00 00 00 00 00 00 00 -> battery 76%";
+    assert!(out.trim_end().ends_with(shown), "{out}");
 }
 
 #[test]
@@ -114,4 +114,15 @@ fn list_marks_only_interface_3() {
     assert_eq!(code, EXIT_OK);
     assert!(out.contains("interface  3  2.4G Dongle  <- AULA L99 battery interface"));
     assert!(out.contains("1 interface(s) shown"));
+}
+
+#[test]
+fn verbose_never_shows_bytes_of_a_rejected_report() {
+    // Not a battery reply: could be any other traffic from the keyboard.
+    let mut other = vec![0xAB; 32];
+    other[0] = 0x05;
+    let (code, out, _) = ajazz("battery --aula-l99 --verbose", Some(other));
+    assert_eq!(code, EXIT_NO_TRUSTED_BATTERY);
+    assert!(out.contains("  report of 32 bytes not shown -> not a battery reply"));
+    assert!(!out.contains("AB"), "{out}");
 }
