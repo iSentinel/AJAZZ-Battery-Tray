@@ -15,9 +15,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod clock;
+
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
 use ajazz_hid::aula_l99;
+use ajazz_hid::dock_clock;
 use ajazz_hid::{
     query_battery, trusted_reading, DeviceId, HidBackend, HidError, InterfaceInfo, ReadOutcome,
 };
@@ -65,6 +68,7 @@ pub struct Service {
     devices: BTreeMap<DeviceId, Tracked>,
     thresholds: Thresholds,
     aula_l99: bool,
+    docks_present: usize,
 }
 
 /// Kind of every AULA L99 dongle.
@@ -120,6 +124,12 @@ impl Service {
     /// The AULA L99 dongle is not polled until it is turned on.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// How many docks with a screen clock the latest successful poll
+    /// saw plugged in.
+    pub fn docks_present(&self) -> usize {
+        self.docks_present
     }
 
     /// Choose which low battery levels (50, 25, 10 %) raise an alert.
@@ -200,6 +210,8 @@ impl Service {
         interfaces: &[InterfaceInfo],
         wait: &dyn Fn(Duration),
     ) -> Vec<(DeviceId, PollResult)> {
+        let is_dock = |info: &&InterfaceInfo| dock_clock::is_clock_endpoint(info);
+        self.docks_present = interfaces.iter().filter(is_dock).count();
         let mut results = Vec::new();
         for info in interfaces.iter().filter(|info| info.is_battery_endpoint()) {
             self.track(info.identity, apex_kind(info));

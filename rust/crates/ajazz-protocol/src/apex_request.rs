@@ -4,7 +4,8 @@
 //! The dock (USB `3151:5007`, or a mouse on a cable `3151:4026`) answers
 //! the "battery status" request `00 F7 00 00 ...`. The same request is
 //! sent by the Windows, macOS and Linux apps; it changes no setting.
-//! Nothing else can be built here: no clock, settings or reset commands.
+//! Nothing else can be built here: no settings or reset commands. (The
+//! dock clock message has its own module, [`crate::dock_clock`].)
 //!
 //! ```
 //! use ajazz_protocol::apex_request::{battery_request, is_approved_request};

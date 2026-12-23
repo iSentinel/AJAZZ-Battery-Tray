@@ -85,6 +85,7 @@ fn ajazz(
     let system = System {
         hid: &opener,
         sleep: &|_| {},
+        now: &|| None,
     };
     let code = run(&args, "".as_bytes(), &mut out, &mut err, &system);
     (
@@ -185,6 +186,7 @@ fn hid_system_failure_exits_with_no_device() {
     let system = System {
         hid: &opener,
         sleep: &|_| {},
+        now: &|| None,
     };
     let code = run(&args, "".as_bytes(), &mut Vec::new(), &mut err, &system);
     assert_eq!(code, EXIT_NO_DEVICE);

@@ -5,6 +5,7 @@
 //!
 //! ```text
 //! aula_l99=true
+//! dock_clock=false
 //! interval=60
 //! language=auto
 //! alerts=50,25,10
@@ -23,6 +24,8 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     /// Also read the AULA L99 keyboard dongle.
     pub aula_l99: bool,
+    /// Keep the clock on the dock screen set to this computer's time.
+    pub dock_clock: bool,
     /// Seconds between battery readings: 15, 30, 60 or 120.
     pub interval: u32,
     /// Language of the texts; `None` means "same as Windows".
@@ -32,11 +35,12 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// Keyboard off, one reading every 30 seconds, language of Windows,
+    /// Keyboard off, dock clock left alone, one reading every 30 seconds, language of Windows,
     /// notifications at all three levels.
     fn default() -> Self {
         Self {
             aula_l99: false,
+            dock_clock: false,
             interval: DEFAULT_INTERVAL,
             language: None,
             alerts: Thresholds::default(),
@@ -58,6 +62,7 @@ impl Settings {
             };
             match (name.trim(), value.trim()) {
                 ("aula_l99", value) => settings.aula_l99 = value == "true",
+                ("dock_clock", value) => settings.dock_clock = value == "true",
                 ("interval", value) => {
                     let seconds = value.parse().unwrap_or(DEFAULT_INTERVAL);
                     settings.interval = normalize_interval(seconds);
@@ -74,8 +79,9 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\ninterval={}\nlanguage={language}\nalerts={}\n",
+            "aula_l99={}\ndock_clock={}\ninterval={}\nlanguage={language}\nalerts={}\n",
             self.aula_l99,
+            self.dock_clock,
             self.interval,
             alerts_text(self.alerts)
         )

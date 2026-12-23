@@ -144,7 +144,12 @@ impl Shell {
                 let _ = self.ask_worker.send(Request::Refresh);
                 return false;
             }
+            Some(Choice::SyncClockNow) => {
+                let _ = self.ask_worker.send(Request::SyncClock);
+                return false;
+            }
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
+            Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
             Some(Choice::ToggleAlert(limit)) => {
                 let enabled = chosen.alerts.is_enabled(limit);

@@ -75,6 +75,10 @@ pub enum Text {
     LowBattery,
     /// Notification: a working receiver was unplugged.
     ReceiverDisconnected,
+    /// Notification: the time was sent to the dock.
+    ClockSent,
+    /// Notification: the time could not be sent to a dock.
+    ClockNotSent,
     /// Notification: the settings file could not be written.
     SaveFailed,
     /// Added to it when the keyboard would be read again after a restart.
@@ -83,6 +87,10 @@ pub enum Text {
     ProgramName,
     /// Menu switch for the AULA L99 keyboard.
     ReadKeyboard,
+    /// Menu command to set the dock clock now.
+    SyncClockNow,
+    /// Menu switch for keeping the dock clock set.
+    AutoClock,
     /// Menu switch of one notification level; has `{percent}`.
     NotifyBelow,
     /// Menu choice of the interval; has `{seconds}`.
@@ -152,6 +160,16 @@ fn notice_texts(text: Text) -> Translations {
             "Приёмник отключён.",
             "Приймач відключено.",
         ),
+        Text::ClockSent => (
+            "The time was sent to the dock. Check the clock on its screen.",
+            "Время отправлено на док. Проверьте часы на его экране.",
+            "Час надіслано на док. Перевірте годинник на його екрані.",
+        ),
+        Text::ClockNotSent => (
+            "The time could not be sent: no dock found, or it did not take the message.",
+            "Не удалось отправить время: док не найден или не принял сообщение.",
+            "Не вдалося надіслати час: док не знайдено або він не прийняв повідомлення.",
+        ),
         Text::SaveFailed => (
             "The settings could not be saved. They work until the program is closed; \
              after a restart the earlier choices come back.",
@@ -181,6 +199,16 @@ fn menu_texts(text: Text) -> Translations {
             "Also read AULA L99 keyboard (05AC:024F)",
             "Читать также клавиатуру AULA L99 (05AC:024F)",
             "Читати також клавіатуру AULA L99 (05AC:024F)",
+        ),
+        Text::SyncClockNow => (
+            "Sync dock time now",
+            "Синхронизировать время дока",
+            "Синхронізувати час дока",
+        ),
+        Text::AutoClock => (
+            "Auto-sync dock clock (5 min)",
+            "Автосинхронизация часов дока (5 мин)",
+            "Автосинхронізація годинника дока (5 хв)",
         ),
         Text::NotifyBelow => (
             "Notify below {percent}%",
@@ -219,10 +247,14 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::Unplugged => state_texts(text),
         Text::LowBattery
         | Text::ReceiverDisconnected
+        | Text::ClockSent
+        | Text::ClockNotSent
         | Text::SaveFailed
         | Text::KeyboardReturns
         | Text::ProgramName => notice_texts(text),
         Text::ReadKeyboard
+        | Text::SyncClockNow
+        | Text::AutoClock
         | Text::NotifyBelow
         | Text::ReadEvery
         | Text::StartWithWindows

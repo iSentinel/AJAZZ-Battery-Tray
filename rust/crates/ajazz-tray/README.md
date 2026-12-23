@@ -20,8 +20,10 @@ and not tried on a real desktop yet. Please report what you see.
   or 10 % and when a receiver that worked is unplugged. Each of the
   three levels can be turned off in the menu ("Notify below 50%" and
   so on). A level turned on while the battery is already below it
-  notifies once at the next reading. The sender is shown as "Windows PowerShell", because the program has no installer
-  of its own yet. Notifications follow the Windows settings (Focus
+  notifies once at the next reading, unless that level was already
+  passed together with a more urgent notification (then it waits until
+  the mouse is charged again). The sender is shown as "Windows
+  PowerShell", because the program has no installer of its own yet. Notifications follow the Windows settings (Focus
   assist can hide them).
 - Texts in English, Russian and Ukrainian. The language follows Windows;
   the "Language" menu overrides it. Device names and error details stay
@@ -31,8 +33,14 @@ and not tried on a real desktop yet. Please report what you see.
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). It points at
   the place the program was started from, so tick it again after moving
   the file. No administrator rights are needed.
-- Remembers the keyboard switch, the interval, the notification levels
-  and the language in
+- Sets the clock on the dock screen to this computer's local time:
+  "Sync dock time now" does it once, "Auto-sync dock clock (5 min)"
+  does it when a dock is plugged in and then every five minutes. The
+  automatic update is off by default, because it is the only thing
+  here that changes the dock. The dock gives no confirmation, so look
+  at its screen. Close the official AJAZZ program first.
+- Remembers the keyboard switch, the dock clock switch, the interval,
+  the notification levels and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
   back to the defaults). The file is replaced in one step, so it is
   never left half written. If it cannot be saved, a notification says

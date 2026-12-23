@@ -3,7 +3,7 @@
 
 use ajazz_core::alerts::{DisconnectAlert, LowBatteryAlert, Thresholds};
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
-use ajazz_core::schedule::{normalize_interval, PollSchedule};
+use ajazz_core::schedule::{normalize_interval, ClockSchedule, PollSchedule};
 
 const ALL: Thresholds = Thresholds {
     below_50: true,
@@ -283,4 +283,28 @@ fn a_level_passed_with_a_more_urgent_alert_waits_for_a_recharge() {
     // After a recharge above 30 the 25 % level works again.
     assert_eq!(alert.evaluate(31, ALL), None);
     assert_eq!(alert.evaluate(24, ALL), Some(25));
+}
+
+#[test]
+fn dock_clock_is_set_on_plug_in_and_then_every_five_minutes() {
+    let mut schedule = ClockSchedule::default();
+    let minute = 60_000;
+    // No dock, or turned off: never.
+    assert!(!schedule.should_attempt(0, true, false));
+    assert!(!schedule.should_attempt(0, false, true));
+
+    let mut schedule = ClockSchedule::default();
+    assert!(schedule.should_attempt(0, true, true));
+    schedule.record_attempt(0);
+    assert!(!schedule.should_attempt(4 * minute, true, true));
+    assert!(schedule.should_attempt(5 * minute, true, true));
+    schedule.record_attempt(5 * minute);
+    assert!(!schedule.should_attempt(6 * minute, true, true));
+
+    // Unplugged and plugged in again: at once.
+    assert!(!schedule.should_attempt(7 * minute, true, false));
+    assert!(schedule.should_attempt(7 * minute, true, true));
+    schedule.record_attempt(7 * minute);
+    // Time went backwards: due.
+    assert!(schedule.should_attempt(minute, true, true));
 }

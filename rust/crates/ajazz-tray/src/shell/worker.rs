@@ -1,15 +1,17 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
 use super::{language_of, Message};
+use ajazz_core::schedule::ClockSchedule;
 use ajazz_hid::system::SystemHid;
+use ajazz_service::clock::{local_now, sync_dock_clocks};
 use ajazz_service::{DeviceUpdate, Service};
-use ajazz_tray::notice::{notice_for, Notice};
-use ajazz_tray::request::{wait_for_settings, Request};
+use ajazz_tray::notice::{clock_result, notice_for, Notice};
+use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
 use ajazz_tray::view::{build_view, View};
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tao::event_loop::EventLoopProxy;
 
 /// The pop-ups for everything one poll changed.
@@ -53,6 +55,57 @@ fn read_view(
     }
 }
 
+/// Send this computer's local time to every dock. Returns true when
+/// at least one dock took the message.
+fn send_clock(hid: &Option<SystemHid>) -> bool {
+    let (Some(backend), Some(time)) = (hid.as_ref(), local_now()) else {
+        return false;
+    };
+    sync_dock_clocks(backend, time).is_ok_and(|result| result.sent > 0)
+}
+
+/// What the worker thread keeps between readings.
+struct Worker {
+    service: Service,
+    /// Opened on first use; see [`read_view`].
+    hid: Option<SystemHid>,
+    /// Decides when the dock clock is set again by itself.
+    clock: ClockSchedule,
+    /// Start of the steady time the clock schedule counts from.
+    started: Instant,
+}
+
+impl Worker {
+    /// Read the battery once and return the messages for the main
+    /// thread: the new view and the pop-ups.
+    fn read(&mut self, settings: Settings) -> Vec<Message> {
+        self.service.set_aula_l99(settings.aula_l99);
+        self.service.set_thresholds(settings.alerts);
+        let language = language_of(settings);
+        let (view, notices) = read_view(&mut self.service, &mut self.hid, language);
+        let mut messages = vec![Message::Update(view)];
+        messages.extend(notices.into_iter().map(Message::Notify));
+        messages
+    }
+
+    /// Set the dock clock when the user asked (`asked`) or when the
+    /// automatic update is on and due. Only an update the user asked for
+    /// is answered with a pop-up.
+    fn set_clock(&mut self, settings: Settings, asked: bool) -> Option<Message> {
+        let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let dock_present = self.service.docks_present() > 0;
+        let due = self
+            .clock
+            .should_attempt(now_ms, settings.dock_clock, dock_present);
+        if !asked && !due {
+            return None;
+        }
+        self.clock.record_attempt(now_ms);
+        let sent = send_clock(&self.hid);
+        asked.then(|| Message::Notify(clock_result(sent, language_of(settings))))
+    }
+}
+
 /// Read the battery now, then at the chosen interval or when the user
 /// asks. Stops when the main thread is gone.
 pub(crate) fn poll_forever(
@@ -60,16 +113,19 @@ pub(crate) fn poll_forever(
     requests: Receiver<Request>,
     start: Settings,
 ) {
-    let mut service = Service::new();
-    let mut hid = None;
-    let mut settings = start;
+    let mut worker = Worker {
+        service: Service::new(),
+        hid: None,
+        clock: ClockSchedule::default(),
+        started: Instant::now(),
+    };
+    let mut wake = Wake {
+        settings: start,
+        sync_clock: false,
+    };
     loop {
-        service.set_aula_l99(settings.aula_l99);
-        service.set_thresholds(settings.alerts);
-        let interval = Duration::from_secs(u64::from(settings.interval));
-        let (view, notices) = read_view(&mut service, &mut hid, language_of(settings));
-        let mut messages = vec![Message::Update(view)];
-        messages.extend(notices.into_iter().map(Message::Notify));
+        let mut messages = worker.read(wake.settings);
+        messages.extend(worker.set_clock(wake.settings, wake.sync_clock));
         for message in messages {
             if proxy.send_event(message).is_err() {
                 return;
@@ -77,8 +133,9 @@ pub(crate) fn poll_forever(
         }
         // Requests that piled up during the reading are taken together;
         // only the newest settings are used for the next reading.
-        match wait_for_settings(&requests, interval, settings) {
-            Some(newest) => settings = newest,
+        let interval = Duration::from_secs(u64::from(wake.settings.interval));
+        match wait_for_settings(&requests, interval, wake.settings) {
+            Some(next) => wake = next,
             None => return,
         }
     }

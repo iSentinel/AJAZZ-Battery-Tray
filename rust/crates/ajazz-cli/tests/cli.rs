@@ -18,6 +18,7 @@ fn no_sleep(_: std::time::Duration) {
 const OFFLINE: ajazz_cli::System = ajazz_cli::System {
     hid: &no_hid,
     sleep: &no_sleep,
+    now: &|| None,
 };
 
 /// Run the tool with text arguments and optional standard input.

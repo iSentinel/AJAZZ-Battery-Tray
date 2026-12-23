@@ -12,10 +12,19 @@ What it can do:
   keyboard through its 2.4 GHz dongle (`05AC:024F`, interface 3).
 - `ajazz watch`: keep reading and print a line only when something
   changes (level, mouse asleep, receiver unplugged, low battery).
+- `ajazz sync-time`: set the clock on the screen of the 8K dock
+  (`3151:5007`) to this computer's local time.
 - `ajazz decode` / `ajazz replay`: explain saved reply bytes. These never
   open a device.
 
-Safety: `battery` and `watch` send only the battery status request (`00 F7 00 ...`),
+Safety: `sync-time` is the only command that changes something on a
+device, and only the dock clock (message `00 28 ... D7` plus date and
+time, the same one the Windows and Linux apps send). The dock gives no
+confirmation, so check its screen; a dock plugged in less than two
+seconds ago may ignore the message. Not yet tried on hardware from this
+tool.
+
+`battery` and `watch` send only the battery status request (`00 F7 00 ...`),
 the same one the Windows, macOS and Linux tray apps send. It changes no
 setting. With `--aula-l99` it also sends the one battery query of the
 AULA L99 dongle (`00 20 01 00 ... 21`), the same one the Windows tray app

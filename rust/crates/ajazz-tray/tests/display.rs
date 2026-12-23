@@ -125,6 +125,7 @@ fn only_alerts_raise_a_notification() {
 fn settings_survive_saving_and_loading() {
     let chosen = Settings {
         aula_l99: true,
+        dock_clock: true,
         interval: 120,
         language: Some(Ukrainian),
         alerts: Thresholds::default().with(25, false),
@@ -188,6 +189,10 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::ReadKeyboard,
         Text::ReadEvery,
         Text::NotifyBelow,
+        Text::SyncClockNow,
+        Text::AutoClock,
+        Text::ClockSent,
+        Text::ClockNotSent,
         Text::StartWithWindows,
         Text::LanguageMenu,
         Text::Automatic,

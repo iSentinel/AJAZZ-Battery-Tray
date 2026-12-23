@@ -67,6 +67,7 @@ fn ajazz(args: &str, reply: Option<Vec<u8>>) -> (i32, String, String) {
     let system = System {
         hid: &opener,
         sleep: &|_| {},
+        now: &|| None,
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = run(&args, "".as_bytes(), &mut out, &mut err, &system);

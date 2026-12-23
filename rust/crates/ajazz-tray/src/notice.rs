@@ -43,3 +43,17 @@ pub fn save_failed(keyboard_returns: bool, language: Language) -> Notice {
         body,
     }
 }
+
+/// The notification after the user asked to set the dock clock now.
+/// `sent` is false when no dock took the message.
+pub fn clock_result(sent: bool, language: Language) -> Notice {
+    let body = if sent {
+        Text::ClockSent
+    } else {
+        Text::ClockNotSent
+    };
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body: text(language, body).to_owned(),
+    }
+}

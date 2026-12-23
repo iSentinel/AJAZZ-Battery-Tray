@@ -60,3 +60,43 @@ impl PollSchedule {
             .retain(|key, _| present.contains(&key.as_str()));
     }
 }
+
+/// Time between two automatic updates of the dock clock: five minutes,
+/// as in the Windows app.
+pub const CLOCK_SYNC_INTERVAL_MS: u64 = 5 * 60 * 1000;
+
+/// Decides when the dock clock should be set again: when a dock is
+/// plugged in, and then every five minutes. Never more often, so the
+/// dock is not written to over and over.
+#[derive(Debug, Clone, Default)]
+pub struct ClockSchedule {
+    last_attempt: Option<u64>,
+    dock_was_present: bool,
+}
+
+impl ClockSchedule {
+    /// True when the clock should be set now. Call it after every poll
+    /// with the same steadily increasing time as [`PollSchedule`].
+    ///
+    /// Nothing is due while no dock is plugged in or while the automatic
+    /// update is turned off. A dock that was just plugged in is due at
+    /// once. If time went backwards, the update is due.
+    pub fn should_attempt(&mut self, now_ms: u64, enabled: bool, dock_present: bool) -> bool {
+        if !dock_present {
+            self.dock_was_present = false;
+            return false;
+        }
+        let just_connected = !self.dock_was_present;
+        self.dock_was_present = true;
+        let interval_passed = self
+            .last_attempt
+            .is_none_or(|last| now_ms < last || now_ms - last >= CLOCK_SYNC_INTERVAL_MS);
+        enabled && (just_connected || interval_passed)
+    }
+
+    /// Record that the clock message was sent at `now_ms`, even if
+    /// sending failed, so a broken dock is not retried at every poll.
+    pub fn record_attempt(&mut self, now_ms: u64) {
+        self.last_attempt = Some(now_ms);
+    }
+}

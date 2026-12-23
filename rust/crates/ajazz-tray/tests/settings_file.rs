@@ -2,7 +2,7 @@
 //! menu requests together.
 
 use ajazz_tray::notice::save_failed;
-use ajazz_tray::request::{wait_for_settings, Request};
+use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
 use std::path::PathBuf;
@@ -22,6 +22,14 @@ fn keyboard(on: bool) -> Settings {
     Settings {
         aula_l99: on,
         ..Settings::default()
+    }
+}
+
+/// What the worker gets when nobody asked to set the dock clock.
+fn plain(settings: Settings) -> Wake {
+    Wake {
+        settings,
+        sync_clock: false,
     }
 }
 
@@ -90,7 +98,7 @@ fn queued_requests_are_taken_together_and_the_newest_settings_win() {
     menu.send(Request::Apply(keyboard(false))).unwrap();
     menu.send(Request::Refresh).unwrap();
     let next = wait_for_settings(&requests, long, keyboard(false));
-    assert_eq!(next, Some(keyboard(false)));
+    assert_eq!(next, Some(plain(keyboard(false))));
     // Nothing is left over to cause one more reading.
     assert!(requests.try_recv().is_err());
 }
@@ -101,13 +109,40 @@ fn waiting_ends_with_the_same_settings_or_with_a_stop() {
     let short = Duration::from_millis(1);
     assert_eq!(
         wait_for_settings(&requests, short, keyboard(true)),
-        Some(keyboard(true))
+        Some(plain(keyboard(true)))
     );
     menu.send(Request::Refresh).unwrap();
     assert_eq!(
         wait_for_settings(&requests, short, keyboard(true)),
-        Some(keyboard(true))
+        Some(plain(keyboard(true)))
     );
     drop(menu);
     assert_eq!(wait_for_settings(&requests, short, keyboard(true)), None);
+}
+
+#[test]
+fn several_clock_requests_give_one_clock_update() {
+    let (menu, requests) = channel();
+    menu.send(Request::SyncClock).unwrap();
+    menu.send(Request::Apply(keyboard(true))).unwrap();
+    menu.send(Request::SyncClock).unwrap();
+    let next = wait_for_settings(&requests, Duration::from_secs(60), keyboard(false));
+    let expected = Wake {
+        settings: keyboard(true),
+        sync_clock: true,
+    };
+    assert_eq!(next, Some(expected));
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn the_dock_clock_switch_is_off_by_default_and_saved() {
+    assert!(!Settings::default().dock_clock);
+    assert!(!Settings::parse("dock_clock=yes\n").dock_clock);
+    let on = Settings {
+        dock_clock: true,
+        ..Settings::default()
+    };
+    assert!(on.to_text().contains("dock_clock=true\n"));
+    assert_eq!(Settings::parse(&on.to_text()), on);
 }

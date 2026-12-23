@@ -12,6 +12,8 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu
 const REFRESH_ID: &str = "refresh";
 const QUIT_ID: &str = "quit";
 const KEYBOARD_ID: &str = "aula-l99";
+const CLOCK_NOW_ID: &str = "dock-clock-now";
+const CLOCK_AUTO_ID: &str = "dock-clock-auto";
 const STARTUP_ID: &str = "start-with-windows";
 /// Start of the id of each "read every N seconds" choice.
 const INTERVAL_ID_PREFIX: &str = "interval-";
@@ -29,6 +31,10 @@ pub(crate) enum Choice {
     Quit,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
+    /// Set the clock on the dock screen now.
+    SyncClockNow,
+    /// Turn keeping the dock clock set on or off.
+    ToggleAutoClock,
     /// Turn starting together with Windows on or off.
     ToggleStartWithWindows,
     /// Turn notifications below this level (50, 25 or 10) on or off.
@@ -55,6 +61,8 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         REFRESH_ID => Some(Choice::Refresh),
         QUIT_ID => Some(Choice::Quit),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
+        CLOCK_NOW_ID => Some(Choice::SyncClockNow),
+        CLOCK_AUTO_ID => Some(Choice::ToggleAutoClock),
         STARTUP_ID => Some(Choice::ToggleStartWithWindows),
         _ => None,
     }
@@ -64,6 +72,17 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
 fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()> {
     menu.append(&CheckMenuItem::with_id(id, label, true, checked, None))
         .ok()
+}
+
+/// Add the dock clock lines: "set now" and the automatic update, which
+/// is off by default because it is the only thing that changes the dock.
+fn append_clock(menu: &Menu, settings: Settings) -> Option<()> {
+    let language = language_of(settings);
+    let now = MenuItem::with_id(CLOCK_NOW_ID, text(language, Text::SyncClockNow), true, None);
+    menu.append(&now).ok()?;
+    let auto_clock = text(language, Text::AutoClock);
+    append_check(menu, CLOCK_AUTO_ID, auto_clock, settings.dock_clock)?;
+    menu.append(&PredefinedMenuItem::separator()).ok()
 }
 
 /// Add the choices that are remembered: keyboard, interval and, where
@@ -79,6 +98,7 @@ fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
         append_check(menu, &id, &label, settings.interval == seconds)?;
     }
     menu.append(&PredefinedMenuItem::separator()).ok()?;
+    append_clock(menu, settings)?;
     if !CAN_NOTIFY {
         // No notifications on this system yet, so their switches would
         // do nothing. The saved choice is kept as it is.
