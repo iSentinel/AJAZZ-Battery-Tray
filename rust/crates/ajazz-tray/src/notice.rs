@@ -1,5 +1,6 @@
 //! Texts of the pop-up notifications.
 
+use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::Event;
 
 /// One pop-up notification.
@@ -14,10 +15,10 @@ pub struct Notice {
 /// The notification for an event of the device `name`, if the event
 /// deserves one. A plain change of the shown value does not: the icon
 /// already shows it.
-pub fn notice_for(name: &str, event: Event) -> Option<Notice> {
+pub fn notice_for(name: &str, event: Event, language: Language) -> Option<Notice> {
     let body = match event {
-        Event::LowBattery { below } => format!("Low battery: below {below}%. Time to charge."),
-        Event::ReceiverDisconnected => "Receiver disconnected.".to_owned(),
+        Event::LowBattery { below } => with_number(language, Text::LowBattery, below.into()),
+        Event::ReceiverDisconnected => text(language, Text::ReceiverDisconnected).to_owned(),
         Event::StateChanged(_) => return None,
     };
     Some(Notice {
@@ -31,15 +32,14 @@ pub fn notice_for(name: &str, event: Event) -> Option<Notice> {
 /// `keyboard_returns` is true when the user has just turned the AULA
 /// keyboard off but the file still says "on": that must be said
 /// clearly, because the keyboard would be read again after a restart.
-pub fn save_failed(keyboard_returns: bool) -> Notice {
-    let mut body = "The settings could not be saved. They work until the program is closed; \
-                    after a restart the earlier choices come back."
-        .to_owned();
+pub fn save_failed(keyboard_returns: bool, language: Language) -> Notice {
+    let mut body = text(language, Text::SaveFailed).to_owned();
     if keyboard_returns {
-        body.push_str(" The AULA keyboard will then be read again: turn it off once more.");
+        body.push(' ');
+        body.push_str(text(language, Text::KeyboardReturns));
     }
     Notice {
-        title: "AJAZZ Battery Tray".to_owned(),
+        title: text(language, Text::ProgramName).to_owned(),
         body,
     }
 }

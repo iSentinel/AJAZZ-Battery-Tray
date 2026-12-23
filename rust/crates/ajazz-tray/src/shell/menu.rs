@@ -1,0 +1,124 @@
+//! The tray menu: its lines and the meaning of a click on each.
+
+use super::language_of;
+use ajazz_core::schedule::ALLOWED_INTERVALS;
+use ajazz_tray::settings::Settings;
+use ajazz_tray::texts::{text, with_number, Language, Text};
+use ajazz_tray::view::View;
+use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+const REFRESH_ID: &str = "refresh";
+const QUIT_ID: &str = "quit";
+const KEYBOARD_ID: &str = "aula-l99";
+const STARTUP_ID: &str = "start-with-windows";
+/// Start of the id of each "read every N seconds" choice.
+const INTERVAL_ID_PREFIX: &str = "interval-";
+/// Start of the id of each language choice (`language-auto`, `language-ru`).
+const LANGUAGE_ID_PREFIX: &str = "language-";
+const AUTOMATIC: &str = "auto";
+
+/// What a click on a menu line asks for.
+pub(crate) enum Choice {
+    /// Read the battery now.
+    Refresh,
+    /// Close the program.
+    Quit,
+    /// Turn reading of the AULA L99 keyboard on or off.
+    ToggleKeyboard,
+    /// Turn starting together with Windows on or off.
+    ToggleStartWithWindows,
+    /// Read every this many seconds.
+    Interval(u32),
+    /// Use this language; `None` means the language of Windows.
+    Language(Option<Language>),
+}
+
+/// The meaning of a click on the menu line with this id.
+pub(crate) fn choice_of(id: &str) -> Option<Choice> {
+    if let Some(seconds) = id.strip_prefix(INTERVAL_ID_PREFIX) {
+        return seconds.parse().ok().map(Choice::Interval);
+    }
+    if let Some(code) = id.strip_prefix(LANGUAGE_ID_PREFIX) {
+        let known = code == AUTOMATIC || Language::from_code(code).is_some();
+        return known.then(|| Choice::Language(Language::from_code(code)));
+    }
+    match id {
+        REFRESH_ID => Some(Choice::Refresh),
+        QUIT_ID => Some(Choice::Quit),
+        KEYBOARD_ID => Some(Choice::ToggleKeyboard),
+        STARTUP_ID => Some(Choice::ToggleStartWithWindows),
+        _ => None,
+    }
+}
+
+/// Add one line with a check mark.
+fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()> {
+    menu.append(&CheckMenuItem::with_id(id, label, true, checked, None))
+        .ok()
+}
+
+/// Add the choices that are remembered: keyboard, interval, start-up.
+fn append_settings(menu: &Menu, settings: Settings, starts_with_windows: bool) -> Option<()> {
+    let language = language_of(settings);
+    // Off by default: other AULA keyboards share the dongle's USB IDs.
+    let keyboard = text(language, Text::ReadKeyboard);
+    append_check(menu, KEYBOARD_ID, keyboard, settings.aula_l99)?;
+    for seconds in ALLOWED_INTERVALS {
+        let id = format!("{INTERVAL_ID_PREFIX}{seconds}");
+        let label = with_number(language, Text::ReadEvery, seconds);
+        append_check(menu, &id, &label, settings.interval == seconds)?;
+    }
+    menu.append(&PredefinedMenuItem::separator()).ok()?;
+    let startup = text(language, Text::StartWithWindows);
+    append_check(menu, STARTUP_ID, startup, starts_with_windows)
+}
+
+/// Add the language menu: "Automatic" and one line per language.
+fn append_languages(menu: &Menu, settings: Settings) -> Option<()> {
+    let language = language_of(settings);
+    let languages = Submenu::new(text(language, Text::LanguageMenu), true);
+    let automatic = CheckMenuItem::with_id(
+        format!("{LANGUAGE_ID_PREFIX}{AUTOMATIC}"),
+        text(language, Text::Automatic),
+        true,
+        settings.language.is_none(),
+        None,
+    );
+    languages.append(&automatic).ok()?;
+    for choice in Language::ALL {
+        let id = format!("{LANGUAGE_ID_PREFIX}{}", choice.code());
+        let chosen = settings.language == Some(choice);
+        let line = CheckMenuItem::with_id(id, choice.name(), true, chosen, None);
+        languages.append(&line).ok()?;
+    }
+    menu.append(&languages).ok()
+}
+
+/// Build the menu: one gray line per device, the settings, the commands.
+pub(crate) fn build_menu(
+    view: &View,
+    settings: Settings,
+    starts_with_windows: bool,
+) -> Option<Menu> {
+    let language = language_of(settings);
+    let menu = Menu::new();
+    for line in &view.lines {
+        menu.append(&MenuItem::new(line, false, None)).ok()?;
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    let about = format!(
+        "ajazz-tray {version} ({})",
+        text(language, Text::Experiment)
+    );
+    menu.append(&PredefinedMenuItem::separator()).ok()?;
+    menu.append(&MenuItem::new(about, false, None)).ok()?;
+    menu.append(&PredefinedMenuItem::separator()).ok()?;
+    append_settings(&menu, settings, starts_with_windows)?;
+    append_languages(&menu, settings)?;
+    menu.append(&PredefinedMenuItem::separator()).ok()?;
+    let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
+    menu.append(&refresh).ok()?;
+    let quit = MenuItem::with_id(QUIT_ID, text(language, Text::Quit), true, None);
+    menu.append(&quit).ok()?;
+    Some(menu)
+}

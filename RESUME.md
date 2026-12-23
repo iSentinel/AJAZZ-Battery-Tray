@@ -1,3 +1,14 @@
+# Resume — Rust tray: languages and start with Windows
+
+- ajazz-tray `texts`: every shown text in EN / RU / UK. Language follows
+  Windows (sys-locale) unless chosen in the new Language menu; saved as
+  `language=auto|en|ru|uk`. Device names and error details stay English.
+- ajazz-tray `startup` + shell: "Start with Windows" writes the HKCU Run
+  value `AJAZZBatteryTrayRust` (winreg). The C# app uses another value
+  name, so they do not collide.
+- Shell split into src/shell/{mod,worker,menu,system}.rs.
+- NOT_RUN on a real desktop for this slice. Next: tray for High Sierra.
+
 # Resume — Rust tray: notifications and saved settings
 
 - Owner result (Windows, 2026-12-23, build of PR 415): the Rust tray

@@ -21,7 +21,15 @@ and not tried on a real desktop yet. Please report what you see.
   shown as "Windows PowerShell", because the program has no installer
   of its own yet. Notifications follow the Windows settings (Focus
   assist can hide them).
-- Remembers the keyboard switch and the interval in
+- Texts in English, Russian and Ukrainian. The language follows Windows;
+  the "Language" menu overrides it. Device names and error details stay
+  in English.
+- "Start with Windows" in the menu adds or removes a start-up entry for
+  the current user (registry value `AJAZZBatteryTrayRust` under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). It points at
+  the place the program was started from, so tick it again after moving
+  the file. No administrator rights are needed.
+- Remembers the keyboard switch, the interval and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
   back to the defaults). The file is replaced in one step, so it is
   never left half written. If it cannot be saved, a notification says
@@ -38,11 +46,12 @@ and not tried on a real desktop yet. Please report what you see.
 
 It sends only the battery status requests, the same ones the existing
 apps send, and changes no setting of the mouse. The only file it writes
-is its own settings file. It uses no network and shows no serial numbers.
+is its own settings file; the only registry value it touches is its own
+start-up entry, and only when you use that menu line. It uses no network and shows no serial numbers.
 
 ## Not there yet
 
-No choice of alert levels, no start with Windows, English texts only.
+No choice of alert levels, no settings window, no installer.
 
 ## How to try it
 

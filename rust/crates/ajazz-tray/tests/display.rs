@@ -4,6 +4,9 @@ use ajazz_core::monitor::{BatteryState, Event};
 use ajazz_tray::icon::{badge_style, render, SIZE};
 use ajazz_tray::notice::notice_for;
 use ajazz_tray::settings::Settings;
+use ajazz_tray::startup::{command_for, is_command_for};
+use ajazz_tray::texts::Language::{self, English, Russian, Ukrainian};
+use ajazz_tray::texts::{text, with_number, Text};
 use ajazz_tray::view::{build_view, Badge};
 
 /// A named device state.
@@ -20,7 +23,7 @@ fn white_pixels(icon: &[u8]) -> usize {
 #[test]
 fn fresh_value_is_shown_as_is() {
     let states = [device("dock #1", BatteryState::Fresh { percent: 73 })];
-    let view = build_view(&states, None);
+    let view = build_view(&states, None, English);
     assert_eq!(view.badge, Badge::Fresh(73));
     assert_eq!(view.lines, vec!["dock #1: 73%"]);
     assert_eq!(
@@ -32,7 +35,7 @@ fn fresh_value_is_shown_as_is() {
 #[test]
 fn cached_value_is_never_shown_as_current() {
     let states = [device("dock #1", BatteryState::Cached { percent: 40 })];
-    let view = build_view(&states, None);
+    let view = build_view(&states, None, English);
     assert_eq!(view.badge, Badge::Cached(40));
     assert!(view.lines[0].contains("last known 40%"));
 }
@@ -45,7 +48,7 @@ fn the_lowest_fresh_value_wins_over_cached_ones() {
         device("c", BatteryState::Fresh { percent: 35 }),
         device("d", BatteryState::Disconnected),
     ];
-    let view = build_view(&states, None);
+    let view = build_view(&states, None, English);
     assert_eq!(view.badge, Badge::Fresh(35));
     assert_eq!(view.lines.len(), 4);
     assert_eq!(view.lines[3], "d: receiver unplugged");
@@ -53,12 +56,12 @@ fn the_lowest_fresh_value_wins_over_cached_ones() {
 
 #[test]
 fn nothing_found_and_problems_are_explained() {
-    let view = build_view(&[], None);
+    let view = build_view(&[], None, English);
     assert_eq!(view.badge, Badge::Unknown);
     assert_eq!(view.lines, vec!["No supported dock or cabled mouse found"]);
 
     let states = [device("dock #1", BatteryState::Fresh { percent: 73 })];
-    let view = build_view(&states, Some("HID error: busy"));
+    let view = build_view(&states, Some("HID error: busy"), English);
     assert_eq!(view.badge, Badge::Fresh(73));
     assert_eq!(view.lines[1], "Problem: HID error: busy");
 }
@@ -67,7 +70,10 @@ fn nothing_found_and_problems_are_explained() {
 fn tooltip_is_cut_to_the_windows_limit() {
     let long_name = "x".repeat(300);
     let states = [device(&long_name, BatteryState::Unknown)];
-    assert_eq!(build_view(&states, None).tooltip.chars().count(), 127);
+    assert_eq!(
+        build_view(&states, None, English).tooltip.chars().count(),
+        127
+    );
 }
 
 #[test]
@@ -103,15 +109,15 @@ fn different_numbers_give_different_pictures() {
 
 #[test]
 fn only_alerts_raise_a_notification() {
-    let low = notice_for("dock #1", Event::LowBattery { below: 25 }).unwrap();
+    let low = notice_for("dock #1", Event::LowBattery { below: 25 }, English).unwrap();
     assert_eq!(low.title, "dock #1");
     assert!(low.body.contains("below 25%"));
 
-    let gone = notice_for("dock #1", Event::ReceiverDisconnected).unwrap();
+    let gone = notice_for("dock #1", Event::ReceiverDisconnected, English).unwrap();
     assert!(gone.body.contains("disconnected"));
 
     let change = Event::StateChanged(BatteryState::Fresh { percent: 80 });
-    assert_eq!(notice_for("dock #1", change), None);
+    assert_eq!(notice_for("dock #1", change, English), None);
 }
 
 #[test]
@@ -119,6 +125,7 @@ fn settings_survive_saving_and_loading() {
     let chosen = Settings {
         aula_l99: true,
         interval: 120,
+        language: Some(Ukrainian),
     };
     assert_eq!(Settings::parse(&chosen.to_text()), chosen);
     assert_eq!(
@@ -131,6 +138,9 @@ fn settings_survive_saving_and_loading() {
 fn damaged_settings_fall_back_to_safe_defaults() {
     let defaults = Settings::default();
     assert_eq!((defaults.aula_l99, defaults.interval), (false, 30));
+    assert_eq!(defaults.language, None);
+    assert_eq!(Settings::parse("language=ru").language, Some(Russian));
+    assert_eq!(Settings::parse("language=klingon").language, None);
     for text in [
         "",
         "garbage",
@@ -144,4 +154,78 @@ fn damaged_settings_fall_back_to_safe_defaults() {
     }
     let mixed = Settings::parse("junk\n interval = 60 \r\naula_l99=true\n");
     assert_eq!((mixed.aula_l99, mixed.interval), (true, 60));
+}
+
+#[test]
+fn texts_follow_the_chosen_language() {
+    let states = [device("dock #1", BatteryState::Cached { percent: 40 })];
+    let view = build_view(&states, None, Russian);
+    assert_eq!(view.lines, vec!["dock #1: последнее известное 40% (спит?)"]);
+    assert!(view.tooltip.starts_with("Заряд AJAZZ"));
+
+    let low = notice_for("dock #1", Event::LowBattery { below: 10 }, Ukrainian).unwrap();
+    assert_eq!(low.body, "Низький заряд: нижче 10%. Час заряджати.");
+    assert_eq!(
+        with_number(English, Text::ReadEvery, 60),
+        "Read every 60 seconds"
+    );
+}
+
+#[test]
+fn every_text_exists_in_every_language_and_keeps_its_number_place() {
+    let all = [
+        Text::Title,
+        Text::NothingFound,
+        Text::Problem,
+        Text::Reading,
+        Text::LastKnown,
+        Text::NoValueYet,
+        Text::Unplugged,
+        Text::LowBattery,
+        Text::ReceiverDisconnected,
+        Text::ReadKeyboard,
+        Text::ReadEvery,
+        Text::StartWithWindows,
+        Text::LanguageMenu,
+        Text::Automatic,
+        Text::Refresh,
+        Text::Quit,
+        Text::Experiment,
+        Text::SaveFailed,
+        Text::KeyboardReturns,
+        Text::ProgramName,
+    ];
+    for key in all {
+        let places = |language| text(language, key).matches('{').count();
+        for language in Language::ALL {
+            assert!(!text(language, key).is_empty(), "{key:?} {language:?}");
+            assert_eq!(places(language), places(English), "{key:?} {language:?}");
+            assert!(!with_number(language, key, 7).contains('{'));
+        }
+    }
+}
+
+#[test]
+fn system_locale_picks_the_language() {
+    assert_eq!(Language::from_locale("ru-RU"), Russian);
+    assert_eq!(Language::from_locale("uk_UA"), Ukrainian);
+    assert_eq!(Language::from_locale("UK"), Ukrainian);
+    assert_eq!(Language::from_locale("en-GB"), English);
+    assert_eq!(Language::from_locale("de-DE"), English);
+    assert_eq!(Language::from_locale(""), English);
+    for language in Language::ALL {
+        assert_eq!(Language::from_code(language.code()), Some(language));
+    }
+}
+
+#[test]
+fn startup_command_is_quoted_and_compared_without_letter_case() {
+    let path = r"C:\Program Files\AJAZZ\ajazz-tray.exe";
+    assert_eq!(command_for(path), format!("\"{path}\""));
+    assert!(is_command_for(&command_for(path).to_uppercase(), path));
+    assert!(!is_command_for(
+        &command_for(r"C:\other\ajazz-tray.exe"),
+        path
+    ));
+    assert!(!is_command_for(path, path), "an unquoted entry is not ours");
 }

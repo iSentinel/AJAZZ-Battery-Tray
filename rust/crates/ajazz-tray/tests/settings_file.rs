@@ -4,6 +4,7 @@
 use ajazz_tray::notice::save_failed;
 use ajazz_tray::request::{wait_for_settings, Request};
 use ajazz_tray::settings::Settings;
+use ajazz_tray::texts::Language;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::time::Duration;
@@ -66,14 +67,17 @@ fn a_save_into_an_impossible_folder_is_reported() {
 
 #[test]
 fn the_failure_notice_warns_when_the_keyboard_would_come_back() {
-    let plain = save_failed(false);
-    let warning = save_failed(true);
+    let plain = save_failed(false, Language::English);
+    let warning = save_failed(true, Language::English);
     assert!(plain.body.contains("could not be saved"));
     assert!(!plain.body.contains("AULA"));
     assert!(warning.body.contains("could not be saved"));
     assert!(warning
         .body
         .contains("AULA keyboard will then be read again"));
+    let russian = save_failed(true, Language::Russian);
+    assert!(russian.body.contains("Не удалось сохранить"));
+    assert!(russian.body.contains("AULA"));
 }
 
 #[test]

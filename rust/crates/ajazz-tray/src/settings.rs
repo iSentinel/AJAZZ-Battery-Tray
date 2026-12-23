@@ -6,8 +6,10 @@
 //! ```text
 //! aula_l99=true
 //! interval=60
+//! language=auto
 //! ```
 
+use crate::texts::Language;
 use ajazz_core::schedule::{normalize_interval, DEFAULT_INTERVAL};
 use std::ffi::OsString;
 use std::fs::File;
@@ -21,14 +23,17 @@ pub struct Settings {
     pub aula_l99: bool,
     /// Seconds between battery readings: 15, 30, 60 or 120.
     pub interval: u32,
+    /// Language of the texts; `None` means "same as Windows".
+    pub language: Option<Language>,
 }
 
 impl Default for Settings {
-    /// Keyboard off, one reading every 30 seconds.
+    /// Keyboard off, one reading every 30 seconds, language of Windows.
     fn default() -> Self {
         Self {
             aula_l99: false,
             interval: DEFAULT_INTERVAL,
+            language: None,
         }
     }
 }
@@ -51,6 +56,7 @@ impl Settings {
                     let seconds = value.parse().unwrap_or(DEFAULT_INTERVAL);
                     settings.interval = normalize_interval(seconds);
                 }
+                ("language", value) => settings.language = Language::from_code(value),
                 _ => {}
             }
         }
@@ -59,7 +65,11 @@ impl Settings {
 
     /// The text to store in the settings file.
     pub fn to_text(&self) -> String {
-        format!("aula_l99={}\ninterval={}\n", self.aula_l99, self.interval)
+        let language = self.language.map_or("auto", Language::code);
+        format!(
+            "aula_l99={}\ninterval={}\nlanguage={language}\n",
+            self.aula_l99, self.interval
+        )
     }
 
     /// Read the settings file at `path`; defaults when there is no

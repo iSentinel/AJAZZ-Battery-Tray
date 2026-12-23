@@ -1,0 +1,241 @@
+//! Every text the tray shows, in English, Russian and Ukrainian.
+//!
+//! Technical parts stay in English in all languages: device names such
+//! as `2.4 GHz dock 3151:5007 #1` and error details from the system.
+//! To add a language, add a variant to [`Language`] and one more text to
+//! every line of [`text`].
+
+/// A language of the tray texts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    /// English (also used when the system language is not supported).
+    English,
+    /// Russian.
+    Russian,
+    /// Ukrainian.
+    Ukrainian,
+}
+
+impl Language {
+    /// All languages, in menu order.
+    pub const ALL: [Language; 3] = [Self::English, Self::Russian, Self::Ukrainian];
+
+    /// Two-letter code used in the settings file: `en`, `ru` or `uk`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Russian => "ru",
+            Self::Ukrainian => "uk",
+        }
+    }
+
+    /// The language for a two-letter code, if it is supported.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
+    }
+
+    /// The language for a system locale name such as `ru-RU` or `uk_UA`.
+    /// Anything unsupported gives English.
+    pub fn from_locale(locale: &str) -> Self {
+        let code: String = locale.chars().take(2).collect();
+        Self::from_code(&code.to_lowercase()).unwrap_or(Self::English)
+    }
+
+    /// The language's own name, for the language menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::Russian => "Русский",
+            Self::Ukrainian => "Українська",
+        }
+    }
+}
+
+/// A text of the tray. Some contain `{percent}` or `{seconds}`; fill
+/// those in with [`with_number`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Text {
+    /// First line of the tooltip.
+    Title,
+    /// Shown when no supported device is plugged in.
+    NothingFound,
+    /// Word before an error detail.
+    Problem,
+    /// Shown until the first reading is done.
+    Reading,
+    /// An older value; has `{percent}`.
+    LastKnown,
+    /// A device that gave no value yet.
+    NoValueYet,
+    /// A receiver that was unplugged.
+    Unplugged,
+    /// Notification: battery fell below `{percent}`.
+    LowBattery,
+    /// Notification: a working receiver was unplugged.
+    ReceiverDisconnected,
+    /// Notification: the settings file could not be written.
+    SaveFailed,
+    /// Added to it when the keyboard would be read again after a restart.
+    KeyboardReturns,
+    /// Title of notifications that are not about one device.
+    ProgramName,
+    /// Menu switch for the AULA L99 keyboard.
+    ReadKeyboard,
+    /// Menu choice of the interval; has `{seconds}`.
+    ReadEvery,
+    /// Menu switch for starting together with Windows.
+    StartWithWindows,
+    /// Title of the language menu.
+    LanguageMenu,
+    /// Language choice "same as Windows".
+    Automatic,
+    /// Menu command to read now.
+    Refresh,
+    /// Menu command to close the program.
+    Quit,
+    /// Word after the version in the menu.
+    Experiment,
+}
+
+/// One text in English, Russian and Ukrainian, in this order.
+type Translations = (&'static str, &'static str, &'static str);
+
+/// Texts about devices: tooltip and state lines.
+/// Other texts give empty strings here; [`text`] never asks for them.
+fn state_texts(text: Text) -> Translations {
+    match text {
+        Text::Title => (
+            "AJAZZ battery (Rust experiment)",
+            "Заряд AJAZZ (эксперимент на Rust)",
+            "Заряд AJAZZ (експеримент на Rust)",
+        ),
+        Text::NothingFound => (
+            "No supported dock or cabled mouse found",
+            "Док или мышь на кабеле не найдены",
+            "Док або мишу на кабелі не знайдено",
+        ),
+        Text::Problem => ("Problem", "Проблема", "Проблема"),
+        Text::Reading => (
+            "reading the battery...",
+            "читаю заряд...",
+            "зчитую заряд...",
+        ),
+        Text::LastKnown => (
+            "last known {percent}% (asleep?)",
+            "последнее известное {percent}% (спит?)",
+            "останнє відоме {percent}% (спить?)",
+        ),
+        Text::NoValueYet => ("no value yet", "значения пока нет", "значення поки немає"),
+        Text::Unplugged => (
+            "receiver unplugged",
+            "приёмник отключён",
+            "приймач відключено",
+        ),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts of the notifications. Other texts give empty strings here.
+fn notice_texts(text: Text) -> Translations {
+    match text {
+        Text::LowBattery => (
+            "Low battery: below {percent}%. Time to charge.",
+            "Низкий заряд: ниже {percent}%. Пора заряжать.",
+            "Низький заряд: нижче {percent}%. Час заряджати.",
+        ),
+        Text::ReceiverDisconnected => (
+            "Receiver disconnected.",
+            "Приёмник отключён.",
+            "Приймач відключено.",
+        ),
+        Text::SaveFailed => (
+            "The settings could not be saved. They work until the program is closed; \
+             after a restart the earlier choices come back.",
+            "Не удалось сохранить настройки. Они действуют, пока программа открыта; \
+             после перезапуска вернутся прежние.",
+            "Не вдалося зберегти налаштування. Вони діють, доки програма відкрита; \
+             після перезапуску повернуться попередні.",
+        ),
+        Text::KeyboardReturns => (
+            "The AULA keyboard will then be read again: turn it off once more.",
+            "Клавиатура AULA тогда снова будет опрашиваться: выключите её ещё раз.",
+            "Клавіатура AULA тоді знову опитуватиметься: вимкніть її ще раз.",
+        ),
+        Text::ProgramName => (
+            "AJAZZ Battery Tray",
+            "AJAZZ Battery Tray",
+            "AJAZZ Battery Tray",
+        ),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts of the menu lines. Other texts give empty strings here.
+fn menu_texts(text: Text) -> Translations {
+    match text {
+        Text::ReadKeyboard => (
+            "Also read AULA L99 keyboard (05AC:024F)",
+            "Читать также клавиатуру AULA L99 (05AC:024F)",
+            "Читати також клавіатуру AULA L99 (05AC:024F)",
+        ),
+        Text::ReadEvery => (
+            "Read every {seconds} seconds",
+            "Опрашивать каждые {seconds} с",
+            "Опитувати кожні {seconds} с",
+        ),
+        Text::StartWithWindows => (
+            "Start with Windows",
+            "Запускать вместе с Windows",
+            "Запускати разом із Windows",
+        ),
+        Text::LanguageMenu => ("Language", "Язык", "Мова"),
+        Text::Automatic => ("Automatic", "Автоматически", "Автоматично"),
+        Text::Refresh => ("Refresh now", "Обновить сейчас", "Оновити зараз"),
+        Text::Quit => ("Exit", "Выход", "Вихід"),
+        Text::Experiment => ("experiment", "эксперимент", "експеримент"),
+        _ => ("", "", ""),
+    }
+}
+
+/// The text in the given language.
+pub fn text(language: Language, text: Text) -> &'static str {
+    // Every text is named here, so a new one cannot be forgotten.
+    let (english, russian, ukrainian) = match text {
+        Text::Title
+        | Text::NothingFound
+        | Text::Problem
+        | Text::Reading
+        | Text::LastKnown
+        | Text::NoValueYet
+        | Text::Unplugged => state_texts(text),
+        Text::LowBattery
+        | Text::ReceiverDisconnected
+        | Text::SaveFailed
+        | Text::KeyboardReturns
+        | Text::ProgramName => notice_texts(text),
+        Text::ReadKeyboard
+        | Text::ReadEvery
+        | Text::StartWithWindows
+        | Text::LanguageMenu
+        | Text::Automatic
+        | Text::Refresh
+        | Text::Quit
+        | Text::Experiment => menu_texts(text),
+    };
+    match language {
+        Language::English => english,
+        Language::Russian => russian,
+        Language::Ukrainian => ukrainian,
+    }
+}
+
+/// The text with its `{percent}` or `{seconds}` place filled in.
+pub fn with_number(language: Language, key: Text, number: u32) -> String {
+    let number = number.to_string();
+    let template = text(language, key);
+    template
+        .replace("{percent}", &number)
+        .replace("{seconds}", &number)
+}
