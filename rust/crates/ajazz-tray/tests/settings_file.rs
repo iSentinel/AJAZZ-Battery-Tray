@@ -2,7 +2,7 @@
 //! menu requests together.
 
 use ajazz_core::screen::ScreenMode;
-use ajazz_tray::notice::{clock_result, save_failed, ComesBack};
+use ajazz_tray::notice::{clock_result, report_result, save_failed, ComesBack};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
@@ -31,6 +31,7 @@ fn plain(settings: Settings) -> Wake {
     Wake {
         settings,
         sync_clock: false,
+        save_report: false,
     }
 }
 
@@ -132,6 +133,7 @@ fn several_clock_requests_give_one_clock_update() {
     let expected = Wake {
         settings: keyboard(true),
         sync_clock: true,
+        save_report: false,
     };
     assert_eq!(next, Some(expected));
     assert!(requests.try_recv().is_err());
@@ -228,4 +230,31 @@ fn a_failed_save_warns_when_the_dock_screen_choice_would_come_back() {
         ComesBack::after(screen(off), screen(low)),
         ComesBack::default()
     );
+}
+
+#[test]
+fn several_report_requests_give_one_report() {
+    let (menu, requests) = channel();
+    menu.send(Request::SaveReport).unwrap();
+    menu.send(Request::SaveReport).unwrap();
+    let next = wait_for_settings(&requests, Duration::from_secs(60), keyboard(false));
+    let expected = Wake {
+        settings: keyboard(false),
+        sync_clock: false,
+        save_report: true,
+    };
+    assert_eq!(next, Some(expected));
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn the_report_result_names_the_file_or_says_it_failed() {
+    let saved = report_result(Some("C:\\Users\\me\\report.txt"), Language::English);
+    assert_eq!(
+        saved.body,
+        "Diagnostic report saved: C:\\Users\\me\\report.txt"
+    );
+    let failed = report_result(None, Language::Russian);
+    assert_eq!(failed.body, "Не удалось сохранить отчёт диагностики.");
+    assert_eq!(saved.title, failed.title);
 }

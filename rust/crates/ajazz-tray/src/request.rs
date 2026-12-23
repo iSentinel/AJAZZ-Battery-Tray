@@ -13,6 +13,8 @@ pub enum Request {
     Apply(Settings),
     /// Set the clock on the dock screen now, then read.
     SyncClock,
+    /// Save the diagnostic report now, then read.
+    SaveReport,
 }
 
 /// What the worker should do next.
@@ -22,6 +24,8 @@ pub struct Wake {
     pub settings: Settings,
     /// True when the user asked to set the dock clock now.
     pub sync_clock: bool,
+    /// True when the user asked for the diagnostic report.
+    pub save_report: bool,
 }
 
 /// Wait until it is time to read the battery again: when `interval` has
@@ -32,7 +36,8 @@ pub struct Wake {
 /// newest settings count. So when the user turns the keyboard on and off
 /// again while a slow reading is still running, the next reading uses
 /// "off" and the outdated "on" never causes a keyboard query. Several
-/// "set the clock now" clicks give one clock message.
+/// "set the clock now" clicks give one clock message, and several
+/// "save the report" clicks give one report.
 pub fn wait_for_settings(
     requests: &Receiver<Request>,
     interval: Duration,
@@ -41,6 +46,7 @@ pub fn wait_for_settings(
     let mut wake = Wake {
         settings: current,
         sync_clock: false,
+        save_report: false,
     };
     let first = match requests.recv_timeout(interval) {
         Ok(request) => request,
@@ -51,6 +57,7 @@ pub fn wait_for_settings(
         match request {
             Request::Apply(chosen) => wake.settings = chosen,
             Request::SyncClock => wake.sync_clock = true,
+            Request::SaveReport => wake.save_report = true,
             Request::Refresh => {}
         }
     }
