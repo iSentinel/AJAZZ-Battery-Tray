@@ -12,7 +12,8 @@ work once PR 406 is merged.
 | Crate | What it does |
 | --- | --- |
 | [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Module `aula_l99` does the same for the AULA L99 dongle and builds its single approved battery query. Read-only: it never opens a device and never sends a command. |
-| [`ajazz-cli`](crates/ajazz-cli) | Offline `ajazz` tool: `decode` one saved reply or `replay` a file of saved replies, with `--help` and stable exit codes. No device access. |
+| [`ajazz-hid`](crates/ajazz-hid) | The only crate that touches hardware. Lists HID interfaces and sends the one approved battery status request through `hidapi` (Windows HID, macOS IOKit, Linux hidraw). Every outgoing report is checked first; paths and serial numbers stay inside. |
+| [`ajazz-cli`](crates/ajazz-cli) | `ajazz` tool: `list` and `battery` for real devices, `decode` and `replay` for saved replies, with `--help` and stable exit codes. See its [README](crates/ajazz-cli/README.md) for download and test steps. |
 
 The decoder follows the Windows parser
 (`src/AjazzBatteryTray/BatteryReportParser.cs`) exactly, including the
@@ -22,9 +23,10 @@ the same [shared fixture files](../protocol/fixtures/README.md).
 
 ## Requirements
 
+- On Linux: `sudo apt install libudev-dev` (needed by `hidapi`).
 - Rust through `rustup` (<https://rustup.rs>). The version is pinned in
   `rust-toolchain.toml` (1.97.0); `rustup` installs it on first use.
-- No device is needed. All tests are offline.
+- No device is needed for the tests: hardware is replaced by a fake.
 
 ## Commands
 
@@ -64,13 +66,19 @@ crate can be compared with the Windows parser; see the blocker below.
 ## Rules for this folder
 
 - No device I/O, unsafe code or new HID commands in `ajazz-protocol`.
+- Device I/O lives only in `ajazz-hid`. It may send only requests that
+  `ajazz_protocol::apex_request::is_approved_request` accepts (today: the
+  battery status request). A new command needs its own reviewed change.
+- No crate here uses `unsafe`; the operating system calls are inside the
+  `hidapi` dependency.
 - The decoder has no runtime dependencies. Tests may use `serde_json`
   to read the fixture file. `Cargo.lock` is committed so builds repeat.
 - A change in decoding behaviour must change the fixture file first and
   pass in both Rust and C#.
 - CI runs the same three checks in `.github/workflows/test-rust.yml` when
-  `rust/` or `fixtures/` change. It is an offline check only, not a
-  release gate, and builds nothing that ships.
+  `rust/` or `protocol/fixtures/` change, then builds test copies of
+  `ajazz` for Windows x64 and Intel macOS (minimum 10.13, checked in the
+  binary). These are run artifacts for hardware testing, not a release.
 
 ## Known differences found so far
 

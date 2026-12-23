@@ -1,0 +1,268 @@
+//! HID access for the AJAZZ APEX dock.
+//!
+//! This crate is the only place that touches hardware. It can do two
+//! things:
+//!
+//! 1. list HID interfaces (vendor and product ID, usage, product name);
+//! 2. send the single approved "battery status" request to the dock's
+//!    command interface and read the reply.
+//!
+//! Every outgoing report is checked with
+//! [`ajazz_protocol::apex_request::is_approved_request`] twice: in
+//! [`query_battery`], and again at the last step before the operating
+//! system by [`ApprovedOnly`], which wraps every device the real backend
+//! hands out. The real backend also refuses to open anything that is not
+//! a battery interface ([`check_endpoint`]). So no other command can
+//! reach a device through this crate, even by calling the device
+//! directly. Serial numbers
+//! and device paths are never returned to callers.
+//!
+//! The battery logic ([`query_battery`]) works on the small
+//! [`FeatureDevice`] trait, so it is tested with a fake device and needs
+//! no hardware. [`system::SystemHid`] is the real implementation.
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod system;
+
+use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
+use ajazz_protocol::{decode_feature_report, BatteryReading, Rejection};
+use std::fmt;
+use std::time::Duration;
+
+/// USB vendor ID of AJAZZ APEX docks and mice.
+pub const VENDOR_ID: u16 = 0x3151;
+/// Product ID of the 2.4 GHz / 8K dock.
+pub const DOCK_PRODUCT_ID: u16 = 0x5007;
+/// Product ID of an AJ159 / AJ179 APEX mouse plugged in with a cable.
+pub const CABLE_PRODUCT_ID: u16 = 0x4026;
+/// Vendor usage page of the command interface.
+pub const COMMAND_USAGE_PAGE: u16 = 0xFFFF;
+/// Usage of the command interface inside that page.
+pub const COMMAND_USAGE: u16 = 0x02;
+
+/// Request sizes to try, as the existing apps do.
+const REQUEST_LENGTHS: [usize; 2] = [65, 67];
+/// Report IDs to read the reply with: `05` first, then the unnumbered `00`.
+const REPLY_REPORT_IDS: [u8; 2] = [0x05, 0x00];
+/// Pause between the request and reading the reply.
+const REPLY_DELAY: Duration = Duration::from_millis(30);
+
+/// One HID interface as the operating system describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceInfo {
+    /// Position in the listing; pass it to [`HidBackend::open`].
+    pub position: usize,
+    /// USB vendor ID.
+    pub vendor_id: u16,
+    /// USB product ID.
+    pub product_id: u16,
+    /// HID usage page of this interface (0 when the system does not say).
+    pub usage_page: u16,
+    /// HID usage of this interface (0 when the system does not say).
+    pub usage: u16,
+    /// USB interface number, or -1 when the system does not say.
+    pub interface_number: i32,
+    /// Product name reported by the device, if any.
+    pub product: Option<String>,
+}
+
+impl InterfaceInfo {
+    /// How a supported product is connected, or `None` for other products.
+    pub fn connection(&self) -> Option<&'static str> {
+        match (self.vendor_id, self.product_id) {
+            (VENDOR_ID, DOCK_PRODUCT_ID) => Some("2.4 GHz dock"),
+            (VENDOR_ID, CABLE_PRODUCT_ID) => Some("USB cable"),
+            _ => None,
+        }
+    }
+
+    /// True for the command interface that answers the battery request.
+    pub fn is_battery_endpoint(&self) -> bool {
+        self.connection().is_some()
+            && self.usage_page == COMMAND_USAGE_PAGE
+            && self.usage == COMMAND_USAGE
+    }
+}
+
+/// Why a HID operation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HidError {
+    /// The report is not the approved battery request; nothing was sent.
+    NotApproved,
+    /// The interface is not a supported battery interface; not opened.
+    UnsupportedEndpoint,
+    /// The operating system or the device reported an error.
+    System(String),
+}
+
+impl fmt::Display for HidError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotApproved => f.write_str("request is not approved; nothing was sent"),
+            Self::UnsupportedEndpoint => {
+                f.write_str("not a supported battery interface; it was not opened")
+            }
+            Self::System(message) => write!(f, "HID error: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for HidError {}
+
+/// An open HID interface that can exchange feature reports.
+pub trait FeatureDevice {
+    /// Send one feature report. Byte 0 is the report ID.
+    fn send_feature(&mut self, report: &[u8]) -> Result<(), HidError>;
+    /// Read the feature report with the given ID into a buffer of
+    /// `length` bytes and return the bytes the device gave back.
+    fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError>;
+}
+
+/// A source of HID interfaces: the real system or a test fake.
+pub trait HidBackend {
+    /// List every HID interface the system shows.
+    fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError>;
+    /// Open the interface at `position` of the latest listing.
+    fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError>;
+}
+
+/// Allow opening only a supported battery interface.
+///
+/// The real backend calls this before it opens anything, so keyboards,
+/// other vendors' devices and the other interfaces of a dock can never
+/// be opened through this crate.
+pub fn check_endpoint(info: &InterfaceInfo) -> Result<(), HidError> {
+    if info.is_battery_endpoint() {
+        Ok(())
+    } else {
+        Err(HidError::UnsupportedEndpoint)
+    }
+}
+
+/// A device wrapper that lets only the approved battery request through.
+///
+/// It sits directly in front of the operating system calls, so the rule
+/// holds for every caller, not only for [`query_battery`].
+pub struct ApprovedOnly<D>(D);
+
+impl<D> ApprovedOnly<D> {
+    /// Wrap a device.
+    pub fn new(device: D) -> Self {
+        Self(device)
+    }
+}
+
+impl<D: FeatureDevice> FeatureDevice for ApprovedOnly<D> {
+    fn send_feature(&mut self, report: &[u8]) -> Result<(), HidError> {
+        if !is_approved_request(report) {
+            return Err(HidError::NotApproved);
+        }
+        self.0.send_feature(report)
+    }
+
+    fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
+        self.0.get_feature(report_id, length)
+    }
+}
+
+/// What happened when one reply was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadOutcome {
+    /// A reply arrived and was decoded (accepted or rejected).
+    Decoded {
+        /// Reply bytes in the common layout, report ID first.
+        reply: Vec<u8>,
+        /// Decoder result for those bytes.
+        result: Result<BatteryReading, Rejection>,
+    },
+    /// The request or the read failed.
+    Failed(HidError),
+}
+
+/// One request/read step of a battery query, kept for diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attempt {
+    /// Total size of the request that was sent.
+    pub request_length: usize,
+    /// Report ID the reply was read with.
+    pub report_id: u8,
+    /// What came back.
+    pub outcome: ReadOutcome,
+}
+
+impl Attempt {
+    /// The trusted reading of this attempt, if it produced one.
+    pub fn trusted(&self) -> Option<BatteryReading> {
+        match &self.outcome {
+            ReadOutcome::Decoded {
+                result: Ok(reading),
+                ..
+            } if reading.is_trusted() => Some(*reading),
+            _ => None,
+        }
+    }
+}
+
+/// Send a report only when it is the approved battery request.
+fn send_approved(device: &mut dyn FeatureDevice, report: &[u8]) -> Result<(), HidError> {
+    if !is_approved_request(report) {
+        return Err(HidError::NotApproved);
+    }
+    device.send_feature(report)
+}
+
+/// Read one reply and decode it.
+fn read_reply(device: &mut dyn FeatureDevice, report_id: u8, length: usize) -> ReadOutcome {
+    match device.get_feature(report_id, length) {
+        Ok(raw) => {
+            let reply = frame_reply(report_id, &raw);
+            let result = decode_feature_report(&reply);
+            ReadOutcome::Decoded { reply, result }
+        }
+        Err(error) => ReadOutcome::Failed(error),
+    }
+}
+
+/// Ask an open dock interface for the battery level.
+///
+/// Sends the approved request (65 bytes, then 67), waits 30 ms through
+/// `wait`, and reads the reply as report `05` and then `00`. Stops at the
+/// first trusted value. Every step is returned so callers can show why no
+/// value was found. Nothing but the battery request is ever sent.
+pub fn query_battery(device: &mut dyn FeatureDevice, wait: &dyn Fn(Duration)) -> Vec<Attempt> {
+    let mut attempts = Vec::new();
+    for request_length in REQUEST_LENGTHS {
+        let Some(request) = battery_request(request_length) else {
+            continue;
+        };
+        if let Err(error) = send_approved(device, &request) {
+            let outcome = ReadOutcome::Failed(error);
+            attempts.push(Attempt {
+                request_length,
+                report_id: 0,
+                outcome,
+            });
+            continue;
+        }
+        wait(REPLY_DELAY);
+        for report_id in REPLY_REPORT_IDS {
+            let outcome = read_reply(device, report_id, request_length);
+            attempts.push(Attempt {
+                request_length,
+                report_id,
+                outcome,
+            });
+            if attempts.last().and_then(Attempt::trusted).is_some() {
+                return attempts;
+            }
+        }
+    }
+    attempts
+}
+
+/// The first trusted reading among the attempts, if any.
+pub fn trusted_reading(attempts: &[Attempt]) -> Option<BatteryReading> {
+    attempts.iter().find_map(Attempt::trusted)
+}

@@ -1,0 +1,13 @@
+[package]
+name = "ajazz-hid"
+description = "HID access for the AJAZZ APEX dock: list interfaces and send the one approved battery request."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ajazz-protocol = { path = "../ajazz-protocol" }
+# Thin wrapper over the operating system HID interface (Windows HID,
+# macOS IOKit, Linux hidraw). The only crate here that talks to hardware.
+hidapi = "2.6"

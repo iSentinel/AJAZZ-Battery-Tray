@@ -2,10 +2,16 @@
 # Nothing in the shipped Windows, macOS or Linux apps depends on it.
 [workspace]
 resolver = "2"
-members = ["crates/ajazz-protocol", "crates/ajazz-cli"]
+members = ["crates/ajazz-protocol", "crates/ajazz-hid", "crates/ajazz-cli"]
 
 [workspace.package]
 version = "0.0.1"
 edition = "2021"
 license = "MIT"
 publish = false
+
+# Small, self-contained test builds of the `ajazz` tool.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

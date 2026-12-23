@@ -1,3 +1,18 @@
+# Resume — Rust reads the real dock: ajazz list / battery
+
+- New crate rust/crates/ajazz-hid (hidapi): lists HID interfaces and
+  sends only the approved F7 battery request (65 then 67 bytes, 30 ms,
+  read as report 05 then 00), same steps as the tray apps. macOS replies
+  without the report ID are reframed (apex_request::frame_reply).
+- `ajazz list [--all]` shows VID:PID, usage and name (no serial/path);
+  `ajazz battery [--verbose]` prints the level and each reply. Exit 4 =
+  no supported receiver. Supported: 3151:5007 dock, 3151:4026 cable.
+- CI builds test binaries: Windows x64 (static CRT) and Intel macOS
+  with minimum 10.13 verified by otool. Artifacts only, no release.
+- NOT_RUN on hardware: Windows, High Sierra and modern macOS reads all
+  need an owner run. `list --all` output is the way to find the IDs of
+  the blue and orange AJ159 that the current apps do not see.
+
 # Resume — S1 offline CLI (ajazz decode / replay)
 
 - New crate rust/crates/ajazz-cli, binary `ajazz`: `decode` one saved
