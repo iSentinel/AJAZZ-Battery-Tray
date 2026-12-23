@@ -23,6 +23,9 @@
     <Compile Include="../../src/AjazzBatteryTray/LocalArtifactVerifier.cs" Link="LocalArtifactVerifier.cs" />
     <Compile Include="../../src/AjazzBatteryTray/UpdateClient.cs" Link="UpdateClient.cs" />
     <Compile Include="../../src/AjazzBatteryTray/UpdateRequestGate.cs" Link="UpdateRequestGate.cs" />
+    <Compile Include="../../src/AjazzBatteryTray/UpdateInstaller.cs" Link="UpdateInstaller.cs" />
+    <Compile Include="../../src/AjazzBatteryTray/PortableUpdate.cs" Link="PortableUpdate.cs" />
+    <Compile Include="../../src/AjazzBatteryTray/DurableFile.cs" Link="DurableFile.cs" />
     <Compile Include="../../src/AjazzBatteryTray/ApexProtocolMatrix.cs" Link="ApexProtocolMatrix.cs" />
     <Compile Include="../../src/AjazzBatteryTray/BatteryReportParser.cs"
              Link="BatteryReportParser.cs" />

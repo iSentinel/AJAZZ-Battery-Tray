@@ -8,6 +8,9 @@ on:
       - 'tests/**'
       - 'protocol/fixtures/**'
       - 'tools/Measure-TrayResources.ps1'
+      - 'tools/Test-WindowsUpdate.ps1'
+      - 'tools/Assert-NoTestHooks.ps1'
+      - 'installer/**'
       - '.github/workflows/build.yml'
   pull_request:
   workflow_dispatch:
@@ -58,6 +61,45 @@ jobs:
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
             -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+      - name: Test updating from an older build, with rollback
+        shell: pwsh
+        # A hang must end as a normal failure with its log, not hold the runner.
+        timeout-minutes: 25
+        run: |
+          # Two test builds that contain the update test commands
+          # (-p:UpdateSelfTest=true): an older copy to upgrade from and a
+          # copy of the current version. Nothing is published.
+          $ErrorActionPreference = 'Stop'
+          dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=false `
+            -p:DebugType=None -p:UpdateSelfTest=true -p:Version=0.0.1-beta.1 -o dist/old
+          if ($LASTEXITCODE -ne 0) { throw 'Old publish failed' }
+          dotnet publish src/AjazzBatteryTray/AjazzBatteryTray.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:PublishTrimmed=false `
+            -p:DebugType=None -p:UpdateSelfTest=true -o dist/test-new
+          if ($LASTEXITCODE -ne 0) { throw 'Test publish failed' }
+          # The release EXE must not contain the test commands.
+          ./tools/Assert-NoTestHooks.ps1 dist/test-new/AJAZZBatteryTray.exe -Expected
+          ./tools/Assert-NoTestHooks.ps1 dist/app/AJAZZBatteryTray.exe
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+                    "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc 'installer\AJAZZBatteryTray.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'New setup compilation failed' }
+          $oldDir = (Resolve-Path 'dist/old').Path
+          & $iscc "/DAppVersion=0.0.1-beta.1" "/DAppSourceDir=$oldDir" '/Fold-setup' 'installer\AJAZZBatteryTray.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Old setup compilation failed' }
+          ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
+            -NewExe dist/test-new/AJAZZBatteryTray.exe `
+            -OldSetup dist/installer/old-setup.exe `
+            -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
       - name: Verify opt-in Windows HID diagnostic watchdog
         shell: pwsh
         run: |

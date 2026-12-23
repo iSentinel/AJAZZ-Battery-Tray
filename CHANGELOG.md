@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — automatic updates from GitHub
+- Windows and macOS: check GitHub releases about a minute after start and
+  daily, download the new version, verify its SHA-256 file and install it
+  after the user agrees to restart.
+- Windows: installed copies update through a silent setup that restarts the
+  tray; portable copies replace their own EXE. Checks are on by default, and
+  beta builds follow the beta channel by default.
+- macOS: new **Check for updates...** menu item and **Automatically check
+  for updates** setting; the release tag is stored in Info.plist. The
+  checksum file of each release is signed with the project's release key,
+  and the app installs only a release with a valid signature.
+
 ## Unreleased — mouse model on Windows
 - Windows: name the mouse behind the 8K dock from its own identity answer
   (AJ159 APEX model 06DB, AJ179 APEX model 073C) instead of showing

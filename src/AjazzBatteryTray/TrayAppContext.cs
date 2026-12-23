@@ -774,7 +774,7 @@ public sealed class TrayAppContext : ApplicationContext
         enabled.Click += (_, _) =>
         {
             bool next = !_settings.AutomaticUpdateChecks;
-            if (next && MessageBox.Show(UiText.Get("Allow daily GitHub release checks? No files will be downloaded."),
+            if (next && MessageBox.Show(UiText.Get("Allow daily GitHub release checks? A new version is downloaded and verified, and installed only after you agree to restart."),
                 UiText.Get("Update preferences"), MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             SaveUpdatePreferences(next, _settings.ExperimentalUpdateChannel);
@@ -866,6 +866,8 @@ public sealed class TrayAppContext : ApplicationContext
         {
             using var dialog = new UpdateCheckForm(_settings.ExperimentalUpdateChannel);
             dialog.ShowDialog();
+            // The update installer takes over; close the tray so files can be replaced.
+            if (dialog.RestartRequested) ExitThread();
         }
         finally
         {
@@ -905,14 +907,38 @@ public sealed class TrayAppContext : ApplicationContext
                 _settings.NotificationsEnabled ? candidate?.Version : null, Environment.TickCount64);
             ArmUpdateTimer();
             if (notify && !_closing && _settings.NotificationsEnabled && candidate is not null)
+                await OfferAutomaticUpdateAsync(candidate.Tag);
+        }
+    }
+
+    /// <summary>
+    /// Download a release found by the daily check and offer to restart.
+    /// Failures only show a short notice; battery monitoring keeps running.
+    /// </summary>
+    private async Task OfferAutomaticUpdateAsync(string tag)
+    {
+        // Block a second automatic or manual check while this one is active.
+        _automaticUpdateBusy = true;
+        StopUpdateTimer();
+        try
+        {
+            if (await UpdateRestartPrompt.DownloadAndAskAsync(tag, CancellationToken.None) && !_closing)
+                ExitThread();
+        }
+        catch (Exception error)
+        {
+            FileLog.Write("WARN", "Automatic update download failed", error);
+            try
             {
-                try
-                {
-                    _tray.ShowBalloonTip(5000, "AJAZZ Battery Tray",
-                        UiText.Format("Update available: {0}", candidate.Tag), ToolTipIcon.Info);
-                }
-                catch (Exception) { /* Notification failure must not disrupt the tray. */ }
+                _tray.ShowBalloonTip(5000, "AJAZZ Battery Tray",
+                    UiText.Format("Update available: {0}", tag), ToolTipIcon.Info);
             }
+            catch (Exception) { /* Notification failure must not disrupt the tray. */ }
+        }
+        finally
+        {
+            _automaticUpdateBusy = false;
+            ArmUpdateTimer();
         }
     }
 

@@ -240,6 +240,7 @@ final class TrayController: NSObject, NSApplicationDelegate {
     private var intervalItems = [NSMenuItem]()
     private var displayedStatus = ApexBattery.Status.unavailable
     private var lastClockSent: Bool?
+    private let updater = AppUpdater()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -249,6 +250,7 @@ final class TrayController: NSObject, NSApplicationDelegate {
         buildStatusMenu()
         configureTimer()
         refresh()
+        updater.schedule()
     }
 
     private func command(_ key: String, _ action: Selector) -> NSMenuItem {
@@ -285,6 +287,7 @@ final class TrayController: NSObject, NSApplicationDelegate {
                                      action: nil, keyEquivalent: "")
         diagnostics.submenu = buildDiagnosticsMenu()
         statusMenu.addItem(diagnostics)
+        statusMenu.addItem(command("Check for updates...", #selector(checkForUpdates)))
         statusMenu.addItem(.separator())
         statusMenu.addItem(command("Quit AJAZZ Battery Tray", #selector(quit)))
         statusItem.menu = statusMenu
@@ -322,6 +325,10 @@ final class TrayController: NSObject, NSApplicationDelegate {
         menu.addItem(startup)
         menu.addItem(command("Open Login Items settings...",
                               #selector(openLoginItemsSettings)))
+        let updates = command("Automatically check for updates",
+                              #selector(toggleAutomaticUpdates(_:)))
+        updates.state = updater.automaticChecks ? .on : .off
+        menu.addItem(updates)
         menu.addItem(.separator())
         let language = NSMenuItem(title: AppText.text("Language"),
                                   action: nil, keyEquivalent: "")
@@ -642,7 +649,113 @@ final class TrayController: NSObject, NSApplicationDelegate {
         refreshStartupMenu()
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func checkForUpdates() {
+        updater.check(manual: true)
+    }
+
+    @objc private func toggleAutomaticUpdates(_ sender: NSMenuItem) {
+        updater.automaticChecks.toggle()
+        sender.state = updater.automaticChecks ? .on : .off
+    }
+
+        @objc private func quit() { NSApp.terminate(nil) }
+}
+
+/// Run ssh-keygen quietly for the signature self-test; true on success.
+func runKeygen(_ arguments: [String]) -> Bool {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh-keygen")
+    process.arguments = ["-q"] + arguments
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    guard (try? process.run()) != nil else { return false }
+    process.waitUntilExit()
+    return process.terminationStatus == 0
+}
+
+/// Self-test of the release signature check with throw-away keys made in
+/// a temporary folder: a signed file passes; a changed file and a file
+/// signed by a key that is not listed are refused.
+func signatureSelfTest() -> Bool {
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ajazz-signature-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let key = folder.appendingPathComponent("key")
+    let other = folder.appendingPathComponent("other")
+    let file = folder.appendingPathComponent("sums")
+    let signature = file.appendingPathExtension("sig")
+    let signers = folder.appendingPathComponent("signers")
+    func sign(with signingKey: URL) -> Bool {
+        try? FileManager.default.removeItem(at: signature)
+        return runKeygen(["-Y", "sign", "-f", signingKey.path, "-n", "ajazz-release", file.path])
+    }
+    func accepted() -> Bool {
+        AppUpdater.signatureIsValid(file: file, signature: signature, signers: signers)
+    }
+    guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+          (try? Data("abc  file.zip\n".utf8).write(to: file)) != nil,
+          runKeygen(["-t", "ed25519", "-N", "", "-f", key.path]),
+          runKeygen(["-t", "ed25519", "-N", "", "-f", other.path]),
+          let publicKey = try? String(contentsOf: key.appendingPathExtension("pub"), encoding: .utf8),
+          (try? Data("ajazz-release namespaces=\"ajazz-release\" \(publicKey)".utf8)
+            .write(to: signers)) != nil,
+          sign(with: key) else { return false }
+    let signedAccepted = accepted()
+    try? Data("changed  file.zip\n".utf8).write(to: file)
+    let changedRefused = !accepted()
+    let foreignRefused = sign(with: other) && !accepted()
+    return signedAccepted && changedRefused && foreignRefused
+}
+
+/// Open a local TCP port that accepts connections but never answers, for
+/// the cancellation self-test. Returns the socket and its port number.
+func silentLocalServer() -> (socket: Int32, port: UInt16)? {
+    let server = socket(AF_INET, SOCK_STREAM, 0)
+    guard server >= 0 else { return nil }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    address.sin_port = 0  // any free port
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let ready = withUnsafeMutablePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { generic in
+            bind(server, generic, length) == 0 && listen(server, 4) == 0 &&
+                getsockname(server, generic, &length) == 0
+        }
+    }
+    guard ready else {
+        close(server)
+        return nil
+    }
+    return (server, UInt16(bigEndian: address.sin_port))
+}
+
+/// Carries the error of the background download in the cancellation self-test.
+final class ErrorBox: @unchecked Sendable {
+    var error: Error?
+}
+
+/// Self-test: turning automatic checks off must stop a download that is
+/// running (the local server never answers, so only cancelling ends it),
+/// and a cancelled check must not start another download.
+func cancellationSelfTest() -> Bool {
+    guard let server = silentLocalServer() else { return false }
+    defer { close(server.socket) }
+    let address = "http://127.0.0.1:\(server.port)/"
+    let token = CheckToken()
+    let box = ErrorBox()
+    let finished = DispatchSemaphore(value: 0)
+    DispatchQueue.global().async {
+        do { _ = try AppUpdater.download(address, limit: 1024, token: token) } catch { box.error = error }
+        finished.signal()
+    }
+    Thread.sleep(forTimeInterval: 0.5)
+    token.cancel()
+    let stopped = finished.wait(timeout: .now() + 5) == .success &&
+        (box.error as? AppUpdater.UpdateError) == .cancelled
+    let nothingNew = (try? AppUpdater.download(address, limit: 1024, token: token)) == nil
+    return stopped && nothingNew
 }
 
 if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-h") {
@@ -762,7 +875,27 @@ if CommandLine.arguments.contains("--help") || CommandLine.arguments.contains("-
         BluetoothBatteryPayload.likelyAjazz("AJ179 APEX") &&
         BluetoothBatteryPayload.likelyAjazz("Ajazz mouse") &&
         !BluetoothBatteryPayload.likelyAjazz("Keyboard")
-    let valid = localizationValid && bluetoothValid && alertTests &&
+    // Update rules: version order, channel choice and checksum format.
+    func entry(_ tag: String, draft: Bool = false, pre: Bool = false) -> UpdateRules.Entry {
+        UpdateRules.Entry(tag_name: tag, draft: draft, prerelease: pre)
+    }
+    let beta60 = ReleaseTag("v0.3.0-beta.60")!
+    let stable = ReleaseTag("v0.3.0")!
+    let releases = [entry("v0.3.0-beta.61"), entry("v0.3.0-beta.70", draft: true),
+                    entry("v0.3.0-beta.61-diag.1", pre: true), entry("v0.2.9")]
+    let zipHash = UpdateRules.sha256(Data("abc".utf8))
+    let updateValid = beta60 < ReleaseTag("v0.3.0-beta.61")! &&
+        ReleaseTag("v0.3.0-beta.9")! < ReleaseTag("v0.3.0-beta.10")! &&
+        beta60 < stable && ReleaseTag("../evil") == nil &&
+        UpdateRules.newest(installed: beta60, entries: releases) == "v0.3.0-beta.61" &&
+        UpdateRules.newest(installed: stable, entries: releases) == nil &&
+        zipHash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" &&
+        UpdateRules.expectedHash(manifest: "\(zipHash)  \(UpdateRules.zipName)\n",
+                                 fileName: UpdateRules.zipName) == zipHash &&
+        UpdateRules.expectedHash(manifest: "\(zipHash)  other.zip",
+                                 fileName: UpdateRules.zipName) == nil &&
+        signatureSelfTest() && cancellationSelfTest()
+    let valid = localizationValid && bluetoothValid && alertTests && updateValid &&
                 selectedTests && jumpTests &&
                 chartValid && historyValid &&
                 clockValid && guardValid &&

@@ -1390,6 +1390,375 @@ Check("Update rejects wrong artifact or additional entries",
 Check("Update rejects unsafe artifact names", !VerifyUpdate($"{updateHash}  ../x.exe", "../x.exe"));
 Check("Update rejects malformed hash", !VerifyUpdate($"not-a-hash  {updateName}"));
 
+// Update installer: fixed download addresses and trusted hosts only.
+Check("Update download address uses fixed repository",
+    UpdateInstaller.DownloadUri("v0.3.0-beta.61", "AJAZZBatteryTray-win-x64.exe").ToString() ==
+    "https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/download/v0.3.0-beta.61/AJAZZBatteryTray-win-x64.exe");
+bool RejectsTag(string tag)
+{
+    try { UpdateInstaller.DownloadUri(tag, "x.exe"); return false; }
+    catch (InvalidDataException) { return true; }
+}
+Check("Update download rejects unsupported tags", RejectsTag("../evil") && RejectsTag("v1.0.0-diag.1"));
+Check("Update download accepts GitHub hosts over HTTPS",
+    UpdateInstaller.IsTrustedDownloadHost(new Uri("https://github.com/a")) &&
+    UpdateInstaller.IsTrustedDownloadHost(new Uri("https://objects.githubusercontent.com/a")) &&
+    UpdateInstaller.IsTrustedDownloadHost(new Uri("https://release-assets.githubusercontent.com/a")));
+Check("Update download rejects other hosts and plain HTTP",
+    !UpdateInstaller.IsTrustedDownloadHost(new Uri("http://github.com/a")) &&
+    !UpdateInstaller.IsTrustedDownloadHost(new Uri("https://github.com.example.org/a")) &&
+    !UpdateInstaller.IsTrustedDownloadHost(null));
+Check("Update picks setup file for installed copy and EXE for portable copy",
+    UpdateInstaller.ArtifactName(true) == LocalArtifactVerifier.SetupName &&
+    UpdateInstaller.ArtifactName(false) == LocalArtifactVerifier.PortableName);
+{
+    string folder = Path.Combine(Path.GetTempPath(), "ajazz-update-test-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    string exe = Path.Combine(folder, "AJAZZBatteryTray.exe");
+    bool portable = !UpdateInstaller.IsInstalledCopy(exe);
+    File.WriteAllText(Path.Combine(folder, "unins000.exe"), "");
+    bool installed = UpdateInstaller.IsInstalledCopy(exe);
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old");
+    UpdateInstaller.RemoveLeftover(exe);
+    bool leftoverRemoved = !File.Exists(exe + UpdateInstaller.LeftoverSuffix);
+    Directory.Delete(folder, true);
+    Check("Update detects installed copy by its uninstaller", portable && installed);
+    Check("Update removes the old portable file", leftoverRemoved);
+}
+
+// Update installer: check the file again before use, replace the portable
+// EXE only from the helper, and repair every interrupted state.
+{
+    string folder = Path.Combine(Path.GetTempPath(), "ajazz-apply-test-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    string exe = Path.Combine(folder, "AJAZZBatteryTray.exe");
+    string artifact = Path.Combine(folder, "AJAZZBatteryTray-win-x64.exe");
+    byte[] newBytes = System.Text.Encoding.UTF8.GetBytes("new version");
+    byte[] hash = System.Security.Cryptography.SHA256.HashData(newBytes);
+    var update = new UpdateInstaller.PreparedUpdate("v9.0.0", artifact, false, hash);
+    string Read(string suffix) => File.Exists(exe + suffix) ? File.ReadAllText(exe + suffix) : "";
+    bool Missing(string suffix) => !File.Exists(exe + suffix);
+    void Reset()
+    {
+        File.WriteAllText(exe, "old version");
+        File.WriteAllBytes(artifact, newBytes);
+        foreach (string suffix in new[] { UpdateInstaller.LeftoverSuffix, UpdateInstaller.PendingSuffix,
+                     UpdateInstaller.StagedSuffix, UpdateInstaller.FailedSuffix })
+            File.Delete(exe + suffix);
+    }
+    bool Throws(Action action)
+    {
+        try { action(); return false; }
+        catch (Exception) { return true; }
+    }
+    var noWait = new PortableUpdate.HelperWaits(processId => true, () => { });
+    var neverCloses = noWait with { WaitForExit = processId => false };
+    var busyLock = noWait with { LockTimeoutMilliseconds = 200 };
+    var started = new List<System.Diagnostics.ProcessStartInfo>();
+    System.Diagnostics.Process? Running(System.Diagnostics.ProcessStartInfo info)
+    {
+        started.Add(info);
+        // A started helper copy at once says it holds the helper lock.
+        if (info.ArgumentList.Count > 0 && info.ArgumentList[0].StartsWith("--finish-"))
+            PortableUpdate.SignalReady(info.FileName);
+        return System.Diagnostics.Process.GetCurrentProcess(); // never ends during the test
+    }
+    System.Diagnostics.Process? Crashing(System.Diagnostics.ProcessStartInfo info)
+    {
+        started.Add(info);
+        return null; // the started program ended at once
+    }
+
+    // The tray only stages the file and starts the helper; the EXE is untouched.
+    Reset();
+    started.Clear();
+    bool exits = UpdateInstaller.Apply(update, exe, Running);
+    Check("Update stages the new file and starts a helper copy, EXE unchanged",
+        exits && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
+        started.Count == 1 && started[0].ArgumentList[0] == PortableUpdate.FinishUpdateSwitch &&
+        started[0].ArgumentList[1] == exe && started[0].ArgumentList[3] == Convert.ToHexString(hash) &&
+        File.ReadAllText(started[0].FileName) == "old version");
+    File.Delete(started[0].FileName);
+    File.Delete(started[0].FileName + PortableUpdate.ReadySuffix);
+
+    Reset();
+    bool noHelper = Throws(() => UpdateInstaller.Apply(update, exe, Crashing));
+    Check("Update refuses when the helper does not start", noHelper && Read("") == "old version");
+
+    Reset();
+    File.WriteAllText(artifact, "replaced after check");
+    Check("Update file changed after verification is refused",
+        Throws(() => UpdateInstaller.Apply(update, exe, Running)) && Missing(UpdateInstaller.StagedSuffix));
+
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "older backup");
+    Check("Update never deletes an existing backup",
+        Throws(() => UpdateInstaller.Apply(update, exe, Running)) &&
+        Read(UpdateInstaller.LeftoverSuffix) == "older backup" && Read("") == "old version");
+
+    // Helper: the new version confirms its start by deleting the marker.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int confirmed = PortableUpdate.FinishUpdate(exe, 1, hash, info =>
+    {
+        started.Add(info);
+        bool replaced = Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" &&
+            !Missing(UpdateInstaller.PendingSuffix);
+        if (replaced) UpdateInstaller.RemoveLeftover(exe);
+        return System.Diagnostics.Process.GetCurrentProcess();
+    }, noWait);
+    Check("Update helper replaces the EXE in one step and keeps the backup until confirmed",
+        confirmed == 0 && Read("") == "new version" && Missing(UpdateInstaller.LeftoverSuffix) &&
+        Missing(UpdateInstaller.StagedSuffix) && started.Count == 1 &&
+        started[0].ArgumentList[0] == UpdateInstaller.AfterUpdateSwitch);
+
+    // Helper: the new version ends before confirming.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int failedStart = PortableUpdate.FinishUpdate(exe, 1, hash, Crashing, noWait);
+    Check("Update helper restores and restarts the old version after a failed start",
+        failedStart == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
+        started.Count == 2 && started[1].FileName == exe && started[1].ArgumentList.Count == 0);
+
+    // Helper: the replacement itself fails (here: the staged file is gone).
+    Reset();
+    started.Clear();
+    int notReplaced = PortableUpdate.FinishUpdate(exe, 1, hash, Running, noWait);
+    Check("Update helper keeps the old EXE when the replacement fails",
+        notReplaced == 1 && Read("") == "old version" && Missing(UpdateInstaller.LeftoverSuffix) &&
+        Missing(UpdateInstaller.PendingSuffix) && started.Count == 1 && started[0].ArgumentList.Count == 0);
+
+    // Helper: the staged file was changed after the tray checked it.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "other program");
+    started.Clear();
+    int changedStaged = PortableUpdate.FinishUpdate(exe, 1, hash, Running, noWait);
+    Check("Update helper refuses a staged file that was changed after the check",
+        changedStaged == 1 && Read("") == "old version" && Missing(UpdateInstaller.StagedSuffix) &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix));
+
+    // Helper: Windows cannot start the new file at all (not a valid program).
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int notStartable = PortableUpdate.FinishUpdate(exe, 1, hash, info =>
+    {
+        started.Add(info);
+        if (info.ArgumentList.Count > 0) throw new System.ComponentModel.Win32Exception(193);
+        return System.Diagnostics.Process.GetCurrentProcess();
+    }, noWait);
+    Check("Update helper restores the old version when the new file cannot be started",
+        notStartable == 1 && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
+        Missing(UpdateInstaller.PendingSuffix) && started.Count == 2 && started[1].ArgumentList.Count == 0);
+
+    // Stopped before the replacement: the EXE is still the old one.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "half written");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    bool rollBackBefore = UpdateInstaller.StartWasNotConfirmed(exe);
+    UpdateInstaller.CleanUpInterruptedUpdate(exe);
+    Check("Update stopped before the replacement keeps the old program and cleans up",
+        !rollBackBefore && Read("") == "old version" && Missing(UpdateInstaller.StagedSuffix) &&
+        Missing(UpdateInstaller.PendingSuffix));
+
+    // Helper stopped after the replacement: the next start rolls back.
+    Reset();
+    File.WriteAllText(exe, "new version");
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    bool rollBackAfter = UpdateInstaller.StartWasNotConfirmed(exe);
+    started.Clear();
+    PortableUpdate.FinishRollback(exe, 1, Running, noWait);
+    Check("Update stopped after the replacement is rolled back at the next start",
+        rollBackAfter && Read("") == "old version" && Read(UpdateInstaller.FailedSuffix) == "new version" &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) &&
+        started.Count == 1 && started[0].FileName == exe);
+
+    // Stopped at the end of a rollback: old EXE back, marker still there.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.FailedSuffix, "new version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    bool rollBackAgain = UpdateInstaller.StartWasNotConfirmed(exe);
+    UpdateInstaller.CleanUpInterruptedUpdate(exe);
+    Check("Update stopped at the end of a rollback keeps the old program",
+        !rollBackAgain && Read("") == "old version" && Missing(UpdateInstaller.PendingSuffix));
+
+    Reset();
+    started.Clear();
+    PortableUpdate.FinishRollback(exe, 1, Running, noWait);
+    Check("Update rollback without backup does nothing", started.Count == 0 && Read("") == "old version");
+
+    // The program to replace did not close in time: nothing may change.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int notClosed = PortableUpdate.FinishUpdate(exe, 1, hash, Running, neverCloses);
+    Check("Update helper changes nothing when the tray does not close",
+        notClosed == 1 && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
+        Missing(UpdateInstaller.LeftoverSuffix) && Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
+
+    Reset();
+    File.WriteAllText(exe, "new version");
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    started.Clear();
+    PortableUpdate.FinishRollback(exe, 1, Running, neverCloses);
+    Check("Rollback helper changes nothing when the failed copy does not close",
+        Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" &&
+        !Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
+
+    // Another helper holds the lock: a second helper must not touch the files.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    started.Clear();
+    int busyUpdate = WhileOtherHelperWorks(() => PortableUpdate.FinishUpdate(exe, 1, hash, Running, busyLock));
+    Check("Update helper changes nothing while another helper holds the lock",
+        busyUpdate == 1 && Read("") == "old version" && Read(UpdateInstaller.StagedSuffix) == "new version" &&
+        Missing(UpdateInstaller.PendingSuffix) && started.Count == 0);
+
+    Reset();
+    File.WriteAllText(exe, "new version");
+    File.WriteAllText(exe + UpdateInstaller.LeftoverSuffix, "old version");
+    File.WriteAllText(exe + UpdateInstaller.PendingSuffix, "");
+    started.Clear();
+    WhileOtherHelperWorks(() => { PortableUpdate.FinishRollback(exe, 1, Running, busyLock); return 0; });
+    Check("Rollback helper changes nothing while another helper holds the lock",
+        Read("") == "new version" && Read(UpdateInstaller.LeftoverSuffix) == "old version" && started.Count == 0);
+    // Once the lock is free again, the same rollback works.
+    PortableUpdate.FinishRollback(exe, 1, Running, busyLock);
+    Check("Rollback helper works after the other helper has finished",
+        Read("") == "old version" && Missing(UpdateInstaller.PendingSuffix) && started.Count == 1);
+
+    // The helper ends before it says it is ready: the tray refuses and keeps running.
+    Reset();
+    System.Diagnostics.Process? EndsUnready(System.Diagnostics.ProcessStartInfo info)
+    {
+        var ended = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "dotnet", "--version") { RedirectStandardOutput = true }); // a short program that ends at once
+        ended?.WaitForExit();
+        return ended;
+    }
+    Check("Update refuses when the helper ends before it is ready",
+        Throws(() => UpdateInstaller.Apply(update, exe, EndsUnready)) && Read("") == "old version");
+
+    // Handoff: the helper holds the lock before the tray quits. A normal start
+    // made right after the tray closed, before the helper goes on, must not
+    // get the lock, so it cannot clean up the staged file of this update.
+    Reset();
+    File.WriteAllText(exe + UpdateInstaller.StagedSuffix, "new version");
+    using (var ready = new ManualResetEventSlim())
+    using (var trayClosed = new ManualResetEventSlim())
+    {
+        int handoffResult = -1;
+        var handoffWaits = new PortableUpdate.HelperWaits(processId => trayClosed.Wait(10_000), ready.Set);
+        var helperThread = new Thread(() => handoffResult = PortableUpdate.FinishUpdate(exe, 1, hash, info =>
+        {
+            UpdateInstaller.RemoveLeftover(exe); // the new version confirms at once
+            return System.Diagnostics.Process.GetCurrentProcess();
+        }, handoffWaits));
+        helperThread.Start();
+        bool helperReady = ready.Wait(5_000);
+        string gapName = "Local\\AJAZZBatteryTray_GapTest_" + Guid.NewGuid().ToString("N");
+        bool gapHadLock;
+        using (var gapStart = PortableUpdate.StartupLocks.Enter(gapName, false, 200))
+            gapHadLock = gapStart.HelperLockHeld;
+        bool stagedKept = Read(UpdateInstaller.StagedSuffix) == "new version";
+        trayClosed.Set();
+        bool helperDone = helperThread.Join(10_000);
+        Check("Update handoff: a start in the gap cannot touch the running update",
+            helperReady && !gapHadLock && stagedKept);
+        Check("Update handoff: the helper then finishes the update",
+            helperDone && handoffResult == 0 && Read("") == "new version" && Missing(UpdateInstaller.StagedSuffix));
+    }
+
+    CheckStartupLockOrder();
+
+    Reset();
+    var setup = update with { InstalledCopy = true };
+    started.Clear();
+    UpdateInstaller.Apply(setup, exe, Running);
+    Check("Update runs the checked setup silently with relaunch",
+        started.Count == 1 && started[0].FileName == artifact && started[0].Arguments.Contains("/VERYSILENT") &&
+        started[0].Arguments.Contains("/relaunch=1") && Read("") == "old version");
+    Check("Update refuses a setup that did not start",
+        Throws(() => UpdateInstaller.Apply(setup, exe, Crashing)));
+    Directory.Delete(folder, true);
+}
+
+// Run an action on this thread while another thread holds the update helper
+// lock, as a second update helper would. The lock is released afterwards.
+int WhileOtherHelperWorks(Func<int> action)
+{
+    using var held = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var helper = new Thread(() =>
+    {
+        using var helperLock = PortableUpdate.HelperLock.Take(5_000);
+        held.Set();
+        release.Wait(10_000);
+    });
+    helper.Start();
+    held.Wait(5_000);
+    try { return action(); }
+    finally
+    {
+        release.Set();
+        helper.Join(10_000);
+    }
+}
+
+// Startup lock order: while a helper works, a normal start waits for it
+// without holding the single-instance mutex, so the new version that the
+// helper started still becomes the running copy. Each step has a time
+// limit, so a wait cycle shows up as a failed check instead of a hang.
+void CheckStartupLockOrder()
+{
+    string name = "Local\\AJAZZBatteryTray_LockTest_" + Guid.NewGuid().ToString("N");
+    bool newVersionFirst = false, normalFirst = true, normalHadHelperLock = false;
+    using var newVersionDone = new ManualResetEventSlim();
+    using var normalDone = new ManualResetEventSlim();
+    using var newVersionMayQuit = new ManualResetEventSlim();
+    WhileOtherHelperWorks(() =>
+    {
+        var normalStart = new Thread(() =>
+        {
+            using var locks = PortableUpdate.StartupLocks.Enter(name, false, 10_000);
+            (normalFirst, normalHadHelperLock) = (locks.IsFirstInstance, locks.HelperLockHeld);
+            normalDone.Set();
+        });
+        normalStart.Start();
+        new Thread(() =>
+        {
+            using var locks = PortableUpdate.StartupLocks.Enter(name, true);
+            newVersionFirst = locks.IsFirstInstance;
+            newVersionDone.Set();
+            newVersionMayQuit.Wait(10_000);
+        }).Start();
+        newVersionDone.Wait(5_000);
+        return 0;
+    });
+    bool normalFinished = normalDone.Wait(10_000);
+    newVersionMayQuit.Set();
+    Check("Startup: the new version runs while a normal start waits for the helper", newVersionFirst);
+    Check("Startup: the waiting normal start continues once the helper is done",
+        normalFinished && normalHadHelperLock && !normalFirst);
+
+    bool timedOutFirst = false, timedOutHadLock = true;
+    WhileOtherHelperWorks(() =>
+    {
+        using var locks = PortableUpdate.StartupLocks.Enter(name, false, 200);
+        (timedOutFirst, timedOutHadLock) = (locks.IsFirstInstance, locks.HelperLockHeld);
+        return 0;
+    });
+    Check("Startup: a normal start that waits too long goes on without the helper lock",
+        timedOutFirst && !timedOutHadLock);
+    using (var again = PortableUpdate.StartupLocks.Enter(name, false, 200))
+        Check("Startup: the helper lock is free again after the timeout", again.HelperLockHeld && again.IsFirstInstance);
+}
+
 // No HTTP calls: exercise the exact GitHub response decoder.
 byte[] ReleaseJson(string value) => System.Text.Encoding.UTF8.GetBytes(value);
 var sampleListing = ReleaseJson("""
@@ -1523,12 +1892,17 @@ Check("Automatic stable policy accepts stable candidate", autoStable2 is not nul
 updatePolicy.Configure(false, false, autoDue);
 Check("Automatic opt-out stops scheduling", updatePolicy.TryBegin(long.MaxValue - 1) is null);
 
-// Consent must not become enabled by an upgrade from older preferences.
-Check("Update preferences default to disabled stable",
-    !new AppSettings().AutomaticUpdateChecks && !new AppSettings().ExperimentalUpdateChannel);
+// Automatic update checks are on by default; the test build is not a beta,
+// so it follows the stable channel.
+Check("Update preferences default to enabled stable for non-beta build",
+    new AppSettings().AutomaticUpdateChecks && !new AppSettings().ExperimentalUpdateChannel);
 var legacyUpdateSettings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>("""{"PollSeconds":30}""");
-Check("Legacy settings do not silently authorize networking", legacyUpdateSettings is not null &&
-    !legacyUpdateSettings.AutomaticUpdateChecks && !legacyUpdateSettings.ExperimentalUpdateChannel);
+Check("Settings without update keys use the defaults", legacyUpdateSettings is not null &&
+    legacyUpdateSettings.AutomaticUpdateChecks && !legacyUpdateSettings.ExperimentalUpdateChannel);
+var explicitOptOut = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
+    """{"AutomaticUpdateChecks":false}""");
+Check("Saved opt-out of update checks is kept", explicitOptOut is not null &&
+    !explicitOptOut.AutomaticUpdateChecks);
 var updatePreferenceRoundtrip = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
     System.Text.Json.JsonSerializer.Serialize(new AppSettings {
         AutomaticUpdateChecks = true, ExperimentalUpdateChannel = true }));
