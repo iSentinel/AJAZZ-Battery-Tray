@@ -4,10 +4,13 @@
 //! command line or saved in a text file. They never open a device, so
 //! they are safe to run anywhere, including CI.
 //!
-//! Device commands (`list`, `battery`) are in [`device`]. `list` only
+//! Device commands (`list`, `battery`, `watch`, `sync-time`) are in
+//! [`device`], [`watch`] and a private clock module. `list` only
 //! reads what the operating system knows about connected HID devices.
 //! `battery` sends the one approved battery status request, the same
-//! request the tray apps send; it changes no setting.
+//! request the tray apps send; it changes no setting. `sync-time` sets
+//! the clock on the dock screen; `dock-screen` shows the charge on that
+//! screen or brings its clock back. Neither changes a setting of the mouse.
 //!
 //! Everything lives in this library so tests can call it directly;
 //! `main.rs` only passes the real arguments and streams in.
@@ -16,11 +19,14 @@
 #![warn(missing_docs)]
 
 mod aula;
+mod clock;
 pub mod device;
 mod diagnose;
+mod screen;
 pub mod watch;
 
 use ajazz_hid::{HidBackend, HidError};
+use ajazz_protocol::dock_clock::ClockTime;
 use ajazz_protocol::{aula_l99, decode_feature_report, ReplyLayout, Trust};
 use std::io::{BufRead, Write};
 
@@ -46,6 +52,8 @@ pub struct System<'a> {
     pub hid: &'a HidOpener<'a>,
     /// Waits for the given time (the real one sleeps).
     pub sleep: &'a dyn Fn(std::time::Duration),
+    /// Gives the computer's local date and time, for `sync-time`.
+    pub now: &'a dyn Fn() -> Option<ClockTime>,
 }
 
 /// Help text shown by `ajazz --help`.
@@ -57,6 +65,8 @@ USAGE:
     ajazz battery [--verbose] [--repeat] [--aula-l99]
     ajazz diagnose [--all]
     ajazz watch [--interval SECONDS] [--count N]
+    ajazz sync-time
+    ajazz dock-screen charge | clock
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
     ajazz --help | --version
@@ -92,9 +102,22 @@ DEVICE COMMANDS (need a connected dock or mouse):
                --interval is 15, 30 (default), 60 or 120 seconds.
                --count stops after N readings; without it, stop with
                Ctrl+C.
-               For battery, diagnose and watch, close the tray app and
-               the vendor program first so two programs do not talk to
-               the dock at once.
+    sync-time  Set the clock on the screen of each 8K dock (3151:5007)
+               to this computer's local time. It changes only the clock.
+               The dock gives no confirmation: check its screen. A dock
+               that was plugged in less than two seconds ago may ignore
+               the message; run the command again then.
+    dock-screen charge
+               Read the battery once and show the number (for example
+               \"57%\") in the middle of the dock screen, in place of
+               its clock. Red below 10 %, yellow up to 25 %, white above.
+               Nothing is sent when the mouse gives no fresh value.
+    dock-screen clock
+               Make the dock drop that picture and show its own date and
+               time again (the dock needs about 9 seconds for it).
+               For every device command, close the tray app and the
+               official AJAZZ program first so two programs do not talk
+               to the dock at once.
 
 OFFLINE COMMANDS (never open a device):
     decode     Decode one reply given as hex bytes, e.g. 05 00 00 49
@@ -122,6 +145,8 @@ EXAMPLES:
     ajazz battery --repeat --verbose
     ajazz diagnose > report.txt
     ajazz watch --interval 60
+    ajazz sync-time
+    ajazz dock-screen charge
     ajazz decode --device apex 05 00 00 49
     ajazz replay --device aula-l99 saved-replies.txt
 ";
@@ -330,6 +355,8 @@ fn dispatch(
         Some("battery") => return device::run_battery(&args[1..], out, system),
         Some("diagnose") => return diagnose::run_diagnose(&args[1..], out, system),
         Some("watch") => return watch::run_watch(&args[1..], out, system),
+        Some("sync-time") => return clock::run_sync_time(&args[1..], out, system),
+        Some("dock-screen") => return screen::run_dock_screen(&args[1..], out, system),
         Some(other) => return Err(Failure::Usage(format!("unknown command '{other}'"))),
     }
     Ok(EXIT_OK)

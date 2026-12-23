@@ -15,13 +15,18 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod clock;
+pub mod screen;
+
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
 use ajazz_hid::aula_l99;
+use ajazz_hid::dock_clock;
 use ajazz_hid::{
     query_battery, trusted_reading, DeviceId, HidBackend, HidError, InterfaceInfo, ReadOutcome,
 };
 use ajazz_protocol::Rejection;
+use screen::DockLevel;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -65,6 +70,7 @@ pub struct Service {
     devices: BTreeMap<DeviceId, Tracked>,
     thresholds: Thresholds,
     aula_l99: bool,
+    docks: Vec<DockLevel>,
 }
 
 /// Kind of every AULA L99 dongle.
@@ -105,6 +111,20 @@ fn poll_endpoint(
     }
 }
 
+/// Sum up one dock for the screen: a value counts as fresh only when it
+/// was just read and is a possible battery level.
+fn dock_level(info: &InterfaceInfo, result: PollResult) -> DockLevel {
+    let fresh = match result {
+        PollResult::Fresh(percent) if (1..=100).contains(&percent) => Some(percent),
+        _ => None,
+    };
+    DockLevel {
+        identity: info.identity,
+        position: info.position,
+        fresh,
+    }
+}
+
 /// Poll one AULA L99 dongle. A sleeping keyboard gives no reply; that
 /// counts as "no value", so an earlier value stays as last known.
 fn poll_dongle(backend: &dyn HidBackend, info: &InterfaceInfo) -> PollResult {
@@ -120,6 +140,12 @@ impl Service {
     /// The AULA L99 dongle is not polled until it is turned on.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Every dock with a screen that the latest successful poll saw
+    /// plugged in, with the charge it just read.
+    pub fn dock_levels(&self) -> &[DockLevel] {
+        &self.docks
     }
 
     /// Choose which low battery levels (50, 25, 10 %) raise an alert.
@@ -201,9 +227,14 @@ impl Service {
         wait: &dyn Fn(Duration),
     ) -> Vec<(DeviceId, PollResult)> {
         let mut results = Vec::new();
+        self.docks.clear();
         for info in interfaces.iter().filter(|info| info.is_battery_endpoint()) {
             self.track(info.identity, apex_kind(info));
-            results.push((info.identity, poll_endpoint(backend, info, wait)));
+            let result = poll_endpoint(backend, info, wait);
+            if dock_clock::is_clock_endpoint(info) {
+                self.docks.push(dock_level(info, result));
+            }
+            results.push((info.identity, result));
         }
         let is_dongle = |info: &&InterfaceInfo| aula_l99::is_battery_endpoint(info);
         for info in interfaces.iter().filter(is_dongle) {

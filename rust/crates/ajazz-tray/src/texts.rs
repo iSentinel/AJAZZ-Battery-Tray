@@ -53,7 +53,8 @@ impl Language {
     }
 }
 
-/// A text of the tray. Some contain `{percent}` or `{seconds}`; fill
+/// A text of the tray. Some contain `{percent}`, `{seconds}` or
+/// `{count}`; fill
 /// those in with [`with_number`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Text {
@@ -75,6 +76,19 @@ pub enum Text {
     LowBattery,
     /// Notification: a working receiver was unplugged.
     ReceiverDisconnected,
+    /// Clock result: how many docks took the time; has `{count}`.
+    ClockSent,
+    /// Clock result: how many docks did not take it; has `{count}`.
+    ClockMissed,
+    /// Clock result: no dock is plugged in.
+    ClockNoDock,
+    /// Start of the clock result line in the menu.
+    ClockNote,
+    /// Added when the dock clock would be set again after a restart.
+    ClockReturns,
+    /// Added when the charge would be shown on the dock screen again
+    /// after a restart.
+    ScreenReturns,
     /// Notification: the settings file could not be written.
     SaveFailed,
     /// Added to it when the keyboard would be read again after a restart.
@@ -83,6 +97,18 @@ pub enum Text {
     ProgramName,
     /// Menu switch for the AULA L99 keyboard.
     ReadKeyboard,
+    /// Menu command to set the dock clock now.
+    SyncClockNow,
+    /// Menu switch for keeping the dock clock set.
+    AutoClock,
+    /// Title of the menu for the charge on the dock screen.
+    ScreenMenu,
+    /// Dock screen choice: never.
+    ScreenOff,
+    /// Dock screen choice: only at a low charge.
+    ScreenLow,
+    /// Dock screen choice: all the time.
+    ScreenAlways,
     /// Menu switch of one notification level; has `{percent}`.
     NotifyBelow,
     /// Menu choice of the interval; has `{seconds}`.
@@ -139,6 +165,30 @@ fn state_texts(text: Text) -> Translations {
     }
 }
 
+/// Texts about the result of "set the dock clock now". Other texts give
+/// empty strings here.
+fn clock_texts(text: Text) -> Translations {
+    match text {
+        Text::ClockSent => (
+            "Docks that took the time: {count}. Check the clock on the screen.",
+            "Доков, принявших время: {count}. Проверьте часы на экране.",
+            "Доків, що прийняли час: {count}. Перевірте годинник на екрані.",
+        ),
+        Text::ClockMissed => (
+            "Docks that did not take the time: {count}.",
+            "Доков, не принявших время: {count}.",
+            "Доків, що не прийняли час: {count}.",
+        ),
+        Text::ClockNoDock => (
+            "No dock found; the time was not sent.",
+            "Док не найден, время не отправлено.",
+            "Док не знайдено, час не надіслано.",
+        ),
+        Text::ClockNote => ("Dock clock", "Часы дока", "Годинник дока"),
+        _ => ("", "", ""),
+    }
+}
+
 /// Texts of the notifications. Other texts give empty strings here.
 fn notice_texts(text: Text) -> Translations {
     match text {
@@ -151,6 +201,16 @@ fn notice_texts(text: Text) -> Translations {
             "Receiver disconnected.",
             "Приёмник отключён.",
             "Приймач відключено.",
+        ),
+        Text::ClockReturns => (
+            "The dock clock will then be set by itself again: turn that off once more.",
+            "Часы дока тогда снова будут выставляться сами: выключите это ещё раз.",
+            "Годинник дока тоді знову виставлятиметься сам: вимкніть це ще раз.",
+        ),
+        Text::ScreenReturns => (
+            "The charge will then be shown on the dock screen again: turn that off once more.",
+            "Заряд тогда снова будет показываться на экране дока: выключите это ещё раз.",
+            "Заряд тоді знову показуватиметься на екрані дока: вимкніть це ще раз.",
         ),
         Text::SaveFailed => (
             "The settings could not be saved. They work until the program is closed; \
@@ -174,6 +234,22 @@ fn notice_texts(text: Text) -> Translations {
     }
 }
 
+/// Texts of the "charge on the dock screen" menu. Other texts give
+/// empty strings here.
+fn screen_texts(text: Text) -> Translations {
+    match text {
+        Text::ScreenMenu => (
+            "Charge on the dock screen",
+            "Заряд на экране дока",
+            "Заряд на екрані дока",
+        ),
+        Text::ScreenOff => ("Off", "Выключено", "Вимкнено"),
+        Text::ScreenLow => ("At 25% and below", "При 25% и ниже", "При 25% і нижче"),
+        Text::ScreenAlways => ("Always", "Всегда", "Завжди"),
+        _ => ("", "", ""),
+    }
+}
+
 /// Texts of the menu lines. Other texts give empty strings here.
 fn menu_texts(text: Text) -> Translations {
     match text {
@@ -181,6 +257,16 @@ fn menu_texts(text: Text) -> Translations {
             "Also read AULA L99 keyboard (05AC:024F)",
             "Читать также клавиатуру AULA L99 (05AC:024F)",
             "Читати також клавіатуру AULA L99 (05AC:024F)",
+        ),
+        Text::SyncClockNow => (
+            "Sync dock time now",
+            "Синхронизировать время дока",
+            "Синхронізувати час дока",
+        ),
+        Text::AutoClock => (
+            "Auto-sync dock clock (5 min)",
+            "Автосинхронизация часов дока (5 мин)",
+            "Автосинхронізація годинника дока (5 хв)",
         ),
         Text::NotifyBelow => (
             "Notify below {percent}%",
@@ -217,14 +303,23 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::LastKnown
         | Text::NoValueYet
         | Text::Unplugged => state_texts(text),
+        Text::ClockSent | Text::ClockMissed | Text::ClockNoDock | Text::ClockNote => {
+            clock_texts(text)
+        }
         Text::LowBattery
         | Text::ReceiverDisconnected
+        | Text::ClockReturns
+        | Text::ScreenReturns
         | Text::SaveFailed
         | Text::KeyboardReturns
         | Text::ProgramName => notice_texts(text),
-        Text::ReadKeyboard
-        | Text::NotifyBelow
-        | Text::ReadEvery
+        Text::ReadKeyboard | Text::SyncClockNow | Text::AutoClock | Text::NotifyBelow => {
+            menu_texts(text)
+        }
+        Text::ScreenMenu | Text::ScreenOff | Text::ScreenLow | Text::ScreenAlways => {
+            screen_texts(text)
+        }
+        Text::ReadEvery
         | Text::StartWithWindows
         | Text::LanguageMenu
         | Text::Automatic
@@ -246,4 +341,5 @@ pub fn with_number(language: Language, key: Text, number: u32) -> String {
     template
         .replace("{percent}", &number)
         .replace("{seconds}", &number)
+        .replace("{count}", &number)
 }

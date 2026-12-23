@@ -107,6 +107,7 @@ fn ajazz(args: &str, interfaces: Vec<InterfaceInfo>, zero_requests: usize) -> (i
     let system = System {
         hid: &opener,
         sleep: &|_| {},
+        now: &|| None,
     };
     let code = run(&args, "".as_bytes(), &mut out, &mut err, &system);
     (code, String::from_utf8(out).unwrap(), opened.get())

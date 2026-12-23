@@ -2,6 +2,7 @@
 
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event};
+use ajazz_core::screen::ScreenMode;
 use ajazz_tray::icon::{badge_style, render, SIZE};
 use ajazz_tray::notice::notice_for;
 use ajazz_tray::settings::Settings;
@@ -125,6 +126,8 @@ fn only_alerts_raise_a_notification() {
 fn settings_survive_saving_and_loading() {
     let chosen = Settings {
         aula_l99: true,
+        dock_clock: true,
+        dock_screen: ScreenMode::Always,
         interval: 120,
         language: Some(Ukrainian),
         alerts: Thresholds::default().with(25, false),
@@ -188,6 +191,18 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::ReadKeyboard,
         Text::ReadEvery,
         Text::NotifyBelow,
+        Text::ScreenMenu,
+        Text::ScreenOff,
+        Text::ScreenLow,
+        Text::ScreenAlways,
+        Text::SyncClockNow,
+        Text::AutoClock,
+        Text::ClockSent,
+        Text::ClockMissed,
+        Text::ClockNoDock,
+        Text::ClockNote,
+        Text::ClockReturns,
+        Text::ScreenReturns,
         Text::StartWithWindows,
         Text::LanguageMenu,
         Text::Automatic,

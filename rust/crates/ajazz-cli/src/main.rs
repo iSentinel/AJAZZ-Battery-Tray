@@ -16,6 +16,7 @@ fn main() {
     let system = ajazz_cli::System {
         hid: &open_hid,
         sleep: &std::thread::sleep,
+        now: &ajazz_service::clock::local_now,
     };
     let code = ajazz_cli::run(&args, stdin, &mut out, &mut err, &system);
     std::process::exit(code);

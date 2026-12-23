@@ -1,21 +1,27 @@
 //! HID access for the AJAZZ APEX dock (and, in [`aula_l99`], the AULA
 //! L99 keyboard dongle).
 //!
-//! This crate is the only place that touches hardware. It can do two
+//! This crate is the only place that touches hardware. It can do three
 //! things:
 //!
 //! 1. list HID interfaces (vendor and product ID, usage, product name);
 //! 2. send the single approved "battery status" request to the dock's
-//!    command interface and read the reply.
+//!    command interface and read the reply;
+//! 3. when the user asks for it, set the clock on the dock screen
+//!    ([`dock_clock`]), through a separate device that passes on only a
+//!    well-formed clock message;
+//! 4. when the user turns it on, show the mouse charge on the dock
+//!    screen ([`dock_screen`]), again through a separate device that
+//!    passes on only the screen messages.
 //!
 //! Every outgoing report is checked with
 //! [`ajazz_protocol::apex_request::is_approved_request`] twice: in
 //! [`query_battery`], and again at the last step before the operating
 //! system by [`ApprovedOnly`], which wraps every device the real backend
 //! hands out. The real backend also refuses to open anything that is not
-//! a battery interface ([`check_endpoint`]). So no other command can
-//! reach a device through this crate, even by calling the device
-//! directly. Serial numbers
+//! a battery interface ([`check_endpoint`]). So a device opened for the
+//! battery can get no other command through this crate, even by calling
+//! the device directly. Serial numbers
 //! and device paths are never returned to callers.
 //!
 //! The battery logic ([`query_battery`]) works on the small
@@ -27,6 +33,8 @@
 
 pub mod aula_l99;
 pub mod catalogue;
+pub mod dock_clock;
+pub mod dock_screen;
 pub mod system;
 
 use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
@@ -142,7 +150,8 @@ pub struct InterfaceDetails {
 /// Why a HID operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HidError {
-    /// The report is not the approved battery request; nothing was sent.
+    /// The report is not an approved message for this device; nothing
+    /// was sent.
     NotApproved,
     /// The system accepted only a part of a report, so no reply is read.
     ShortWrite {
@@ -151,6 +160,8 @@ pub enum HidError {
         /// Bytes that had to be sent.
         expected: usize,
     },
+    /// The dock did not confirm a message, so the rest was not sent.
+    NotConfirmed,
     /// The interface is not a supported battery interface; not opened.
     UnsupportedEndpoint,
     /// The operating system or the device reported an error.
@@ -167,6 +178,7 @@ impl fmt::Display for HidError {
                     "only {sent} of {expected} bytes were sent; no reply read"
                 )
             }
+            Self::NotConfirmed => f.write_str("the dock did not confirm the message"),
             Self::UnsupportedEndpoint => {
                 f.write_str("not a supported battery interface; it was not opened")
             }
@@ -205,6 +217,22 @@ pub trait HidBackend {
         let _ = position;
         Err(HidError::System(
             "input and output reports are not available here".into(),
+        ))
+    }
+    /// Open the dock at `position` for the clock message only (see
+    /// [`dock_clock`]).
+    fn open_clock(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        let _ = position;
+        Err(HidError::System(
+            "the dock clock is not available here".into(),
+        ))
+    }
+    /// Open the dock at `position` for the screen messages only (see
+    /// [`dock_screen`]).
+    fn open_screen(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        let _ = position;
+        Err(HidError::System(
+            "the dock screen is not available here".into(),
         ))
     }
 }

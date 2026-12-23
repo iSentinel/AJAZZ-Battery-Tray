@@ -5,6 +5,8 @@
 //!
 //! ```text
 //! aula_l99=true
+//! dock_clock=false
+//! dock_screen=off
 //! interval=60
 //! language=auto
 //! alerts=50,25,10
@@ -13,6 +15,7 @@
 use crate::texts::Language;
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::{normalize_interval, DEFAULT_INTERVAL};
+use ajazz_core::screen::ScreenMode;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
@@ -23,6 +26,10 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     /// Also read the AULA L99 keyboard dongle.
     pub aula_l99: bool,
+    /// Keep the clock on the dock screen set to this computer's time.
+    pub dock_clock: bool,
+    /// When the dock screen shows the mouse charge.
+    pub dock_screen: ScreenMode,
     /// Seconds between battery readings: 15, 30, 60 or 120.
     pub interval: u32,
     /// Language of the texts; `None` means "same as Windows".
@@ -32,11 +39,13 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// Keyboard off, one reading every 30 seconds, language of Windows,
+    /// Keyboard off, dock clock and dock screen left alone, one reading every 30 seconds, language of Windows,
     /// notifications at all three levels.
     fn default() -> Self {
         Self {
             aula_l99: false,
+            dock_clock: false,
+            dock_screen: ScreenMode::Off,
             interval: DEFAULT_INTERVAL,
             language: None,
             alerts: Thresholds::default(),
@@ -58,6 +67,8 @@ impl Settings {
             };
             match (name.trim(), value.trim()) {
                 ("aula_l99", value) => settings.aula_l99 = value == "true",
+                ("dock_clock", value) => settings.dock_clock = value == "true",
+                ("dock_screen", value) => settings.dock_screen = screen_mode(value),
                 ("interval", value) => {
                     let seconds = value.parse().unwrap_or(DEFAULT_INTERVAL);
                     settings.interval = normalize_interval(seconds);
@@ -74,8 +85,10 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\ninterval={}\nlanguage={language}\nalerts={}\n",
+            "aula_l99={}\ndock_clock={}\ndock_screen={}\ninterval={}\nlanguage={language}\nalerts={}\n",
             self.aula_l99,
+            self.dock_clock,
+            screen_code(self.dock_screen),
             self.interval,
             alerts_text(self.alerts)
         )
@@ -137,4 +150,24 @@ fn parse_alerts(value: &str) -> Thresholds {
         alerts = alerts.with(limit, listed);
     }
     alerts
+}
+
+/// The three dock screen choices with their names in the file.
+pub const SCREEN_MODES: [(ScreenMode, &str); 3] = [
+    (ScreenMode::Off, "off"),
+    (ScreenMode::Low, "low"),
+    (ScreenMode::Always, "always"),
+];
+
+/// The name of a dock screen choice in the settings file.
+pub fn screen_code(mode: ScreenMode) -> &'static str {
+    let found = SCREEN_MODES.iter().find(|(known, _)| *known == mode);
+    found.map_or("off", |(_, code)| code)
+}
+
+/// The dock screen choice for a name; anything unknown means "off", so
+/// a damaged file never makes the program write to the dock.
+pub fn screen_mode(code: &str) -> ScreenMode {
+    let found = SCREEN_MODES.iter().find(|(_, known)| *known == code);
+    found.map_or(ScreenMode::Off, |(mode, _)| *mode)
 }

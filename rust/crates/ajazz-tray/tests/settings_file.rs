@@ -1,8 +1,9 @@
 //! Tests for saving the settings file safely and for taking queued
 //! menu requests together.
 
-use ajazz_tray::notice::save_failed;
-use ajazz_tray::request::{wait_for_settings, Request};
+use ajazz_core::screen::ScreenMode;
+use ajazz_tray::notice::{clock_result, save_failed, ComesBack};
+use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
 use std::path::PathBuf;
@@ -22,6 +23,14 @@ fn keyboard(on: bool) -> Settings {
     Settings {
         aula_l99: on,
         ..Settings::default()
+    }
+}
+
+/// What the worker gets when nobody asked to set the dock clock.
+fn plain(settings: Settings) -> Wake {
+    Wake {
+        settings,
+        sync_clock: false,
     }
 }
 
@@ -67,15 +76,16 @@ fn a_save_into_an_impossible_folder_is_reported() {
 
 #[test]
 fn the_failure_notice_warns_when_the_keyboard_would_come_back() {
-    let plain = save_failed(false, Language::English);
-    let warning = save_failed(true, Language::English);
+    let keyboard_back = ComesBack::after(keyboard(true), keyboard(false));
+    let plain = save_failed(ComesBack::default(), Language::English);
+    let warning = save_failed(keyboard_back, Language::English);
     assert!(plain.body.contains("could not be saved"));
     assert!(!plain.body.contains("AULA"));
     assert!(warning.body.contains("could not be saved"));
     assert!(warning
         .body
         .contains("AULA keyboard will then be read again"));
-    let russian = save_failed(true, Language::Russian);
+    let russian = save_failed(keyboard_back, Language::Russian);
     assert!(russian.body.contains("Не удалось сохранить"));
     assert!(russian.body.contains("AULA"));
 }
@@ -90,7 +100,7 @@ fn queued_requests_are_taken_together_and_the_newest_settings_win() {
     menu.send(Request::Apply(keyboard(false))).unwrap();
     menu.send(Request::Refresh).unwrap();
     let next = wait_for_settings(&requests, long, keyboard(false));
-    assert_eq!(next, Some(keyboard(false)));
+    assert_eq!(next, Some(plain(keyboard(false))));
     // Nothing is left over to cause one more reading.
     assert!(requests.try_recv().is_err());
 }
@@ -101,13 +111,121 @@ fn waiting_ends_with_the_same_settings_or_with_a_stop() {
     let short = Duration::from_millis(1);
     assert_eq!(
         wait_for_settings(&requests, short, keyboard(true)),
-        Some(keyboard(true))
+        Some(plain(keyboard(true)))
     );
     menu.send(Request::Refresh).unwrap();
     assert_eq!(
         wait_for_settings(&requests, short, keyboard(true)),
-        Some(keyboard(true))
+        Some(plain(keyboard(true)))
     );
     drop(menu);
     assert_eq!(wait_for_settings(&requests, short, keyboard(true)), None);
+}
+
+#[test]
+fn several_clock_requests_give_one_clock_update() {
+    let (menu, requests) = channel();
+    menu.send(Request::SyncClock).unwrap();
+    menu.send(Request::Apply(keyboard(true))).unwrap();
+    menu.send(Request::SyncClock).unwrap();
+    let next = wait_for_settings(&requests, Duration::from_secs(60), keyboard(false));
+    let expected = Wake {
+        settings: keyboard(true),
+        sync_clock: true,
+    };
+    assert_eq!(next, Some(expected));
+    assert!(requests.try_recv().is_err());
+}
+
+#[test]
+fn the_dock_clock_switch_is_off_by_default_and_saved() {
+    assert!(!Settings::default().dock_clock);
+    assert!(!Settings::parse("dock_clock=yes\n").dock_clock);
+    let on = Settings {
+        dock_clock: true,
+        ..Settings::default()
+    };
+    assert!(on.to_text().contains("dock_clock=true\n"));
+    assert_eq!(Settings::parse(&on.to_text()), on);
+}
+
+#[test]
+fn the_dock_screen_choice_is_off_by_default_and_saved() {
+    assert_eq!(Settings::default().dock_screen, ScreenMode::Off);
+    for wrong in ["dock_screen=on\n", "dock_screen=ALWAYS\n", "dock_screen=\n"] {
+        assert_eq!(Settings::parse(wrong).dock_screen, ScreenMode::Off);
+    }
+    for mode in [ScreenMode::Off, ScreenMode::Low, ScreenMode::Always] {
+        let chosen = Settings {
+            dock_screen: mode,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&chosen.to_text()), chosen);
+    }
+    assert!(Settings::parse("dock_screen=low\n")
+        .to_text()
+        .contains("dock_screen=low\n"));
+}
+
+#[test]
+fn a_failed_save_warns_when_the_dock_clock_switch_would_come_back() {
+    let clock = |on| Settings {
+        dock_clock: on,
+        ..Settings::default()
+    };
+    // Turned off now, but the file still says on.
+    let back = ComesBack::after(clock(true), clock(false));
+    assert!(back.dock_clock && !back.keyboard);
+    let warning = save_failed(back, Language::English);
+    assert!(warning.body.contains("could not be saved"));
+    assert!(warning
+        .body
+        .contains("dock clock will then be set by itself again"));
+    assert!(!warning.body.contains("AULA"));
+    // Turning it on, or leaving it as it is, needs no warning.
+    assert_eq!(
+        ComesBack::after(clock(false), clock(true)),
+        ComesBack::default()
+    );
+    assert_eq!(
+        ComesBack::after(clock(true), clock(true)),
+        ComesBack::default()
+    );
+}
+
+#[test]
+fn the_clock_result_names_docks_that_did_not_take_the_time() {
+    let all = clock_result(2, 2, Language::English).body;
+    assert!(all.contains("took the time: 2") && !all.contains("did not take"));
+    let partly = clock_result(2, 1, Language::English).body;
+    assert!(partly.contains("took the time: 1"));
+    assert!(partly.contains("did not take the time: 1"));
+    let none = clock_result(1, 0, Language::Russian).body;
+    assert!(none.contains("принявших время: 0") && none.contains("не принявших время: 1"));
+    let no_dock = clock_result(0, 0, Language::English).body;
+    assert!(no_dock.contains("No dock found") && !no_dock.contains("took"));
+}
+
+#[test]
+fn a_failed_save_warns_when_the_dock_screen_choice_would_come_back() {
+    let screen = |mode| Settings {
+        dock_screen: mode,
+        ..Settings::default()
+    };
+    let (off, low, always) = (ScreenMode::Off, ScreenMode::Low, ScreenMode::Always);
+    // Turned off now, but the file still says that the charge is shown.
+    let back = ComesBack::after(screen(always), screen(off));
+    assert!(back.dock_screen && !back.dock_clock && !back.keyboard);
+    let warning = save_failed(back, Language::English);
+    assert!(warning.body.contains("shown on the dock screen again"));
+    // Changing between the two ways of showing, or turning it on,
+    // needs no warning.
+    assert_eq!(
+        ComesBack::after(screen(always), screen(low)),
+        ComesBack::default()
+    );
+    assert_eq!(
+        ComesBack::after(screen(off), screen(low)),
+        ComesBack::default()
+    );
 }

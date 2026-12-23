@@ -295,3 +295,16 @@ fn only_the_chosen_levels_raise_an_alert() {
     let updates = service.poll(&hid, &|_| {}).unwrap();
     assert!(updates[0].events.contains(&Event::LowBattery { below: 10 }));
 }
+
+#[test]
+fn docks_with_a_screen_clock_are_counted() {
+    let hid = system(2);
+    hid.keyboard.set(Some(Some(57)));
+    let mut service = Service::new();
+    assert_eq!(service.dock_levels().len(), 0);
+    service.poll(&hid, &|_| {}).unwrap();
+    assert_eq!(service.dock_levels().len(), 2);
+    hid.plug(&[]);
+    service.poll(&hid, &|_| {}).unwrap();
+    assert_eq!(service.dock_levels().len(), 0);
+}

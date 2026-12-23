@@ -11,30 +11,48 @@ pub enum Request {
     Refresh,
     /// Use these settings from now on, then read now.
     Apply(Settings),
+    /// Set the clock on the dock screen now, then read.
+    SyncClock,
+}
+
+/// What the worker should do next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wake {
+    /// The settings to read with.
+    pub settings: Settings,
+    /// True when the user asked to set the dock clock now.
+    pub sync_clock: bool,
 }
 
 /// Wait until it is time to read the battery again: when `interval` has
-/// passed or as soon as a request arrives. Returns the settings to read
-/// with, or `None` when the menu side is gone and the worker must stop.
+/// passed or as soon as a request arrives. Returns what to do next, or
+/// `None` when the menu side is gone and the worker must stop.
 ///
 /// All requests that are already waiting are taken together and only the
 /// newest settings count. So when the user turns the keyboard on and off
 /// again while a slow reading is still running, the next reading uses
-/// "off" and the outdated "on" never causes a keyboard query.
+/// "off" and the outdated "on" never causes a keyboard query. Several
+/// "set the clock now" clicks give one clock message.
 pub fn wait_for_settings(
     requests: &Receiver<Request>,
     interval: Duration,
     current: Settings,
-) -> Option<Settings> {
+) -> Option<Wake> {
+    let mut wake = Wake {
+        settings: current,
+        sync_clock: false,
+    };
     let first = match requests.recv_timeout(interval) {
         Ok(request) => request,
-        Err(RecvTimeoutError::Timeout) => return Some(current),
+        Err(RecvTimeoutError::Timeout) => return Some(wake),
         Err(RecvTimeoutError::Disconnected) => return None,
     };
-    let waiting = std::iter::once(first).chain(requests.try_iter());
-    let newest = waiting.fold(current, |settings, request| match request {
-        Request::Apply(chosen) => chosen,
-        Request::Refresh => settings,
-    });
-    Some(newest)
+    for request in std::iter::once(first).chain(requests.try_iter()) {
+        match request {
+            Request::Apply(chosen) => wake.settings = chosen,
+            Request::SyncClock => wake.sync_clock = true,
+            Request::Refresh => {}
+        }
+    }
+    Some(wake)
 }

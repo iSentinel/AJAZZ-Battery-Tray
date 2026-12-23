@@ -96,6 +96,7 @@ fn watch(args: &str, script: &[Step]) -> (i32, Vec<String>, Duration) {
     let system = System {
         hid: &opener,
         sleep: &sleep,
+        now: &|| None,
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = run(&args, "".as_bytes(), &mut out, &mut err, &system);

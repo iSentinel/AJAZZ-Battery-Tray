@@ -33,6 +33,8 @@
 
 pub mod apex_request;
 pub mod aula_l99;
+pub mod dock_clock;
+pub mod dock_screen;
 
 use std::fmt;
 

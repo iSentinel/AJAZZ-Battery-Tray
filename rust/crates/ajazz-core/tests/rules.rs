@@ -3,7 +3,8 @@
 
 use ajazz_core::alerts::{DisconnectAlert, LowBatteryAlert, Thresholds};
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
-use ajazz_core::schedule::{normalize_interval, PollSchedule};
+use ajazz_core::schedule::{normalize_interval, ClockSchedule, PollSchedule};
+use ajazz_core::screen::{screen_action, ScreenAction, ScreenMode};
 
 const ALL: Thresholds = Thresholds {
     below_50: true,
@@ -283,4 +284,104 @@ fn a_level_passed_with_a_more_urgent_alert_waits_for_a_recharge() {
     // After a recharge above 30 the 25 % level works again.
     assert_eq!(alert.evaluate(31, ALL), None);
     assert_eq!(alert.evaluate(24, ALL), Some(25));
+}
+
+/// One minute in the time unit of the schedule (milliseconds).
+const MINUTE: u64 = 60_000;
+
+#[test]
+fn dock_clock_is_set_on_plug_in_and_then_every_five_minutes() {
+    let mut schedule = ClockSchedule::default();
+    // No dock, or turned off: never.
+    assert!(schedule.due(0, true, &[]).is_empty());
+    assert!(ClockSchedule::default().due(0, false, &['A']).is_empty());
+
+    assert_eq!(schedule.due(0, true, &['A']), ['A']);
+    schedule.record_attempt('A', 0);
+    assert!(schedule.due(4 * MINUTE, true, &['A']).is_empty());
+    assert_eq!(schedule.due(5 * MINUTE, true, &['A']), ['A']);
+    schedule.record_attempt('A', 5 * MINUTE);
+    assert!(schedule.due(6 * MINUTE, true, &['A']).is_empty());
+
+    // Unplugged and plugged in again: at once.
+    assert!(schedule.due(7 * MINUTE, true, &[]).is_empty());
+    assert_eq!(schedule.due(7 * MINUTE, true, &['A']), ['A']);
+    schedule.record_attempt('A', 7 * MINUTE);
+    // Time went backwards: due.
+    assert_eq!(schedule.due(MINUTE, true, &['A']), ['A']);
+}
+
+#[test]
+fn every_dock_is_followed_on_its_own() {
+    let mut schedule = ClockSchedule::default();
+    assert_eq!(schedule.due(0, true, &['A']), ['A']);
+    schedule.record_attempt('A', 0);
+    // A second dock is added while the first stays: only B is due.
+    assert_eq!(schedule.due(MINUTE, true, &['A', 'B']), ['B']);
+    schedule.record_attempt('B', MINUTE);
+    assert!(schedule.due(2 * MINUTE, true, &['A', 'B']).is_empty());
+    // A is replaced by C while B stays: only C is due.
+    assert_eq!(schedule.due(3 * MINUTE, true, &['C', 'B']), ['C']);
+    schedule.record_attempt('C', 3 * MINUTE);
+    // Each dock keeps its own five minutes.
+    assert_eq!(schedule.due(6 * MINUTE, true, &['C', 'B']), ['B']);
+}
+
+#[test]
+fn turning_the_automatic_update_on_sets_every_clock_at_once() {
+    let mut schedule = ClockSchedule::default();
+    // A manual update a moment ago, with the automatic one still off.
+    assert!(schedule.due(0, false, &['A', 'B']).is_empty());
+    schedule.record_attempt('A', 0);
+    schedule.record_attempt('B', 0);
+    assert_eq!(schedule.due(1000, true, &['A', 'B']), ['A', 'B']);
+    schedule.record_attempt('A', 1000);
+    schedule.record_attempt('B', 1000);
+    assert!(schedule.due(2000, true, &['A', 'B']).is_empty());
+    // Off and on again: at once again.
+    assert!(schedule.due(3000, false, &['A', 'B']).is_empty());
+    assert_eq!(schedule.due(4000, true, &['A', 'B']), ['A', 'B']);
+}
+
+#[test]
+fn low_mode_shows_the_charge_only_at_25_and_below() {
+    use ScreenAction::{Nothing, Show, ShowClock};
+    let low = ScreenMode::Low;
+    assert_eq!(screen_action(low, Some(26), None), Nothing);
+    assert_eq!(screen_action(low, Some(25), None), Show(25));
+    // The same number is not sent again; a new one is.
+    assert_eq!(screen_action(low, Some(25), Some(25)), Nothing);
+    assert_eq!(screen_action(low, Some(24), Some(25)), Show(24));
+    // Charged again: back to the dock's clock, once.
+    assert_eq!(screen_action(low, Some(26), Some(24)), ShowClock);
+    assert_eq!(screen_action(low, Some(26), None), Nothing);
+}
+
+#[test]
+fn always_mode_shows_every_new_value_and_off_brings_the_clock_back() {
+    use ScreenAction::{Nothing, Show, ShowClock};
+    assert_eq!(screen_action(ScreenMode::Always, Some(80), None), Show(80));
+    assert_eq!(
+        screen_action(ScreenMode::Always, Some(80), Some(80)),
+        Nothing
+    );
+    assert_eq!(
+        screen_action(ScreenMode::Always, Some(79), Some(80)),
+        Show(79)
+    );
+    assert_eq!(
+        screen_action(ScreenMode::Off, Some(79), Some(80)),
+        ShowClock
+    );
+    assert_eq!(screen_action(ScreenMode::Off, None, Some(80)), ShowClock);
+    assert_eq!(screen_action(ScreenMode::Off, Some(5), None), Nothing);
+    assert_eq!(ScreenMode::default(), ScreenMode::Off);
+}
+
+#[test]
+fn without_a_fresh_value_the_screen_is_left_alone() {
+    for mode in [ScreenMode::Low, ScreenMode::Always] {
+        assert_eq!(screen_action(mode, None, None), ScreenAction::Nothing);
+        assert_eq!(screen_action(mode, None, Some(20)), ScreenAction::Nothing);
+    }
 }
