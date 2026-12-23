@@ -8,6 +8,8 @@ What it can do:
 - `ajazz list`: show connected AJAZZ HID interfaces. Sends nothing.
 - `ajazz battery`: read the battery level through a 2.4 GHz dock
   (`3151:5007`) or from a mouse on a cable (`3151:4026`).
+- `ajazz battery --aula-l99`: also read the battery of an AULA L99
+  keyboard through its 2.4 GHz dongle (`05AC:024F`, interface 3).
 - `ajazz watch`: keep reading and print a line only when something
   changes (level, mouse asleep, receiver unplugged, low battery).
 - `ajazz decode` / `ajazz replay`: explain saved reply bytes. These never
@@ -15,7 +17,10 @@ What it can do:
 
 Safety: `battery` and `watch` send only the battery status request (`00 F7 00 ...`),
 the same one the Windows, macOS and Linux tray apps send. It changes no
-setting. No other command can be sent by this tool. Serial numbers and
+setting. With `--aula-l99` it also sends the one battery query of the
+AULA L99 dongle (`00 20 01 00 ... 21`), the same one the Windows tray app
+sends. Use that option only with an L99: other AULA keyboards share the
+same IDs and were not tested. No other command can be sent by this tool. Serial numbers and
 device paths are never printed.
 
 ## Get the program
@@ -71,7 +76,7 @@ from `linux/README.md`, or run with `sudo` for a one-off test).
 | Command | What it does |
 | --- | --- |
 | `ajazz list [--all]` | Show AJAZZ HID interfaces (vendor `3151`) and mark the battery interface. `--all` shows every HID device. |
-| `ajazz battery [--verbose]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. |
+| `ajazz battery [--verbose] [--aula-l99]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. `--aula-l99` also asks an AULA L99 dongle; a sleeping keyboard gives no reply, so press a key first. With `--verbose` only the first 12 bytes of its battery reply are shown; bytes of any other report from the dongle are never printed. |
 | `ajazz watch [--interval SECONDS] [--count N]` | Read the battery again and again and print only changes: new level, "last known" value while the mouse sleeps, receiver unplugged (after two readings in a row), low battery below 50, 25 and 10 %. `--interval` is 15, 30 (default), 60 or 120 seconds. `--count` stops after N readings; without it, stop with Ctrl+C. Always exits with 0 when it stops by `--count`. |
 | `ajazz decode --device <DEVICE> <HEX BYTES...>` | Decode one saved reply, e.g. `05 00 00 49`. Spaces between bytes are optional. |
 | `ajazz replay --device <DEVICE> <FILE \| ->` | Decode one reply per line from a file, or from standard input with `-`. Empty lines and lines starting with `#` are skipped. |

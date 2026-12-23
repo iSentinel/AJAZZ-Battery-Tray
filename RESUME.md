@@ -1,3 +1,17 @@
+# Resume — AULA L99 battery read in Rust (opt-in)
+
+- First hardware result (owner, Windows, 2026-12-23): `ajazz battery
+  --verbose` read AJ179 through dock 3151:5007 at the first step:
+  `05 00 00 64 01 00 01 02` = 100% (F7 status). High Sierra: NOT_RUN.
+- Owner's `list --all` shows the L99 dongle 05AC:024F with FF60:0061 on
+  interfaces 3 and 4; only interface 3 is the known battery interface.
+- ajazz-hid::aula_l99: writes the one approved query as an output
+  report, reads up to 3 input reports (300 ms each), skips other
+  traffic. `ajazz battery --aula-l99` uses it; without the option the
+  dongle is never written to. `ajazz list` marks the interface.
+- NOT_RUN on hardware for the L99 path. hidapi cannot check the 33-byte
+  report sizes that the Windows app checks; interface 3 + usage is used.
+
 # Resume — shared rules in Rust: ajazz-core + ajazz watch
 
 - New crate rust/crates/ajazz-core (no device access, no clock):

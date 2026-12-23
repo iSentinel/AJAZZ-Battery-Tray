@@ -1,9 +1,11 @@
 //! Real HID access through the `hidapi` library.
 
+use crate::aula_l99::{self, ApprovedReportsOnly, ReportDevice};
 use crate::{check_endpoint, ApprovedOnly, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 use hidapi::{HidApi, HidDevice};
 use std::cell::RefCell;
 use std::ffi::CString;
+use std::time::Duration;
 
 /// Turn a `hidapi` error into this crate's error type.
 fn system_error(error: hidapi::HidError) -> HidError {
@@ -28,6 +30,23 @@ impl SystemHid {
             api: RefCell::new(api),
             listed: RefCell::new(Vec::new()),
         })
+    }
+}
+
+/// A rule that says whether an interface may be opened.
+type EndpointCheck = fn(&InterfaceInfo) -> Result<(), HidError>;
+
+impl SystemHid {
+    /// Open the interface at `position` of the latest listing, but only
+    /// if `check` allows that kind of interface.
+    fn open_device(&self, position: usize, check: EndpointCheck) -> Result<SystemDevice, HidError> {
+        let listed = self.listed.borrow();
+        let (path, info) = listed
+            .get(position)
+            .ok_or_else(|| HidError::System("interface is no longer listed".into()))?;
+        check(info)?;
+        let device = self.api.borrow().open_path(path).map_err(system_error)?;
+        Ok(SystemDevice(device))
     }
 }
 
@@ -57,13 +76,16 @@ impl HidBackend for SystemHid {
     /// interface is refused, and the returned device passes on only the
     /// approved battery request.
     fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
-        let listed = self.listed.borrow();
-        let (path, info) = listed
-            .get(position)
-            .ok_or_else(|| HidError::System("interface is no longer listed".into()))?;
-        check_endpoint(info)?;
-        let device = self.api.borrow().open_path(path).map_err(system_error)?;
-        Ok(Box::new(ApprovedOnly::new(SystemDevice(device))))
+        let device = self.open_device(position, check_endpoint)?;
+        Ok(Box::new(ApprovedOnly::new(device)))
+    }
+
+    /// Open the AULA L99 dongle battery interface of the latest listing.
+    /// Any other interface is refused, and the returned device passes on
+    /// only the approved L99 battery query.
+    fn open_reports(&self, position: usize) -> Result<Box<dyn ReportDevice>, HidError> {
+        let device = self.open_device(position, aula_l99::check_endpoint)?;
+        Ok(Box::new(ApprovedReportsOnly::new(device)))
     }
 }
 
@@ -84,5 +106,23 @@ impl FeatureDevice for SystemDevice {
             .map_err(system_error)?;
         buffer.truncate(count);
         Ok(buffer)
+    }
+}
+
+impl ReportDevice for SystemDevice {
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError> {
+        self.0.write(report).map_err(system_error)
+    }
+
+    fn read_input(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        // One byte more than the largest report, so a longer report is
+        // seen as such and rejected by the decoder instead of being cut.
+        let mut buffer = [0u8; 65];
+        let milliseconds = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+        let count = self
+            .0
+            .read_timeout(&mut buffer, milliseconds)
+            .map_err(system_error)?;
+        Ok((count > 0).then(|| buffer[..count].to_vec()))
     }
 }
