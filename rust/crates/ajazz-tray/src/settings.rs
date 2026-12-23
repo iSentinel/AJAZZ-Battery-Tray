@@ -11,6 +11,10 @@
 
 use crate::texts::Language;
 use ajazz_core::schedule::{normalize_interval, DEFAULT_INTERVAL};
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 /// What the user chose in the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,4 +71,37 @@ impl Settings {
             self.aula_l99, self.interval
         )
     }
+
+    /// Read the settings file at `path`; defaults when there is no
+    /// readable file.
+    pub fn load(path: &Path) -> Self {
+        let saved = std::fs::read_to_string(path).ok();
+        saved.map_or_else(Self::default, |saved| Self::parse(&saved))
+    }
+
+    /// Save the settings to the file at `path`, all or nothing.
+    ///
+    /// The text is first written in full to a new file next to it, and
+    /// only then put in place of the old file in one step. So the old
+    /// file is never left half written: after a failure it still holds
+    /// the earlier choices, and the caller gets the error to show.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let draft = draft_path(path);
+        let mut file = File::create(&draft)?;
+        file.write_all(self.to_text().as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&draft, path)
+    }
+}
+
+/// Where the new text is written before it replaces the file at `path`:
+/// the same name with `.new` added, in the same folder.
+fn draft_path(path: &Path) -> PathBuf {
+    let mut name = OsString::from(path.as_os_str());
+    name.push(".new");
+    PathBuf::from(name)
 }

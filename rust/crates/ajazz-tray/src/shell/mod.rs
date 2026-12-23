@@ -16,7 +16,8 @@ mod system;
 mod worker;
 
 use ajazz_tray::icon::{render, SIZE};
-use ajazz_tray::notice::Notice;
+use ajazz_tray::notice::{save_failed, Notice};
+use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{build_view, View};
@@ -37,14 +38,6 @@ pub(crate) enum Message {
     Notify(Notice),
     /// The user picked a menu command.
     Menu(MenuEvent),
-}
-
-/// Requests from the menu to the worker thread.
-pub(crate) enum Request {
-    /// Read the battery now.
-    Refresh,
-    /// Use these settings from now on, then read now.
-    Apply(Settings),
 }
 
 /// The language to use: the chosen one, or the language of Windows.
@@ -105,6 +98,8 @@ struct Shell {
     settings: Settings,
     /// Sends menu requests to the worker thread.
     ask_worker: Sender<Request>,
+    /// The settings the file holds now (the last ones that were saved).
+    saved: Settings,
 }
 
 impl Shell {
@@ -150,7 +145,14 @@ impl Shell {
         // already flipped the mark of the clicked line by itself.
         self.shown = None;
         self.settings = chosen;
-        system::save_settings(chosen);
+        if system::save_settings(chosen) {
+            self.saved = chosen;
+        } else {
+            // Tell the user, above all when the file still says that the
+            // keyboard is on although it was just turned off.
+            let keyboard_returns = self.saved.aula_l99 && !chosen.aula_l99;
+            notify(&save_failed(keyboard_returns, language_of(chosen)));
+        }
         let _ = self.ask_worker.send(Request::Apply(chosen));
     }
 }
@@ -172,6 +174,7 @@ pub fn run() {
         shown: None,
         settings,
         ask_worker,
+        saved: settings,
     };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;

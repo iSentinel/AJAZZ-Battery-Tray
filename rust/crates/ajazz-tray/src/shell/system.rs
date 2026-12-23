@@ -22,20 +22,12 @@ fn settings_path() -> Option<PathBuf> {
 
 /// Read the saved settings; defaults when there is no readable file.
 pub(crate) fn load_settings() -> Settings {
-    let saved = settings_path().and_then(|path| std::fs::read_to_string(path).ok());
-    saved.map_or_else(Settings::default, |saved| Settings::parse(&saved))
+    settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
 }
 
-/// Save the settings. A failure is ignored: the choice still works
-/// until the program is closed.
-pub(crate) fn save_settings(settings: Settings) {
-    let Some(path) = settings_path() else {
-        return;
-    };
-    if let Some(folder) = path.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
-    let _ = std::fs::write(path, settings.to_text());
+/// Save the settings. Returns false when they could not be saved.
+pub(crate) fn save_settings(settings: Settings) -> bool {
+    settings_path().is_some_and(|path| settings.save(&path).is_ok())
 }
 
 /// Full path of this program file, as text.

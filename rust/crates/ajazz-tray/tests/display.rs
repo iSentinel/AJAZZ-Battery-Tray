@@ -191,6 +191,9 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::Refresh,
         Text::Quit,
         Text::Experiment,
+        Text::SaveFailed,
+        Text::KeyboardReturns,
+        Text::ProgramName,
     ];
     for key in all {
         let places = |language| text(language, key).matches('{').count();

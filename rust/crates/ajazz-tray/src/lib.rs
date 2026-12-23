@@ -10,6 +10,7 @@
 
 pub mod icon;
 pub mod notice;
+pub mod request;
 pub mod settings;
 pub mod startup;
 pub mod texts;
