@@ -21,7 +21,7 @@
 mod aula;
 mod clock;
 pub mod device;
-mod diagnose;
+pub mod diagnose;
 mod history;
 mod json;
 mod screen;

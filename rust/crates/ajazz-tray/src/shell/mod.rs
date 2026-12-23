@@ -86,6 +86,15 @@ fn open_history() {
     }
 }
 
+/// Where the diagnostic report is saved: next to the settings file.
+pub(crate) fn report_path() -> Option<PathBuf> {
+    Some(
+        system::settings_folder()?
+            .join("ajazz-tray")
+            .join("diagnostic-report.txt"),
+    )
+}
+
 /// Read the saved settings; defaults when there is no readable file.
 fn load_settings() -> Settings {
     settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
@@ -197,23 +206,25 @@ impl Shell {
         close_now.then_some(0)
     }
 
+    /// Pass a request on to the worker. Returns false, the answer of
+    /// [`Shell::on_menu`] for "the program goes on".
+    fn ask(&self, request: Request) -> bool {
+        let _ = self.ask_worker.send(request);
+        false
+    }
+
     /// React to a menu command. Returns true when the program must stop.
     fn on_menu(&mut self, event: &MenuEvent) -> bool {
         let mut chosen = self.settings;
         match menu::choice_of(event.id.as_ref()) {
             Some(Choice::Quit) => return self.close(),
-            Some(Choice::Refresh) => {
-                let _ = self.ask_worker.send(Request::Refresh);
-                return false;
-            }
+            Some(Choice::Refresh) => return self.ask(Request::Refresh),
             Some(Choice::OpenHistory) => {
                 open_history();
                 return false;
             }
-            Some(Choice::SyncClockNow) => {
-                let _ = self.ask_worker.send(Request::SyncClock);
-                return false;
-            }
+            Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
+            Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
