@@ -2,7 +2,7 @@
 //! takes the next step of the script. No hardware and no real waiting.
 
 use ajazz_cli::{run, System, EXIT_OK, EXIT_USAGE};
-use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -62,6 +62,7 @@ impl HidBackend for ScriptedHid {
             Step::NoDock => Ok(vec![]),
             Step::Dock(_) => Ok(vec![InterfaceInfo {
                 position: 0,
+                identity: DeviceId::of(b"dock"),
                 vendor_id: 0x3151,
                 product_id: 0x5007,
                 usage_page: 0xFFFF,
