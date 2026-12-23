@@ -285,26 +285,59 @@ fn a_level_passed_with_a_more_urgent_alert_waits_for_a_recharge() {
     assert_eq!(alert.evaluate(24, ALL), Some(25));
 }
 
+/// One minute in the time unit of the schedule (milliseconds).
+const MINUTE: u64 = 60_000;
+
 #[test]
 fn dock_clock_is_set_on_plug_in_and_then_every_five_minutes() {
     let mut schedule = ClockSchedule::default();
-    let minute = 60_000;
     // No dock, or turned off: never.
-    assert!(!schedule.should_attempt(0, true, false));
-    assert!(!schedule.should_attempt(0, false, true));
+    assert!(schedule.due(0, true, &[]).is_empty());
+    assert!(ClockSchedule::default().due(0, false, &['A']).is_empty());
 
-    let mut schedule = ClockSchedule::default();
-    assert!(schedule.should_attempt(0, true, true));
-    schedule.record_attempt(0);
-    assert!(!schedule.should_attempt(4 * minute, true, true));
-    assert!(schedule.should_attempt(5 * minute, true, true));
-    schedule.record_attempt(5 * minute);
-    assert!(!schedule.should_attempt(6 * minute, true, true));
+    assert_eq!(schedule.due(0, true, &['A']), ['A']);
+    schedule.record_attempt('A', 0);
+    assert!(schedule.due(4 * MINUTE, true, &['A']).is_empty());
+    assert_eq!(schedule.due(5 * MINUTE, true, &['A']), ['A']);
+    schedule.record_attempt('A', 5 * MINUTE);
+    assert!(schedule.due(6 * MINUTE, true, &['A']).is_empty());
 
     // Unplugged and plugged in again: at once.
-    assert!(!schedule.should_attempt(7 * minute, true, false));
-    assert!(schedule.should_attempt(7 * minute, true, true));
-    schedule.record_attempt(7 * minute);
+    assert!(schedule.due(7 * MINUTE, true, &[]).is_empty());
+    assert_eq!(schedule.due(7 * MINUTE, true, &['A']), ['A']);
+    schedule.record_attempt('A', 7 * MINUTE);
     // Time went backwards: due.
-    assert!(schedule.should_attempt(minute, true, true));
+    assert_eq!(schedule.due(MINUTE, true, &['A']), ['A']);
+}
+
+#[test]
+fn every_dock_is_followed_on_its_own() {
+    let mut schedule = ClockSchedule::default();
+    assert_eq!(schedule.due(0, true, &['A']), ['A']);
+    schedule.record_attempt('A', 0);
+    // A second dock is added while the first stays: only B is due.
+    assert_eq!(schedule.due(MINUTE, true, &['A', 'B']), ['B']);
+    schedule.record_attempt('B', MINUTE);
+    assert!(schedule.due(2 * MINUTE, true, &['A', 'B']).is_empty());
+    // A is replaced by C while B stays: only C is due.
+    assert_eq!(schedule.due(3 * MINUTE, true, &['C', 'B']), ['C']);
+    schedule.record_attempt('C', 3 * MINUTE);
+    // Each dock keeps its own five minutes.
+    assert_eq!(schedule.due(6 * MINUTE, true, &['C', 'B']), ['B']);
+}
+
+#[test]
+fn turning_the_automatic_update_on_sets_every_clock_at_once() {
+    let mut schedule = ClockSchedule::default();
+    // A manual update a moment ago, with the automatic one still off.
+    assert!(schedule.due(0, false, &['A', 'B']).is_empty());
+    schedule.record_attempt('A', 0);
+    schedule.record_attempt('B', 0);
+    assert_eq!(schedule.due(1000, true, &['A', 'B']), ['A', 'B']);
+    schedule.record_attempt('A', 1000);
+    schedule.record_attempt('B', 1000);
+    assert!(schedule.due(2000, true, &['A', 'B']).is_empty());
+    // Off and on again: at once again.
+    assert!(schedule.due(3000, false, &['A', 'B']).is_empty());
+    assert_eq!(schedule.due(4000, true, &['A', 'B']), ['A', 'B']);
 }

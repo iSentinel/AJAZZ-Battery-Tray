@@ -38,6 +38,15 @@ pub struct DeviceUpdate {
     pub events: Vec<Event>,
 }
 
+/// One plugged-in dock with a screen, as the latest poll saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dock {
+    /// Which dock this is; stays the same between polls.
+    pub identity: DeviceId,
+    /// Its position in the latest device listing, for opening it.
+    pub position: usize,
+}
+
 /// One device the service keeps track of.
 #[derive(Debug)]
 struct Tracked {
@@ -68,7 +77,7 @@ pub struct Service {
     devices: BTreeMap<DeviceId, Tracked>,
     thresholds: Thresholds,
     aula_l99: bool,
-    docks_present: usize,
+    docks: Vec<Dock>,
 }
 
 /// Kind of every AULA L99 dongle.
@@ -126,10 +135,10 @@ impl Service {
         Self::default()
     }
 
-    /// How many docks with a screen clock the latest successful poll
+    /// The docks with a screen clock that the latest successful poll
     /// saw plugged in.
-    pub fn docks_present(&self) -> usize {
-        self.docks_present
+    pub fn docks(&self) -> &[Dock] {
+        &self.docks
     }
 
     /// Choose which low battery levels (50, 25, 10 %) raise an alert.
@@ -211,7 +220,13 @@ impl Service {
         wait: &dyn Fn(Duration),
     ) -> Vec<(DeviceId, PollResult)> {
         let is_dock = |info: &&InterfaceInfo| dock_clock::is_clock_endpoint(info);
-        self.docks_present = interfaces.iter().filter(is_dock).count();
+        let docks = interfaces.iter().filter(is_dock);
+        self.docks = docks
+            .map(|info| Dock {
+                identity: info.identity,
+                position: info.position,
+            })
+            .collect();
         let mut results = Vec::new();
         for info in interfaces.iter().filter(|info| info.is_battery_endpoint()) {
             self.track(info.identity, apex_kind(info));

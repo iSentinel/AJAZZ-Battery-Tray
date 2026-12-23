@@ -19,7 +19,7 @@ mod system;
 mod worker;
 
 use ajazz_tray::icon::{render, SIZE};
-use ajazz_tray::notice::{save_failed, Notice};
+use ajazz_tray::notice::{save_failed, ComesBack, Notice};
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
@@ -175,10 +175,10 @@ impl Shell {
         if save_settings(chosen) {
             self.saved = chosen;
         } else {
-            // Tell the user, above all when the file still says that the
-            // keyboard is on although it was just turned off.
-            let keyboard_returns = self.saved.aula_l99 && !chosen.aula_l99;
-            system::notify(&save_failed(keyboard_returns, language_of(chosen)));
+            // Tell the user, above all when the file still says that a
+            // switch is on although it was just turned off.
+            let comes_back = ComesBack::after(self.saved, chosen);
+            system::notify(&save_failed(comes_back, language_of(chosen)));
         }
         let _ = self.ask_worker.send(Request::Apply(chosen));
     }

@@ -35,10 +35,16 @@ and not tried on a real desktop yet. Please report what you see.
   the file. No administrator rights are needed.
 - Sets the clock on the dock screen to this computer's local time:
   "Sync dock time now" does it once, "Auto-sync dock clock (5 min)"
-  does it when a dock is plugged in and then every five minutes. The
+  does it for every dock when it is turned on, for a dock that is
+  plugged in later, and then for each dock every five minutes. The
   automatic update is off by default, because it is the only thing
-  here that changes the dock. The dock gives no confirmation, so look
-  at its screen. Close the official AJAZZ program first.
+  here that changes the dock. After "Sync dock time now" a line at the
+  top of the menu (and a notification on Windows) says how many docks
+  took the time and how many did not. The dock itself gives no
+  confirmation, so look at its screen. Close the official AJAZZ
+  program first. If the settings cannot be saved after the automatic
+  update was turned off, a warning says that it comes back after a
+  restart.
 - Remembers the keyboard switch, the dock clock switch, the interval,
   the notification levels and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go

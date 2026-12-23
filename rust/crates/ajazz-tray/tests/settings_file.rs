@@ -1,7 +1,7 @@
 //! Tests for saving the settings file safely and for taking queued
 //! menu requests together.
 
-use ajazz_tray::notice::save_failed;
+use ajazz_tray::notice::{clock_result, save_failed, ComesBack};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
@@ -75,15 +75,16 @@ fn a_save_into_an_impossible_folder_is_reported() {
 
 #[test]
 fn the_failure_notice_warns_when_the_keyboard_would_come_back() {
-    let plain = save_failed(false, Language::English);
-    let warning = save_failed(true, Language::English);
+    let keyboard_back = ComesBack::after(keyboard(true), keyboard(false));
+    let plain = save_failed(ComesBack::default(), Language::English);
+    let warning = save_failed(keyboard_back, Language::English);
     assert!(plain.body.contains("could not be saved"));
     assert!(!plain.body.contains("AULA"));
     assert!(warning.body.contains("could not be saved"));
     assert!(warning
         .body
         .contains("AULA keyboard will then be read again"));
-    let russian = save_failed(true, Language::Russian);
+    let russian = save_failed(keyboard_back, Language::Russian);
     assert!(russian.body.contains("Не удалось сохранить"));
     assert!(russian.body.contains("AULA"));
 }
@@ -145,4 +146,43 @@ fn the_dock_clock_switch_is_off_by_default_and_saved() {
     };
     assert!(on.to_text().contains("dock_clock=true\n"));
     assert_eq!(Settings::parse(&on.to_text()), on);
+}
+
+#[test]
+fn a_failed_save_warns_when_the_dock_clock_switch_would_come_back() {
+    let clock = |on| Settings {
+        dock_clock: on,
+        ..Settings::default()
+    };
+    // Turned off now, but the file still says on.
+    let back = ComesBack::after(clock(true), clock(false));
+    assert!(back.dock_clock && !back.keyboard);
+    let warning = save_failed(back, Language::English);
+    assert!(warning.body.contains("could not be saved"));
+    assert!(warning
+        .body
+        .contains("dock clock will then be set by itself again"));
+    assert!(!warning.body.contains("AULA"));
+    // Turning it on, or leaving it as it is, needs no warning.
+    assert_eq!(
+        ComesBack::after(clock(false), clock(true)),
+        ComesBack::default()
+    );
+    assert_eq!(
+        ComesBack::after(clock(true), clock(true)),
+        ComesBack::default()
+    );
+}
+
+#[test]
+fn the_clock_result_names_docks_that_did_not_take_the_time() {
+    let all = clock_result(2, 2, Language::English).body;
+    assert!(all.contains("took the time: 2") && !all.contains("did not take"));
+    let partly = clock_result(2, 1, Language::English).body;
+    assert!(partly.contains("took the time: 1"));
+    assert!(partly.contains("did not take the time: 1"));
+    let none = clock_result(1, 0, Language::Russian).body;
+    assert!(none.contains("принявших время: 0") && none.contains("не принявших время: 1"));
+    let no_dock = clock_result(0, 0, Language::English).body;
+    assert!(no_dock.contains("No dock found") && !no_dock.contains("took"));
 }
