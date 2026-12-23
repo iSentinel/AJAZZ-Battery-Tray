@@ -1,0 +1,12 @@
+//! Display rules of the experimental tray: what text and what icon to
+//! show for the current battery state.
+//!
+//! Nothing here touches a device or a window system, so the rules are
+//! tested on any computer. The Windows-only part that owns the tray icon
+//! lives in the program itself (`src/shell.rs`).
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod icon;
+pub mod view;

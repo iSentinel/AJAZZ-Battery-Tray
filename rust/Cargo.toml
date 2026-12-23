@@ -6,7 +6,9 @@ members = [
     "crates/ajazz-protocol",
     "crates/ajazz-core",
     "crates/ajazz-hid",
+    "crates/ajazz-service",
     "crates/ajazz-cli",
+    "crates/ajazz-tray",
 ]
 
 [workspace.package]

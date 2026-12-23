@@ -1,0 +1,12 @@
+[package]
+name = "ajazz-service"
+description = "Polls every supported AJAZZ battery interface and keeps its state. Shared by the command line tool and the tray."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ajazz-core = { path = "../ajazz-core" }
+ajazz-hid = { path = "../ajazz-hid" }
+ajazz-protocol = { path = "../ajazz-protocol" }

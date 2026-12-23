@@ -3,7 +3,7 @@
 use ajazz_hid::aula_l99::{
     check_endpoint, is_battery_endpoint, query_battery, ApprovedReportsOnly, ReportDevice,
 };
-use ajazz_hid::{HidError, InterfaceInfo};
+use ajazz_hid::{DeviceId, HidError, InterfaceInfo};
 use ajazz_protocol::aula_l99::{battery_request, is_approved_request, Rejection};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -103,6 +103,7 @@ fn errors_are_reported_and_nothing_is_read_after_a_failed_write() {
 fn only_interface_3_with_the_vendor_usage_is_the_battery_endpoint() {
     let endpoint = InterfaceInfo {
         position: 0,
+        identity: DeviceId::of(b"dongle"),
         vendor_id: 0x05AC,
         product_id: 0x024F,
         usage_page: 0xFF60,
