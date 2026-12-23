@@ -1,5 +1,6 @@
 //! Turns battery states into the texts and the badge the tray shows.
 
+use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::BatteryState;
 
 /// Longest tooltip Windows shows for a tray icon, in characters.
@@ -29,15 +30,14 @@ pub struct View {
 }
 
 /// One menu line for a device.
-fn describe(name: &str, state: BatteryState) -> String {
-    match state {
-        BatteryState::Fresh { percent } => format!("{name}: {percent}%"),
-        BatteryState::Cached { percent } => {
-            format!("{name}: last known {percent}% (asleep?)")
-        }
-        BatteryState::Unknown => format!("{name}: no value yet"),
-        BatteryState::Disconnected => format!("{name}: receiver unplugged"),
-    }
+fn describe(name: &str, state: BatteryState, language: Language) -> String {
+    let detail = match state {
+        BatteryState::Fresh { percent } => format!("{percent}%"),
+        BatteryState::Cached { percent } => with_number(language, Text::LastKnown, percent.into()),
+        BatteryState::Unknown => text(language, Text::NoValueYet).to_owned(),
+        BatteryState::Disconnected => text(language, Text::Unplugged).to_owned(),
+    };
+    format!("{name}: {detail}")
 }
 
 /// Pick the badge: the lowest fresh value, else the lowest cached one.
@@ -62,16 +62,22 @@ fn pick_badge(states: &[(String, BatteryState)]) -> Badge {
 ///
 /// `problem` is a short text about a failed reading of the device list,
 /// if the latest one failed. Old states stay visible next to it.
-pub fn build_view(states: &[(String, BatteryState)], problem: Option<&str>) -> View {
-    let describe_all = states.iter().map(|(name, state)| describe(name, *state));
-    let mut lines: Vec<String> = describe_all.collect();
+/// Texts are in `language`; device names and error details stay English.
+pub fn build_view(
+    states: &[(String, BatteryState)],
+    problem: Option<&str>,
+    language: Language,
+) -> View {
+    let describe_one = |(name, state): &(String, BatteryState)| describe(name, *state, language);
+    let mut lines: Vec<String> = states.iter().map(describe_one).collect();
     if lines.is_empty() && problem.is_none() {
-        lines.push("No supported dock or cabled mouse found".into());
+        lines.push(text(language, Text::NothingFound).to_owned());
     }
     if let Some(problem) = problem {
-        lines.push(format!("Problem: {problem}"));
+        lines.push(format!("{}: {problem}", text(language, Text::Problem)));
     }
-    let full = format!("AJAZZ battery (Rust experiment)\n{}", lines.join("\n"));
+    let title = text(language, Text::Title);
+    let full = format!("{title}\n{}", lines.join("\n"));
     let tooltip = full.chars().take(TOOLTIP_LIMIT).collect();
     View {
         badge: pick_badge(states),

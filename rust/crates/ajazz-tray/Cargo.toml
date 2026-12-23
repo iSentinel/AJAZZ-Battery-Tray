@@ -17,3 +17,5 @@ ajazz-service = { path = "../ajazz-service" }
 tao = { version = "0.38", default-features = false }
 tray-icon = { version = "0.29", default-features = false }
 tauri-winrt-notification = "0.9"
+sys-locale = "0.3"
+winreg = "0.56"
