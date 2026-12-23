@@ -1,5 +1,19 @@
 # AJAZZ Battery Tray — Product Roadmap
 
+## Next development track — proposed 2026-12-18
+
+The future Peripheral Manager roadmap records the architecture/code review,
+prioritized integration and optimization work, and a staged Rust experiment:
+
+- [Next development plan and backlog](NEXT_DEVELOPMENT_PLAN.md)
+- [Proposed Rust core architecture (ADR)](RUST_CORE_ARCHITECTURE.md)
+- [Qualification and performance plan](RUST_QUALIFICATION_PLAN.md)
+
+This planning track preserves the existing scope, hardware safety contract and
+all prior milestones. It does not approve implementation or publication;
+Rust adoption is subject to PoC, comparison, physical validation and rollback.
+
+
 ## Scope and safety contract
 
 - Keep the Windows and macOS applications independent of official AJAZZ software.
