@@ -134,9 +134,9 @@ impl Worker {
         let now = since_1970.as_secs();
         let (mut lines, mut all_written) = (Vec::new(), true);
         for (name, state) in self.service.states() {
-            let written = history.record(&name, now, Reading::of(state));
-            all_written &= written.is_ok();
-            if let Some(hours) = history.hours_left(&name, now) {
+            let recorded = history.record(&name, now, Reading::of(state));
+            all_written &= recorded.is_ok();
+            if let Ok(Some(hours)) = recorded {
                 // Whole hours are exact enough for an estimate.
                 let left = with_number(language, Text::HoursLeft, hours.round() as u32);
                 lines.push(format!("{name}: {left}"));

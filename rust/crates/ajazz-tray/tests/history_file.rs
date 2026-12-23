@@ -88,20 +88,82 @@ fn a_folder_that_cannot_be_made_gives_an_error() {
     std::fs::remove_file(folder).unwrap();
 }
 
-#[test]
-fn hours_left_come_from_the_file_of_the_device() {
-    let folder = folder("hours");
-    let mut history = History::new(folder.clone());
-    // 60 % to 54 % in one hour, one line every ten minutes.
-    for step in 0..7u8 {
+/// Record 60 % going down by one percent every ten minutes, `steps`
+/// times, starting at `MOMENT`. Returns the last answer.
+fn drain_for(history: &mut History, steps: u8) -> Option<f64> {
+    let mut answer = None;
+    for step in 0..steps {
         let time = MOMENT + u64::from(step) * 600;
-        history
+        answer = history
             .record(DOCK, time, Reading::Online(60 - step))
             .unwrap();
     }
-    let now = MOMENT + 3600;
-    let hours = history.hours_left(DOCK, now).unwrap();
+    answer
+}
+
+#[test]
+fn hours_left_come_with_a_recorded_measurement() {
+    let folder = folder("hours");
+    let mut history = History::new(folder.clone());
+    // Too little to go by at first.
+    assert_eq!(drain_for(&mut history, 3), None);
+    // 60 % to 54 % in one hour: 9 hours left.
+    let hours = drain_for(&mut history, 7).unwrap();
     assert!((hours - 9.0).abs() < 1e-9);
-    assert_eq!(history.hours_left("AULA L99 #1", now), None);
+    // The same value a minute later is not written, the estimate stays.
+    let later = MOMENT + 3660;
+    let hours = history.record(DOCK, later, Reading::Online(54)).unwrap();
+    assert!((hours.unwrap() - 9.0).abs() < 1e-9);
+    // Another device has its own history.
+    let other = history.record("AULA L99 #1", later, Reading::Online(80));
+    assert_eq!(other.unwrap(), None);
+    // The estimate survives a restart: it is rebuilt from the file.
+    let mut restarted = History::new(folder.clone());
+    let hours = restarted.record(DOCK, later + 60, Reading::Online(54));
+    assert!((hours.unwrap().unwrap() - 9.0).abs() < 1e-9);
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_reading_that_is_not_a_measurement_or_goes_up_ends_the_estimate() {
+    let folder = folder("ends");
+    let mut history = History::new(folder.clone());
+    assert!(drain_for(&mut history, 7).is_some());
+    let mut time = MOMENT + 3700;
+    for reading in [Reading::Unavailable, Reading::Disconnected] {
+        assert_eq!(history.record(DOCK, time, reading).unwrap(), None);
+        time += 60;
+    }
+    // Awake again with the same value: the old stretch does not count.
+    assert_eq!(
+        history.record(DOCK, time, Reading::Online(54)).unwrap(),
+        None
+    );
+
+    // Charging: the value goes up, the estimate is gone.
+    let mut history = History::new(self::folder("charging"));
+    assert!(drain_for(&mut history, 7).is_some());
+    let charged = history.record(DOCK, MOMENT + 3700, Reading::Online(70));
+    assert_eq!(charged.unwrap(), None);
+    std::fs::remove_dir_all(history.folder()).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_failed_write_gives_no_estimate_then_or_afterwards() {
+    let folder = folder("failed");
+    let mut history = History::new(folder.clone());
+    assert!(drain_for(&mut history, 7).is_some());
+    // The file is gone and a folder is in its place: writing fails.
+    let path = folder.join(file_name(DOCK));
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let failed = history.record(DOCK, MOMENT + 4200, Reading::Online(53));
+    assert!(failed.is_err());
+    // Writing works again, but the old stretch is not trusted.
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, "").unwrap();
+    let after = history.record(DOCK, MOMENT + 4260, Reading::Online(52));
+    assert_eq!(after.unwrap(), None);
     std::fs::remove_dir_all(folder).unwrap();
 }
