@@ -4,6 +4,7 @@
 use super::Message;
 use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
+use ajazz_tray::texts::Text;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tao::event_loop::EventLoop;
@@ -56,6 +57,9 @@ fn program_path() -> Option<String> {
     let path = std::env::current_exe().ok()?;
     path.to_str().map(str::to_owned)
 }
+
+/// The menu text of the start-up switch on this system.
+pub(crate) const START_TEXT: Text = Text::StartWithWindows;
 
 /// Whether Windows is set to start this very program file at sign-in.
 /// Always `Some`: Windows has this switch.

@@ -1,7 +1,7 @@
 //! The tray menu: its lines and the meaning of a click on each.
 
 use super::language_of;
-use super::system::CAN_NOTIFY;
+use super::system::{CAN_NOTIFY, START_TEXT};
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::ALLOWED_INTERVALS;
 use ajazz_core::screen::ScreenMode;
@@ -190,7 +190,7 @@ pub(crate) fn build_menu(
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     append_settings(&menu, settings)?;
     if let Some(enabled) = starts_at_sign_in {
-        let startup = text(language, Text::StartWithWindows);
+        let startup = text(language, START_TEXT);
         append_check(&menu, STARTUP_ID, startup, enabled)?;
     }
     append_languages(&menu, settings)?;

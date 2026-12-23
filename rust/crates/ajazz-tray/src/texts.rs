@@ -121,6 +121,8 @@ pub enum Text {
     ReadEvery,
     /// Menu switch for starting together with Windows.
     StartWithWindows,
+    /// Menu switch for starting when the user signs in (macOS).
+    StartAtSignIn,
     /// Title of the language menu.
     LanguageMenu,
     /// Language choice "same as Windows".
@@ -311,6 +313,11 @@ fn menu_texts(text: Text) -> Translations {
             "Опрашивать каждые {seconds} с",
             "Опитувати кожні {seconds} с",
         ),
+        Text::StartAtSignIn => (
+            "Start at sign-in",
+            "Запускать при входе в систему",
+            "Запускати під час входу в систему",
+        ),
         Text::StartWithWindows => (
             "Start with Windows",
             "Запускать вместе с Windows",
@@ -365,6 +372,7 @@ pub fn text(language: Language, text: Text) -> &'static str {
         Text::SaveReport | Text::ReportSaved | Text::ReportFailed => report_texts(text),
         Text::ReadEvery
         | Text::StartWithWindows
+        | Text::StartAtSignIn
         | Text::LanguageMenu
         | Text::Automatic
         | Text::Refresh
