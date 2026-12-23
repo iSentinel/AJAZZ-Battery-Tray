@@ -2,7 +2,7 @@
 //! menu requests together.
 
 use ajazz_core::screen::ScreenMode;
-use ajazz_tray::notice::{clock_result, save_failed, ComesBack};
+use ajazz_tray::notice::{clock_result, osascript_arguments, save_failed, ComesBack, Notice};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
@@ -228,4 +228,21 @@ fn a_failed_save_warns_when_the_dock_screen_choice_would_come_back() {
         ComesBack::after(screen(off), screen(low)),
         ComesBack::default()
     );
+}
+
+#[test]
+fn the_macos_notification_text_never_becomes_part_of_the_script() {
+    let notice = Notice {
+        title: "AJAZZ \"dock\" #1".to_owned(),
+        body: "below 25%\" & (do shell script \"x\") & \"".to_owned(),
+    };
+    let arguments = osascript_arguments(&notice);
+    assert_eq!(arguments.len(), 8);
+    // Three script lines, each after "-e"; none holds the texts.
+    for pair in arguments[..6].chunks(2) {
+        assert_eq!(pair[0], "-e");
+        assert!(!pair[1].contains("dock") && !pair[1].contains("shell"));
+    }
+    assert_eq!(arguments[6], notice.title);
+    assert_eq!(arguments[7], notice.body);
 }

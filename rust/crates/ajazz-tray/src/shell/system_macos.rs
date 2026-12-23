@@ -1,9 +1,10 @@
 //! What differs on macOS: no Dock icon and the place of the settings
 //! file. Starting at sign-in uses a start-up file in the user's
-//! `LaunchAgents` folder. Notifications are not there yet.
+//! `LaunchAgents` folder, and notifications go through the system's
+//! `osascript` tool.
 
 use super::Message;
-use ajazz_tray::notice::Notice;
+use ajazz_tray::notice::{osascript_arguments, Notice};
 use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for};
 use ajazz_tray::texts::Text;
 use std::path::{Path, PathBuf};
@@ -26,14 +27,22 @@ pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("open").arg(folder).spawn();
 }
 
-/// False: this system cannot show notifications yet, so the menu has no
+/// True: this system can show notifications, so the menu has the
 /// notification switches.
-pub(crate) const CAN_NOTIFY: bool = false;
+pub(crate) const CAN_NOTIFY: bool = true;
 
-/// Notifications are not available on macOS yet: the system shows them
-/// only for a packaged app, and this experiment is a single program
-/// file. The menu bar icon still changes its color and number.
-pub(crate) fn notify(_notice: &Notice) {}
+/// Show a notification through the system's own `osascript` tool,
+/// which works for a single program file too (a packaged app is not
+/// needed). macOS shows it under the name "Script Editor". A failure is
+/// ignored: the menu bar icon still changes its color and number.
+pub(crate) fn notify(notice: &Notice) {
+    let mut tool = std::process::Command::new("/usr/bin/osascript");
+    if let Ok(mut started) = tool.args(osascript_arguments(notice)).spawn() {
+        // Wait for the tool to end in the background, so no finished
+        // helper process is left behind.
+        std::thread::spawn(move || started.wait());
+    }
+}
 
 /// The menu text of the start-up switch on this system.
 pub(crate) const START_TEXT: Text = Text::StartAtSignIn;

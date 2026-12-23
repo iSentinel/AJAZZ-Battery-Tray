@@ -39,7 +39,7 @@ and not tried on a real desktop yet. Please report what you see.
   plugged in later, and then for each dock every five minutes. The
   automatic update is off by default, because it is the only thing
   here that changes the dock. After "Sync dock time now" a line at the
-  top of the menu (and a notification on Windows) says how many docks
+  top of the menu (and a notification) says how many docks
   took the time and how many did not. The dock itself gives no
   confirmation, so look at its screen. Close the official AJAZZ
   program first. If the settings cannot be saved after the automatic
@@ -100,8 +100,9 @@ what the first test should show.
 
 Differences from Windows:
 
-- no notifications yet (macOS shows them only for a packaged app), so
-  the menu has no "Notify below" switches there;
+- notifications are shown through the system's `osascript` tool, so
+  macOS lists them under "Script Editor"; allow notifications for it
+  in System Settings if nothing appears;
 - "Start at sign-in" in the menu writes or removes the start-up file
   `~/Library/LaunchAgents/io.github.isentinel.ajazz-tray-rust.plist`.
   It takes effect at the next sign-in and points at the place the
