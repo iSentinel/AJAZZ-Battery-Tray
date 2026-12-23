@@ -5,8 +5,11 @@
 
 use crate::aula;
 use crate::{decode_apex, trusted_code, Failure, System, EXIT_OK};
-use ajazz_hid::aula_l99;
-use ajazz_hid::{query_battery, trusted_reading, Attempt, HidBackend, InterfaceInfo, ReadOutcome};
+use ajazz_hid::{aula_l99, catalogue};
+use ajazz_hid::{
+    query_battery_repeated, trusted_reading, Attempt, HidBackend, InterfaceInfo, ReadOutcome,
+    MAX_REPEAT_ROUNDS,
+};
 use std::io::Write;
 
 /// How many reply bytes `battery --verbose` shows. The status fields all
@@ -25,7 +28,10 @@ pub(crate) fn open_backend(
 
 /// Read on/off options. Returns, for each name in `allowed`, whether it
 /// was given. Unknown or repeated arguments are a usage error.
-fn read_flags<const N: usize>(args: &[String], allowed: [&str; N]) -> Result<[bool; N], Failure> {
+pub(crate) fn read_flags<const N: usize>(
+    args: &[String],
+    allowed: [&str; N],
+) -> Result<[bool; N], Failure> {
     let mut given = [false; N];
     for arg in args {
         let known = allowed.iter().position(|flag| flag == arg);
@@ -43,7 +49,7 @@ fn read_flags<const N: usize>(args: &[String], allowed: [&str; N]) -> Result<[bo
 }
 
 /// One line describing an interface, without serial number or path.
-fn describe_interface(info: &InterfaceInfo) -> String {
+pub(crate) fn describe_interface(info: &InterfaceInfo) -> String {
     let name = info.product.as_deref().unwrap_or("(no name)");
     let mut line = format!(
         "{:04X}:{:04X}  usage {:04X}:{:04X}  interface {:>2}  {name}",
@@ -56,14 +62,22 @@ fn describe_interface(info: &InterfaceInfo) -> String {
     if aula_l99::is_battery_endpoint(info) {
         line.push_str("  <- AULA L99 battery interface (battery --aula-l99)");
     }
+    if let Some(note) = catalogue::untested_note(info.vendor_id, info.product_id) {
+        line.push_str(&format!("  <- {note}; nothing is sent"));
+    }
     line
+}
+
+/// True for the interfaces a listing shows without `--all`.
+pub(crate) fn is_ours(info: &InterfaceInfo) -> bool {
+    catalogue::is_listed_vendor(info.vendor_id) || aula_l99::is_battery_endpoint(info)
 }
 
 /// Run `ajazz list [--all]`.
 ///
-/// Prints AJAZZ interfaces (vendor 3151) and the AULA L99 dongle, or
-/// every HID interface with `--all`. Succeeds when a battery interface
-/// is present.
+/// Prints AJAZZ interfaces (vendors 3151 and 7768) and the AULA L99
+/// dongle, or every HID interface with `--all`. Succeeds when a battery
+/// interface is present.
 pub(crate) fn run_list(
     args: &[String],
     out: &mut impl Write,
@@ -71,9 +85,6 @@ pub(crate) fn run_list(
 ) -> Result<i32, Failure> {
     let [show_all] = read_flags(args, ["--all"])?;
     let (_, interfaces) = open_backend(system)?;
-    let is_ours = |info: &InterfaceInfo| {
-        info.vendor_id == ajazz_hid::VENDOR_ID || aula_l99::is_battery_endpoint(info)
-    };
     let shown = interfaces.iter().filter(|info| show_all || is_ours(info));
     let mut count = 0;
     for info in shown {
@@ -133,12 +144,29 @@ fn failure_reason(attempts: &[Attempt]) -> String {
     decoded.or(failed).unwrap_or_else(|| "no reply".into())
 }
 
+/// Print every request/read step. When the device was asked more than
+/// once, each round gets a title line.
+fn write_rounds(rounds: &[Vec<Attempt>], out: &mut impl Write) -> std::io::Result<()> {
+    for (index, attempts) in rounds.iter().enumerate() {
+        if rounds.len() > 1 {
+            writeln!(out, "  round {}:", index + 1)?;
+        }
+        for attempt in attempts {
+            writeln!(out, "{}", describe_attempt(attempt))?;
+        }
+    }
+    Ok(())
+}
+
 /// Query one battery interface and print the result. Returns whether a
 /// trusted value was shown.
-fn report_battery(
+///
+/// `max_rounds` above 1 asks again, one second apart, while the dock
+/// answers with a zero charge (see `query_battery_repeated`).
+pub(crate) fn report_battery(
     backend: &dyn HidBackend,
     info: &InterfaceInfo,
-    verbose: bool,
+    (verbose, max_rounds): (bool, usize),
     system: &System,
     out: &mut impl Write,
 ) -> Result<bool, Failure> {
@@ -155,28 +183,34 @@ fn report_battery(
             return Ok(false);
         }
     };
-    let attempts = query_battery(device.as_mut(), system.sleep);
-    let reading = trusted_reading(&attempts);
+    let rounds = query_battery_repeated(device.as_mut(), system.sleep, max_rounds);
+    let last = rounds.last().map(Vec::as_slice).unwrap_or_default();
+    let reading = trusted_reading(last);
+    let asked = match rounds.len() {
+        1 => String::new(),
+        count => format!(" (asked {count} times)"),
+    };
     match reading {
-        Some(reading) => writeln!(out, "{label}: battery {}%", reading.percent)?,
-        None => writeln!(out, "{label}: {}", failure_reason(&attempts))?,
+        Some(reading) => writeln!(out, "{label}: battery {}%{asked}", reading.percent)?,
+        None => writeln!(out, "{label}: {}{asked}", failure_reason(last))?,
     }
     if verbose {
-        for attempt in &attempts {
-            writeln!(out, "{}", describe_attempt(attempt))?;
-        }
+        write_rounds(&rounds, out)?;
     }
     Ok(reading.is_some())
 }
 
-/// Run `ajazz battery [--verbose] [--aula-l99]` on every supported
-/// battery interface. The AULA L99 dongle is asked only with `--aula-l99`.
+/// Run `ajazz battery [--verbose] [--repeat] [--aula-l99]` on every
+/// supported battery interface. The AULA L99 dongle is asked only with
+/// `--aula-l99`. `--repeat` asks a dock again while it answers with a
+/// zero charge.
 pub(crate) fn run_battery(
     args: &[String],
     out: &mut impl Write,
     system: &System,
 ) -> Result<i32, Failure> {
-    let [verbose, with_aula] = read_flags(args, ["--verbose", "--aula-l99"])?;
+    let [verbose, repeat, with_aula] = read_flags(args, ["--verbose", "--repeat", "--aula-l99"])?;
+    let max_rounds = if repeat { MAX_REPEAT_ROUNDS } else { 1 };
     let (backend, interfaces) = open_backend(system)?;
     let apex = interfaces.iter().filter(|info| info.is_battery_endpoint());
     let aula: Vec<&InterfaceInfo> = interfaces
@@ -187,7 +221,8 @@ pub(crate) fn run_battery(
     let mut all_trusted = true;
     for info in apex {
         asked += 1;
-        all_trusted &= report_battery(backend.as_ref(), info, verbose, system, out)?;
+        let shown = (verbose, max_rounds);
+        all_trusted &= report_battery(backend.as_ref(), info, shown, system, out)?;
     }
     for info in aula.iter().filter(|_| with_aula) {
         asked += 1;

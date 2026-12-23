@@ -17,6 +17,7 @@
 
 mod aula;
 pub mod device;
+mod diagnose;
 pub mod watch;
 
 use ajazz_hid::{HidBackend, HidError};
@@ -53,33 +54,45 @@ ajazz - battery reader and reply decoder for AJAZZ APEX / AULA devices
 
 USAGE:
     ajazz list [--all]
-    ajazz battery [--verbose] [--aula-l99]
+    ajazz battery [--verbose] [--repeat] [--aula-l99]
+    ajazz diagnose [--all]
     ajazz watch [--interval SECONDS] [--count N]
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
     ajazz --help | --version
 
 DEVICE COMMANDS (need a connected dock or mouse):
-    list       Show AJAZZ HID interfaces (vendor 3151) and mark the one
-               that answers the battery request. Reads descriptions only;
-               sends nothing. With --all, show every HID device.
+    list       Show AJAZZ HID interfaces (vendors 3151 and 7768) and mark
+               the one that answers the battery request. Models that are
+               known but not tested are marked too. Reads descriptions
+               only; sends nothing. With --all, show every HID device.
     battery    Ask each supported dock (3151:5007) or cabled mouse
                (3151:4026) for the battery level. Sends only the battery
                status request that the tray apps send; changes no setting.
                With --verbose, also show each reply (first 12 bytes).
+               With --repeat, ask a dock again once a second, up to 20
+               times, while it answers with a zero charge. Stops at the
+               first value, error or other reply.
                With --aula-l99, also ask an AULA L99 keyboard dongle
                (05AC:024F, interface 3). Use it only with an L99: other
                AULA keyboards share these IDs and were not tested.
                --verbose shows the first 12 bytes of its battery reply;
                bytes of any other report from the dongle are not shown.
+    diagnose   Print a report for support: every AJAZZ interface with its
+               USB revision and connection type, models that are known
+               but not supported, and the battery replies of supported
+               docks. Sends only the battery status request, and only to
+               supported docks and mice. With --all, list every HID
+               device. Save it with: ajazz diagnose > report.txt
     watch      Keep reading the battery and print a line only when
                something changes: new level, mouse asleep (last known
                value), receiver unplugged, low battery below 50/25/10 %.
                --interval is 15, 30 (default), 60 or 120 seconds.
                --count stops after N readings; without it, stop with
                Ctrl+C.
-               For battery and watch, close the tray app first so two
-               programs do not talk to the dock at once.
+               For battery, diagnose and watch, close the tray app and
+               the vendor program first so two programs do not talk to
+               the dock at once.
 
 OFFLINE COMMANDS (never open a device):
     decode     Decode one reply given as hex bytes, e.g. 05 00 00 49
@@ -104,6 +117,8 @@ EXAMPLES:
     ajazz list
     ajazz battery --verbose
     ajazz battery --aula-l99 --verbose
+    ajazz battery --repeat --verbose
+    ajazz diagnose > report.txt
     ajazz watch --interval 60
     ajazz decode --device apex 05 00 00 49
     ajazz replay --device aula-l99 saved-replies.txt
@@ -311,6 +326,7 @@ fn dispatch(
         Some("replay") => return run_replay(&args[1..], stdin, out),
         Some("list") => return device::run_list(&args[1..], out, system),
         Some("battery") => return device::run_battery(&args[1..], out, system),
+        Some("diagnose") => return diagnose::run_diagnose(&args[1..], out, system),
         Some("watch") => return watch::run_watch(&args[1..], out, system),
         Some(other) => return Err(Failure::Usage(format!("unknown command '{other}'"))),
     }

@@ -145,12 +145,24 @@ to it until the messages are checked on a real one with its owner.
 
 On our AJ159 and AJ179 docks the clock held after one message.
 
+## What the Rust tool does with this
+
+- `ajazz list` and `ajazz diagnose` show the IDs of section 4 and the
+  NearLink IDs of section 5 with a note and send nothing to them
+  (`rust/crates/ajazz-hid/src/catalogue.rs`). The set of devices that
+  can be opened did not change.
+- `ajazz battery --repeat` is test 1 below: the existing `F7` request,
+  the existing dock, at most 20 rounds one second apart, stopping at the
+  first error. The tray and `ajazz watch` do not use it.
+- `0x83` is not sent anywhere.
+
 ## What could be tested next
 
 Each item needs the owner present with the device and is a test, not
 a change to any released program.
 
-1. Repeated asking on the dock that answers zero. Only the existing
+1. Repeated asking on the dock that answers zero
+   (`ajazz battery --repeat --verbose`). Only the existing
    `F7` request to the existing `3151:5007` dock, once a second, at
    most 20 times. Before the test close the vendor program, the web
    driver tab and our own tray so that nothing else asks the dock at
