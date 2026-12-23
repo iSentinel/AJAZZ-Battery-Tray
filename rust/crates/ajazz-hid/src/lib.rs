@@ -26,6 +26,7 @@
 #![warn(missing_docs)]
 
 pub mod aula_l99;
+pub mod catalogue;
 pub mod system;
 
 use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
@@ -54,6 +55,11 @@ const REQUEST_LENGTHS: [usize; 2] = [65, 67];
 const REPLY_REPORT_IDS: [u8; 2] = [0x05, 0x00];
 /// Pause between the request and reading the reply.
 const REPLY_DELAY: Duration = Duration::from_millis(30);
+/// Most rounds [`query_battery_repeated`] ever makes. One round is one
+/// [`query_battery`] call: up to two requests, so 40 requests at most.
+pub const MAX_REPEAT_ROUNDS: usize = 20;
+/// Pause between two rounds. The vendor driver asks about once a second.
+const REPEAT_PAUSE: Duration = Duration::from_secs(1);
 
 /// Tells one plugged-in interface from another, even when both belong
 /// to the same product. It stays the same from one listing to the next
@@ -121,6 +127,18 @@ impl InterfaceInfo {
     }
 }
 
+/// Extra facts about one interface, for diagnostic reports only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceDetails {
+    /// USB revision of the device (`bcdDevice`), for example `0x0300`.
+    pub release: u16,
+    /// Maker name reported by the device, if any.
+    pub manufacturer: Option<String>,
+    /// How the device is connected: `USB`, `Bluetooth`, `I2C`, `SPI` or
+    /// `unknown`.
+    pub bus: &'static str,
+}
+
 /// Why a HID operation failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HidError {
@@ -174,6 +192,13 @@ pub trait HidBackend {
     fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError>;
     /// Open the interface at `position` of the latest listing.
     fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError>;
+    /// Extra facts about the interface at `position` of the latest
+    /// listing, read from the listing itself (no device is opened).
+    /// `None` when the backend does not know them.
+    fn details(&self, position: usize) -> Option<InterfaceDetails> {
+        let _ = position;
+        None
+    }
     /// Open the interface at `position` for input and output reports
     /// (used only for the AULA L99 dongle).
     fn open_reports(&self, position: usize) -> Result<Box<dyn ReportDevice>, HidError> {
@@ -316,6 +341,51 @@ pub fn query_battery(device: &mut dyn FeatureDevice, wait: &dyn Fn(Duration)) ->
         }
     }
     attempts
+}
+
+/// True when a round is worth repeating: every reply arrived and each
+/// one carried a zero battery byte. Other projects and the vendor driver
+/// treat that as "charge not reported yet". An error, a sleeping mouse
+/// or any other reply ends the repeating.
+fn charge_not_reported(attempts: &[Attempt]) -> bool {
+    let zero = |attempt: &Attempt| {
+        matches!(
+            attempt.outcome,
+            ReadOutcome::Decoded {
+                result: Err(Rejection::F7ZeroBatteryField | Rejection::ZeroBatteryField),
+                ..
+            }
+        )
+    };
+    !attempts.is_empty() && attempts.iter().all(zero)
+}
+
+/// Ask for the battery level again while the dock answers with a zero
+/// charge, as the vendor driver does.
+///
+/// Makes at most `rounds` rounds of [`query_battery`] (never more than
+/// [`MAX_REPEAT_ROUNDS`], at least one), one second apart. Stops at the
+/// first round that gives a trusted value, an error or any reply other
+/// than a zero charge. Returns the attempts of every round, in order.
+/// Only the approved battery request is sent.
+pub fn query_battery_repeated(
+    device: &mut dyn FeatureDevice,
+    wait: &dyn Fn(Duration),
+    rounds: usize,
+) -> Vec<Vec<Attempt>> {
+    let mut done = Vec::new();
+    for round in 0..rounds.clamp(1, MAX_REPEAT_ROUNDS) {
+        if round > 0 {
+            wait(REPEAT_PAUSE);
+        }
+        let attempts = query_battery(device, wait);
+        let again = charge_not_reported(&attempts);
+        done.push(attempts);
+        if !again {
+            break;
+        }
+    }
+    done
 }
 
 /// The first trusted reading among the attempts, if any.

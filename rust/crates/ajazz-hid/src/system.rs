@@ -2,9 +2,10 @@
 
 use crate::aula_l99::{self, ApprovedReportsOnly, ReportDevice};
 use crate::{
-    check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo,
+    check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidBackend, HidError, InterfaceDetails,
+    InterfaceInfo,
 };
-use hidapi::{HidApi, HidDevice};
+use hidapi::{BusType, HidApi, HidDevice};
 use std::cell::RefCell;
 use std::ffi::CString;
 use std::time::Duration;
@@ -22,6 +23,19 @@ pub struct SystemHid {
     api: RefCell<HidApi>,
     /// Path and description of every interface of the latest listing.
     listed: RefCell<Vec<(CString, InterfaceInfo)>>,
+    /// Extra facts of the same interfaces, in the same order.
+    details: RefCell<Vec<InterfaceDetails>>,
+}
+
+/// Plain name of a connection type.
+fn bus_name(bus: BusType) -> &'static str {
+    match bus {
+        BusType::Usb => "USB",
+        BusType::Bluetooth => "Bluetooth",
+        BusType::I2c => "I2C",
+        BusType::Spi => "SPI",
+        BusType::Unknown => "unknown",
+    }
 }
 
 impl SystemHid {
@@ -31,6 +45,7 @@ impl SystemHid {
         Ok(Self {
             api: RefCell::new(api),
             listed: RefCell::new(Vec::new()),
+            details: RefCell::new(Vec::new()),
         })
     }
 }
@@ -57,7 +72,13 @@ impl HidBackend for SystemHid {
         let mut api = self.api.borrow_mut();
         api.refresh_devices().map_err(system_error)?;
         let mut listed = Vec::new();
+        let mut details = Vec::new();
         for (position, device) in api.device_list().enumerate() {
+            details.push(InterfaceDetails {
+                release: device.release_number(),
+                manufacturer: device.manufacturer_string().map(str::to_owned),
+                bus: bus_name(device.bus_type()),
+            });
             let info = InterfaceInfo {
                 position,
                 identity: DeviceId::of(device.path().to_bytes()),
@@ -72,7 +93,12 @@ impl HidBackend for SystemHid {
         }
         let found = listed.iter().map(|(_, info)| info.clone()).collect();
         *self.listed.borrow_mut() = listed;
+        *self.details.borrow_mut() = details;
         Ok(found)
+    }
+
+    fn details(&self, position: usize) -> Option<InterfaceDetails> {
+        self.details.borrow().get(position).cloned()
     }
 
     /// Open a battery interface of the latest listing. Any other
