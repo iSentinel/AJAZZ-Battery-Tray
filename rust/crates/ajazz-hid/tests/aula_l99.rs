@@ -1,8 +1,10 @@
 //! Tests for the AULA L99 battery query with a fake dongle.
 
-use ajazz_hid::aula_l99::{is_battery_endpoint, query_battery, ReportDevice};
+use ajazz_hid::aula_l99::{
+    check_endpoint, is_battery_endpoint, query_battery, ApprovedReportsOnly, ReportDevice,
+};
 use ajazz_hid::{HidError, InterfaceInfo};
-use ajazz_protocol::aula_l99::{is_approved_request, Rejection};
+use ajazz_protocol::aula_l99::{battery_request, is_approved_request, Rejection};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -109,6 +111,7 @@ fn only_interface_3_with_the_vendor_usage_is_the_battery_endpoint() {
         product: Some("2.4G Dongle".into()),
     };
     assert!(is_battery_endpoint(&endpoint));
+    assert_eq!(check_endpoint(&endpoint), Ok(()));
     let changes: [fn(&mut InterfaceInfo); 5] = [
         |info| info.interface_number = 4,
         |info| info.usage_page = 0xFFFF,
@@ -120,6 +123,7 @@ fn only_interface_3_with_the_vendor_usage_is_the_battery_endpoint() {
         let mut other = endpoint.clone();
         change(&mut other);
         assert!(!is_battery_endpoint(&other));
+        assert_eq!(check_endpoint(&other), Err(HidError::UnsupportedEndpoint));
     }
 }
 
@@ -137,4 +141,25 @@ fn a_short_write_is_an_error_and_no_reply_is_read() {
     assert!(query.replies.is_empty() && query.percent().is_none());
     // The waiting reply was left unread.
     assert_eq!(device.reads.len(), 1);
+}
+
+#[test]
+fn a_direct_call_cannot_write_anything_but_the_battery_query() {
+    let mut device = ApprovedReportsOnly::new(FakeDongle::default());
+    let mut wrong_command = battery_request();
+    wrong_command[1] = 0x21;
+    let mut extra_byte = battery_request();
+    extra_byte[10] = 0x01;
+    let refused: [&[u8]; 5] = [
+        &[],
+        &[0x00, 0x20, 0x01],
+        &wrong_command,
+        &extra_byte,
+        &battery_request()[1..],
+    ];
+    for report in refused {
+        assert_eq!(device.write_output(report), Err(HidError::NotApproved));
+    }
+    assert_eq!(device.write_output(&battery_request()), Ok(33));
+    assert_eq!(device.read_input(Duration::ZERO), Ok(None));
 }
