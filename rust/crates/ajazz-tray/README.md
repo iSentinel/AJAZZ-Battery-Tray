@@ -1,9 +1,10 @@
 # ajazz-tray (experimental tray icon, Windows only)
 
 Status: EXPERIMENT. It does not replace the AJAZZ Battery Tray app. It
-exists to try a tray program built on the shared Rust core. Nobody has
-tested it on a real desktop yet, so expect rough edges and please report
-what you see.
+exists to try a tray program built on the shared Rust core. The first
+version was tried by the owner on Windows on 2026-12-23 and showed both
+the mouse and the keyboard; notifications and saved settings are newer
+and not tried on a real desktop yet. Please report what you see.
 
 ## What it does
 
@@ -13,24 +14,32 @@ what you see.
 - Green above 25 %, orange from 11 to 25 %, red at 10 % and below.
 - Gray number: a "last known" value, for example while the mouse sleeps.
   Gray `--`: no value (no dock found, or nothing read yet).
-- Reads the battery every 30 seconds in the background.
+- Reads the battery every 30 seconds in the background. The menu offers
+  15, 30, 60 and 120 seconds.
+- Shows a Windows notification when a fresh value falls below 50, 25
+  or 10 % and when a receiver that worked is unplugged. The sender is
+  shown as "Windows PowerShell", because the program has no installer
+  of its own yet. Notifications follow the Windows settings (Focus
+  assist can hide them).
+- Remembers the keyboard switch and the interval in
+  `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
+  back to the defaults).
 - Hover over the icon to see one line per device.
 - Right-click (or left-click) for the menu: device lines, "Also read
   AULA L99 keyboard", "Refresh now" and "Quit".
 - AULA L99 keyboard (2.4 GHz dongle `05AC:024F`): tick "Also read AULA
-  L99 keyboard" in the menu. It is off at every start, because other
+  L99 keyboard" in the menu. It is off until you tick it, because other
   AULA keyboards use the same USB IDs and were not tested. With several
   devices the icon shows the lowest fresh value; the tooltip and the
   menu list all of them.
 
 It sends only the battery status requests, the same ones the existing
-apps send, and changes no setting of the mouse. It writes no files, uses
-no network and shows no serial numbers.
+apps send, and changes no setting of the mouse. The only file it writes
+is its own settings file. It uses no network and shows no serial numbers.
 
 ## Not there yet
 
-No low battery pop-ups, no settings window (the AULA switch is not
-remembered), no start with Windows, English texts only.
+No choice of alert levels, no start with Windows, English texts only.
 
 ## How to try it
 

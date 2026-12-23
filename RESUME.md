@@ -1,3 +1,18 @@
+# Resume — Rust tray: notifications and saved settings
+
+- Owner result (Windows, 2026-12-23, build of PR 415): the Rust tray
+  "shows everything, both the mouse and the keyboard". First real
+  desktop run of ajazz-tray. High Sierra: nothing yet.
+- ajazz-tray `notice`: low battery / receiver disconnected events become
+  Windows toasts (tauri-winrt-notification, sent under the PowerShell
+  app identity because there is no installer).
+- ajazz-tray `settings`: AULA switch and interval (15/30/60/120 s) are
+  kept in %APPDATA%\ajazz-tray\settings.txt; a damaged file gives safe
+  defaults. Menu has interval choices.
+- NOT_RUN: toasts and the settings file were only compiled and unit
+  tested. Next: autostart, RU texts, alert level choice, then a tray for
+  High Sierra.
+
 # Resume — experimental Rust tray for Windows (ajazz-tray)
 
 - Owner asked to continue with the Rust version of the app itself; the
