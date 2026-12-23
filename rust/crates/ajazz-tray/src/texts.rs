@@ -127,6 +127,10 @@ pub enum Text {
     Automatic,
     /// Menu command to read now.
     Refresh,
+    /// Menu command to open the folder with the battery history files.
+    OpenHistory,
+    /// Menu line: the battery history could not be written.
+    HistoryFailed,
     /// Menu command to close the program.
     Quit,
     /// Word after the version in the menu.
@@ -315,6 +319,16 @@ fn menu_texts(text: Text) -> Translations {
         Text::LanguageMenu => ("Language", "Язык", "Мова"),
         Text::Automatic => ("Automatic", "Автоматически", "Автоматично"),
         Text::Refresh => ("Refresh now", "Обновить сейчас", "Оновити зараз"),
+        Text::OpenHistory => (
+            "Open battery history folder",
+            "Открыть папку с историей заряда",
+            "Відкрити теку з історією заряду",
+        ),
+        Text::HistoryFailed => (
+            "The battery history could not be written.",
+            "Не удалось записать историю заряда.",
+            "Не вдалося записати історію заряду.",
+        ),
         Text::Quit => ("Exit", "Выход", "Вихід"),
         Text::Experiment => ("experiment", "эксперимент", "експеримент"),
         _ => ("", "", ""),
@@ -354,6 +368,8 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::LanguageMenu
         | Text::Automatic
         | Text::Refresh
+        | Text::OpenHistory
+        | Text::HistoryFailed
         | Text::Quit
         | Text::Experiment => menu_texts(text),
     };

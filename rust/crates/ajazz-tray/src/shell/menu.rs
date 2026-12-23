@@ -12,6 +12,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu
 
 const REFRESH_ID: &str = "refresh";
 const QUIT_ID: &str = "quit";
+const HISTORY_ID: &str = "open-history";
 const REPORT_ID: &str = "diagnostic-report";
 const KEYBOARD_ID: &str = "aula-l99";
 const CLOCK_NOW_ID: &str = "dock-clock-now";
@@ -33,6 +34,8 @@ pub(crate) enum Choice {
     Refresh,
     /// Close the program.
     Quit,
+    /// Open the folder with the battery history files.
+    OpenHistory,
     /// Save the diagnostic report and open it.
     SaveReport,
     /// Turn reading of the AULA L99 keyboard on or off.
@@ -72,6 +75,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
     match id {
         REFRESH_ID => Some(Choice::Refresh),
         QUIT_ID => Some(Choice::Quit),
+        HISTORY_ID => Some(Choice::OpenHistory),
         REPORT_ID => Some(Choice::SaveReport),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
@@ -193,6 +197,9 @@ pub(crate) fn build_menu(
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
     menu.append(&refresh).ok()?;
+    let history = text(language, Text::OpenHistory);
+    menu.append(&MenuItem::with_id(HISTORY_ID, history, true, None))
+        .ok()?;
     let report = MenuItem::with_id(REPORT_ID, text(language, Text::SaveReport), true, None);
     menu.append(&report).ok()?;
     let quit = MenuItem::with_id(QUIT_ID, text(language, Text::Quit), true, None);

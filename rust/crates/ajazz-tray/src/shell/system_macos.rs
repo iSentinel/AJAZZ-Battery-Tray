@@ -19,6 +19,11 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
     Some(home.join("Library").join("Application Support"))
 }
 
+/// Show `folder` in Finder.
+pub(crate) fn open_folder(folder: &Path) {
+    let _ = std::process::Command::new("open").arg(folder).spawn();
+}
+
 /// False: this system cannot show notifications yet, so the menu has no
 /// notification switches.
 pub(crate) const CAN_NOTIFY: bool = false;

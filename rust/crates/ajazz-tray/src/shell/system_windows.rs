@@ -19,6 +19,11 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
+/// Show `folder` in Explorer.
+pub(crate) fn open_folder(folder: &Path) {
+    let _ = std::process::Command::new("explorer").arg(folder).spawn();
+}
+
 /// True: this system can show notifications, so the menu has the
 /// notification switches.
 pub(crate) const CAN_NOTIFY: bool = true;

@@ -18,6 +18,7 @@ mod menu;
 mod system;
 mod worker;
 
+use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, SIZE};
 use ajazz_tray::notice::{save_failed, ComesBack, Notice};
 use ajazz_tray::request::Request;
@@ -61,6 +62,21 @@ fn settings_path() -> Option<PathBuf> {
             .join("ajazz-tray")
             .join("settings.txt"),
     )
+}
+
+/// Where the battery history files live: the folder `history` next to
+/// the settings file.
+fn history_folder() -> Option<PathBuf> {
+    Some(settings_path()?.with_file_name("history"))
+}
+
+/// Show the folder with the battery history files.
+fn open_history() {
+    if let Some(folder) = history_folder() {
+        // The folder exists only after the first reading.
+        let _ = std::fs::create_dir_all(&folder);
+        system::open_folder(&folder);
+    }
 }
 
 /// Where the diagnostic report is saved: next to the settings file.
@@ -140,6 +156,13 @@ impl Shell {
         self.shown = Some(view);
     }
 
+    /// Pass a request on to the worker. Returns false, the answer of
+    /// [`Shell::on_menu`] for "the program goes on".
+    fn ask(&self, request: Request) -> bool {
+        let _ = self.ask_worker.send(request);
+        false
+    }
+
     /// React to a menu command. Returns true when the program must stop.
     fn on_menu(&mut self, event: &MenuEvent) -> bool {
         let mut chosen = self.settings;
@@ -149,18 +172,13 @@ impl Shell {
                 self.tray = None;
                 return true;
             }
-            Some(Choice::Refresh) => {
-                let _ = self.ask_worker.send(Request::Refresh);
+            Some(Choice::Refresh) => return self.ask(Request::Refresh),
+            Some(Choice::OpenHistory) => {
+                open_history();
                 return false;
             }
-            Some(Choice::SyncClockNow) => {
-                let _ = self.ask_worker.send(Request::SyncClock);
-                return false;
-            }
-            Some(Choice::SaveReport) => {
-                let _ = self.ask_worker.send(Request::SaveReport);
-                return false;
-            }
+            Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
+            Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
@@ -209,7 +227,8 @@ pub fn run() {
     let (ask_worker, requests) = channel();
     let worker_proxy = event_loop.create_proxy();
     let settings = load_settings();
-    std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings));
+    let history = history_folder().map(History::new);
+    std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings, history));
 
     let mut shell = Shell {
         tray: None,

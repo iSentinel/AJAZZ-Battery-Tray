@@ -21,6 +21,7 @@
 #![warn(missing_docs)]
 
 pub mod alerts;
+pub mod history;
 pub mod monitor;
 pub mod schedule;
 pub mod screen;
