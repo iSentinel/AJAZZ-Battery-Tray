@@ -75,6 +75,12 @@ pub enum Text {
     LowBattery,
     /// Notification: a working receiver was unplugged.
     ReceiverDisconnected,
+    /// Notification: the settings file could not be written.
+    SaveFailed,
+    /// Added to it when the keyboard would be read again after a restart.
+    KeyboardReturns,
+    /// Title of notifications that are not about one device.
+    ProgramName,
     /// Menu switch for the AULA L99 keyboard.
     ReadKeyboard,
     /// Menu choice of the interval; has `{seconds}`.
@@ -131,9 +137,8 @@ fn state_texts(text: Text) -> Translations {
     }
 }
 
-/// Texts of the notifications and the menu lines. Other texts give
-/// empty strings here.
-fn menu_texts(text: Text) -> Translations {
+/// Texts of the notifications. Other texts give empty strings here.
+fn notice_texts(text: Text) -> Translations {
     match text {
         Text::LowBattery => (
             "Low battery: below {percent}%. Time to charge.",
@@ -145,6 +150,31 @@ fn menu_texts(text: Text) -> Translations {
             "Приёмник отключён.",
             "Приймач відключено.",
         ),
+        Text::SaveFailed => (
+            "The settings could not be saved. They work until the program is closed; \
+             after a restart the earlier choices come back.",
+            "Не удалось сохранить настройки. Они действуют, пока программа открыта; \
+             после перезапуска вернутся прежние.",
+            "Не вдалося зберегти налаштування. Вони діють, доки програма відкрита; \
+             після перезапуску повернуться попередні.",
+        ),
+        Text::KeyboardReturns => (
+            "The AULA keyboard will then be read again: turn it off once more.",
+            "Клавиатура AULA тогда снова будет опрашиваться: выключите её ещё раз.",
+            "Клавіатура AULA тоді знову опитуватиметься: вимкніть її ще раз.",
+        ),
+        Text::ProgramName => (
+            "AJAZZ Battery Tray",
+            "AJAZZ Battery Tray",
+            "AJAZZ Battery Tray",
+        ),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts of the menu lines. Other texts give empty strings here.
+fn menu_texts(text: Text) -> Translations {
+    match text {
         Text::ReadKeyboard => (
             "Also read AULA L99 keyboard (05AC:024F)",
             "Читать также клавиатуру AULA L99 (05AC:024F)",
@@ -182,7 +212,10 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::Unplugged => state_texts(text),
         Text::LowBattery
         | Text::ReceiverDisconnected
-        | Text::ReadKeyboard
+        | Text::SaveFailed
+        | Text::KeyboardReturns
+        | Text::ProgramName => notice_texts(text),
+        Text::ReadKeyboard
         | Text::ReadEvery
         | Text::StartWithWindows
         | Text::LanguageMenu

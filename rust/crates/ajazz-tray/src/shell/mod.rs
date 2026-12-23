@@ -19,7 +19,8 @@ mod system;
 mod worker;
 
 use ajazz_tray::icon::{render, SIZE};
-use ajazz_tray::notice::Notice;
+use ajazz_tray::notice::{save_failed, Notice};
+use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{build_view, View};
@@ -40,14 +41,6 @@ pub(crate) enum Message {
     Notify(Notice),
     /// The user picked a menu command.
     Menu(MenuEvent),
-}
-
-/// Requests from the menu to the worker thread.
-pub(crate) enum Request {
-    /// Read the battery now.
-    Refresh,
-    /// Use these settings from now on, then read now.
-    Apply(Settings),
 }
 
 /// The language to use: the chosen one, or the language of the system
@@ -72,20 +65,12 @@ fn settings_path() -> Option<PathBuf> {
 
 /// Read the saved settings; defaults when there is no readable file.
 fn load_settings() -> Settings {
-    let saved = settings_path().and_then(|path| std::fs::read_to_string(path).ok());
-    saved.map_or_else(Settings::default, |saved| Settings::parse(&saved))
+    settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
 }
 
-/// Save the settings. A failure is ignored: the choice still works
-/// until the program is closed.
-fn save_settings(settings: Settings) {
-    let Some(path) = settings_path() else {
-        return;
-    };
-    if let Some(folder) = path.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
-    let _ = std::fs::write(path, settings.to_text());
+/// Save the settings. Returns false when they could not be saved.
+fn save_settings(settings: Settings) -> bool {
+    settings_path().is_some_and(|path| settings.save(&path).is_ok())
 }
 
 /// The icon picture for a view.
@@ -130,6 +115,8 @@ struct Shell {
     settings: Settings,
     /// Sends menu requests to the worker thread.
     ask_worker: Sender<Request>,
+    /// The settings the file holds now (the last ones that were saved).
+    saved: Settings,
 }
 
 impl Shell {
@@ -176,7 +163,14 @@ impl Shell {
         // already flipped the mark of the clicked line by itself.
         self.shown = None;
         self.settings = chosen;
-        save_settings(chosen);
+        if save_settings(chosen) {
+            self.saved = chosen;
+        } else {
+            // Tell the user, above all when the file still says that the
+            // keyboard is on although it was just turned off.
+            let keyboard_returns = self.saved.aula_l99 && !chosen.aula_l99;
+            system::notify(&save_failed(keyboard_returns, language_of(chosen)));
+        }
         let _ = self.ask_worker.send(Request::Apply(chosen));
     }
 }
@@ -199,6 +193,7 @@ pub fn run() {
         shown: None,
         settings,
         ask_worker,
+        saved: settings,
     };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;

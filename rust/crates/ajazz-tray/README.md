@@ -31,7 +31,10 @@ and not tried on a real desktop yet. Please report what you see.
   the file. No administrator rights are needed.
 - Remembers the keyboard switch, the interval and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
-  back to the defaults).
+  back to the defaults). The file is replaced in one step, so it is
+  never left half written. If it cannot be saved, a notification says
+  so, and warns when the keyboard switch would come back on after a
+  restart.
 - Hover over the icon to see one line per device.
 - Right-click (or left-click) for the menu: device lines, "Also read
   AULA L99 keyboard", "Refresh now" and "Quit".
