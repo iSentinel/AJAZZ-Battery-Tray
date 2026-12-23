@@ -3,7 +3,7 @@
 
 use ajazz_core::screen::ScreenMode;
 use ajazz_tray::notice::{clock_result, report_result, save_failed, ComesBack};
-use ajazz_tray::report_file::replace_report;
+use ajazz_tray::report_file::{draft_path, replace_report};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
@@ -262,7 +262,7 @@ fn the_report_result_names_the_file_or_says_it_failed() {
 
 #[test]
 fn a_new_report_replaces_the_old_one_and_leaves_no_draft() {
-    let path = settings_file("report").with_file_name("diagnostic-report.txt");
+    let path = report_file("report");
     replace_report(&path, b"first report\n").unwrap();
     replace_report(&path, b"second report\n").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "second report\n");
@@ -271,14 +271,69 @@ fn a_new_report_replaces_the_old_one_and_leaves_no_draft() {
     assert_eq!(names.len(), 1, "only the report itself is left");
 }
 
+/// A new empty folder for one test, and the report file inside it.
+fn report_file(test: &str) -> PathBuf {
+    settings_file(test).with_file_name("diagnostic-report.txt")
+}
+
 #[test]
 fn a_failed_report_save_keeps_the_old_report_whole() {
-    let path = settings_file("report-failed").with_file_name("diagnostic-report.txt");
+    let path = report_file("report-failed");
     replace_report(&path, b"old evidence\n").unwrap();
-    // Block the place where the new report is written first.
-    let draft = format!("diagnostic-report.txt.{}.new", std::process::id());
-    std::fs::create_dir(path.with_file_name(draft)).unwrap();
+    // A folder sits where the report must go, so the last step fails.
+    let blocked = path.with_file_name("blocked");
+    std::fs::create_dir(&blocked).unwrap();
+    std::fs::write(blocked.join("kept.txt"), "kept").unwrap();
 
+    assert!(replace_report(&blocked, b"new report\n").is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old evidence\n");
+    // The draft made by the failed call is gone again.
+    assert!(!draft_path(&blocked, 0).exists());
+}
+
+#[test]
+fn a_file_already_at_the_draft_name_is_left_alone() {
+    let path = report_file("report-draft-taken");
+    replace_report(&path, b"old evidence\n").unwrap();
+    let taken = draft_path(&path, 0);
+    std::fs::write(&taken, "someone else's file").unwrap();
+
+    replace_report(&path, b"new report\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new report\n");
+    assert_eq!(
+        std::fs::read_to_string(&taken).unwrap(),
+        "someone else's file"
+    );
+    assert!(!draft_path(&path, 1).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_draft_name_is_never_followed() {
+    let path = report_file("report-draft-link");
+    replace_report(&path, b"old evidence\n").unwrap();
+    let victim = path.with_file_name("other-file.txt");
+    std::fs::write(&victim, "must stay").unwrap();
+    let link = draft_path(&path, 0);
+    std::os::unix::fs::symlink(&victim, &link).unwrap();
+
+    replace_report(&path, b"new report\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&victim).unwrap(), "must stay");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "new report\n");
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+}
+
+#[test]
+fn the_save_gives_up_when_every_draft_name_is_taken() {
+    let path = report_file("report-drafts-full");
+    replace_report(&path, b"old evidence\n").unwrap();
+    for attempt in 0..16 {
+        std::fs::write(draft_path(&path, attempt), "taken").unwrap();
+    }
     assert!(replace_report(&path, b"new report\n").is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old evidence\n");
+    assert_eq!(
+        std::fs::read_to_string(draft_path(&path, 15)).unwrap(),
+        "taken"
+    );
 }
