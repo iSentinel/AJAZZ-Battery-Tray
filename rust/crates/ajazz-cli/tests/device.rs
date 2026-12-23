@@ -194,3 +194,32 @@ fn hid_system_failure_exits_with_no_device() {
         .unwrap()
         .contains("cannot use the HID system"));
 }
+
+#[test]
+fn battery_json_prints_one_line_for_scripts() {
+    let (code, out, _) = ajazz("battery --json", dock_interfaces(), &AWAKE_90, true);
+    let expected = concat!(
+        "{\"devices\":[{\"name\":\"2.4 GHz dock 3151:5007 #1\",",
+        "\"state\":\"fresh\",\"percent\":90}]}\n"
+    );
+    assert_eq!((code, out.as_str()), (EXIT_OK, expected));
+}
+
+#[test]
+fn battery_json_of_a_sleeping_mouse_is_cached_and_not_a_success() {
+    let (code, out, _) = ajazz("battery --json", dock_interfaces(), &ASLEEP_99, true);
+    assert_eq!(code, EXIT_NO_TRUSTED_BATTERY);
+    assert!(out.contains("\"state\":\"cached\",\"percent\":99"), "{out}");
+}
+
+#[test]
+fn battery_json_without_a_device_prints_no_json() {
+    let (code, out, err) = ajazz("battery --json", vec![], &AWAKE_90, true);
+    assert_eq!((code, out.as_str()), (EXIT_NO_DEVICE, ""));
+    assert!(err.contains("no supported dock"));
+    // --json does not go together with the text-only options.
+    for args in ["battery --json --verbose", "battery --json --repeat"] {
+        let (code, out, _) = ajazz(args, dock_interfaces(), &AWAKE_90, true);
+        assert_eq!((code, out.as_str()), (EXIT_USAGE, ""), "{args}");
+    }
+}

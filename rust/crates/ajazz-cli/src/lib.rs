@@ -22,6 +22,7 @@ mod aula;
 mod clock;
 pub mod device;
 pub mod diagnose;
+mod json;
 mod screen;
 pub mod watch;
 
@@ -63,6 +64,7 @@ ajazz - battery reader and reply decoder for AJAZZ APEX / AULA devices
 USAGE:
     ajazz list [--all]
     ajazz battery [--verbose] [--repeat] [--aula-l99]
+    ajazz battery --json [--aula-l99]
     ajazz diagnose [--all]
     ajazz watch [--interval SECONDS] [--count N]
     ajazz sync-time
@@ -90,6 +92,12 @@ DEVICE COMMANDS (need a connected dock or mouse):
                AULA keyboards share these IDs and were not tested.
                --verbose shows the first 12 bytes of its battery reply;
                bytes of any other report from the dongle are not shown.
+               With --json, print one line for scripts instead, such as
+               {\"devices\":[{\"name\":\"2.4 GHz dock 3151:5007 #1\",
+               \"state\":\"fresh\",\"percent\":57}]}
+               state is fresh (measured now), cached (an older value
+               of a sleeping mouse), unknown or disconnected. --json
+               goes together with --aula-l99 only.
     diagnose   Print a report for support: every AJAZZ interface with its
                USB revision and connection type, models that are known
                but not supported, and the battery replies of supported
@@ -143,6 +151,7 @@ EXAMPLES:
     ajazz battery --verbose
     ajazz battery --aula-l99 --verbose
     ajazz battery --repeat --verbose
+    ajazz battery --json
     ajazz diagnose > report.txt
     ajazz watch --interval 60
     ajazz sync-time
@@ -352,6 +361,9 @@ fn dispatch(
         Some("decode") => return run_decode(&args[1..], out),
         Some("replay") => return run_replay(&args[1..], stdin, out),
         Some("list") => return device::run_list(&args[1..], out, system),
+        Some("battery") if args.iter().any(|arg| arg == "--json") => {
+            return json::run_battery_json(&args[1..], out, system)
+        }
         Some("battery") => return device::run_battery(&args[1..], out, system),
         Some("diagnose") => return diagnose::run_diagnose(&args[1..], out, system),
         Some("watch") => return watch::run_watch(&args[1..], out, system),
