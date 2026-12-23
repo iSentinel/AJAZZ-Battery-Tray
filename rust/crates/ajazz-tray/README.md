@@ -17,7 +17,9 @@ and not tried on a real desktop yet. Please report what you see.
 - Reads the battery every 30 seconds in the background. The menu offers
   15, 30, 60 and 120 seconds.
 - Shows a Windows notification when a fresh value falls below 50, 25
-  or 10 % and when a receiver that worked is unplugged. The sender is
+  or 10 % and when a receiver that worked is unplugged. Each of the
+  three levels can be turned off in the menu ("Notify below 50%" and
+  so on). The sender is
   shown as "Windows PowerShell", because the program has no installer
   of its own yet. Notifications follow the Windows settings (Focus
   assist can hide them).
@@ -29,7 +31,8 @@ and not tried on a real desktop yet. Please report what you see.
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). It points at
   the place the program was started from, so tick it again after moving
   the file. No administrator rights are needed.
-- Remembers the keyboard switch, the interval and the language in
+- Remembers the keyboard switch, the interval, the notification levels
+  and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
   back to the defaults). The file is replaced in one step, so it is
   never left half written. If it cannot be saved, a notification says

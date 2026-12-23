@@ -1,6 +1,7 @@
 //! The tray menu: its lines and the meaning of a click on each.
 
 use super::language_of;
+use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::ALLOWED_INTERVALS;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, with_number, Language, Text};
@@ -15,6 +16,8 @@ const STARTUP_ID: &str = "start-with-windows";
 const INTERVAL_ID_PREFIX: &str = "interval-";
 /// Start of the id of each language choice (`language-auto`, `language-ru`).
 const LANGUAGE_ID_PREFIX: &str = "language-";
+/// Start of the id of each notification level switch (`alert-25`).
+const ALERT_ID_PREFIX: &str = "alert-";
 const AUTOMATIC: &str = "auto";
 
 /// What a click on a menu line asks for.
@@ -27,6 +30,8 @@ pub(crate) enum Choice {
     ToggleKeyboard,
     /// Turn starting together with Windows on or off.
     ToggleStartWithWindows,
+    /// Turn notifications below this level (50, 25 or 10) on or off.
+    ToggleAlert(u8),
     /// Read every this many seconds.
     Interval(u32),
     /// Use this language; `None` means the language of Windows.
@@ -37,6 +42,9 @@ pub(crate) enum Choice {
 pub(crate) fn choice_of(id: &str) -> Option<Choice> {
     if let Some(seconds) = id.strip_prefix(INTERVAL_ID_PREFIX) {
         return seconds.parse().ok().map(Choice::Interval);
+    }
+    if let Some(limit) = id.strip_prefix(ALERT_ID_PREFIX) {
+        return limit.parse().ok().map(Choice::ToggleAlert);
     }
     if let Some(code) = id.strip_prefix(LANGUAGE_ID_PREFIX) {
         let known = code == AUTOMATIC || Language::from_code(code).is_some();
@@ -57,7 +65,8 @@ fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()>
         .ok()
 }
 
-/// Add the choices that are remembered: keyboard and interval.
+/// Add the choices that are remembered: keyboard, interval and the
+/// notification levels.
 fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
     let language = language_of(settings);
     // Off by default: other AULA keyboards share the dongle's USB IDs.
@@ -67,6 +76,12 @@ fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
         let id = format!("{INTERVAL_ID_PREFIX}{seconds}");
         let label = with_number(language, Text::ReadEvery, seconds);
         append_check(menu, &id, &label, settings.interval == seconds)?;
+    }
+    menu.append(&PredefinedMenuItem::separator()).ok()?;
+    for limit in Thresholds::LIMITS {
+        let id = format!("{ALERT_ID_PREFIX}{limit}");
+        let label = with_number(language, Text::NotifyBelow, limit.into());
+        append_check(menu, &id, &label, settings.alerts.is_enabled(limit))?;
     }
     menu.append(&PredefinedMenuItem::separator()).ok()
 }

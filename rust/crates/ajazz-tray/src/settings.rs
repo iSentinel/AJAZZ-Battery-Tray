@@ -7,9 +7,11 @@
 //! aula_l99=true
 //! interval=60
 //! language=auto
+//! alerts=50,25,10
 //! ```
 
 use crate::texts::Language;
+use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::{normalize_interval, DEFAULT_INTERVAL};
 use std::ffi::OsString;
 use std::fs::File;
@@ -25,15 +27,19 @@ pub struct Settings {
     pub interval: u32,
     /// Language of the texts; `None` means "same as Windows".
     pub language: Option<Language>,
+    /// Which low battery levels raise a notification.
+    pub alerts: Thresholds,
 }
 
 impl Default for Settings {
-    /// Keyboard off, one reading every 30 seconds, language of Windows.
+    /// Keyboard off, one reading every 30 seconds, language of Windows,
+    /// notifications at all three levels.
     fn default() -> Self {
         Self {
             aula_l99: false,
             interval: DEFAULT_INTERVAL,
             language: None,
+            alerts: Thresholds::default(),
         }
     }
 }
@@ -57,6 +63,7 @@ impl Settings {
                     settings.interval = normalize_interval(seconds);
                 }
                 ("language", value) => settings.language = Language::from_code(value),
+                ("alerts", value) => settings.alerts = parse_alerts(value),
                 _ => {}
             }
         }
@@ -67,8 +74,10 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\ninterval={}\nlanguage={language}\n",
-            self.aula_l99, self.interval
+            "aula_l99={}\ninterval={}\nlanguage={language}\nalerts={}\n",
+            self.aula_l99,
+            self.interval,
+            alerts_text(self.alerts)
         )
     }
 
@@ -104,4 +113,28 @@ fn draft_path(path: &Path) -> PathBuf {
     let mut name = OsString::from(path.as_os_str());
     name.push(".new");
     PathBuf::from(name)
+}
+
+/// The levels that are on, as stored in the file: `50,25,10`, or
+/// nothing when all are off.
+fn alerts_text(alerts: Thresholds) -> String {
+    let limits = Thresholds::LIMITS.into_iter();
+    let enabled: Vec<String> = limits
+        .filter(|limit| alerts.is_enabled(*limit))
+        .map(|limit| limit.to_string())
+        .collect();
+    enabled.join(",")
+}
+
+/// Read the list of levels that are on. Only the listed levels are
+/// turned on; anything that is not 50, 25 or 10 is skipped.
+fn parse_alerts(value: &str) -> Thresholds {
+    let mut alerts = Thresholds::default();
+    for limit in Thresholds::LIMITS {
+        let listed = value
+            .split(',')
+            .any(|part| part.trim().parse() == Ok(limit));
+        alerts = alerts.with(limit, listed);
+    }
+    alerts
 }

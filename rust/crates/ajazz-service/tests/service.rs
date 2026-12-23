@@ -1,5 +1,6 @@
 //! Tests for the shared poller with a fake HID system.
 
+use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event};
 use ajazz_hid::aula_l99::ReportDevice;
 use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
@@ -278,4 +279,19 @@ fn a_new_dock_takes_the_number_of_a_confirmed_unplugged_one_only() {
     let fresh = Event::StateChanged(BatteryState::Fresh { percent: 15 });
     assert_eq!(update_of(&updates, "#2")[0], fresh);
     assert_eq!(update_of(&updates, "#2").len(), 2);
+}
+
+#[test]
+fn only_the_chosen_levels_raise_an_alert() {
+    let hid = system(0);
+    hid.plug(&[(b'A', awake(20))]);
+    let mut service = Service::new();
+    let none = Thresholds::default().with(50, false).with(25, false);
+    service.set_thresholds(none);
+    // 20 % is below 50 and 25, but only the 10 % level is on.
+    let updates = service.poll(&hid, &|_| {}).unwrap();
+    assert_eq!(updates[0].events.len(), 1);
+    hid.plug(&[(b'A', awake(9))]);
+    let updates = service.poll(&hid, &|_| {}).unwrap();
+    assert!(updates[0].events.contains(&Event::LowBattery { below: 10 }));
 }

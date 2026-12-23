@@ -65,6 +65,7 @@ pub(crate) fn poll_forever(
     let mut settings = start;
     loop {
         service.set_aula_l99(settings.aula_l99);
+        service.set_thresholds(settings.alerts);
         let interval = Duration::from_secs(u64::from(settings.interval));
         let (view, notices) = read_view(&mut service, &mut hid, language_of(settings));
         let mut messages = vec![Message::Update(view)];

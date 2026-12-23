@@ -1,5 +1,6 @@
 //! Tests for the tray display rules: texts, badge choice and the icon.
 
+use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event};
 use ajazz_tray::icon::{badge_style, render, SIZE};
 use ajazz_tray::notice::notice_for;
@@ -126,6 +127,7 @@ fn settings_survive_saving_and_loading() {
         aula_l99: true,
         interval: 120,
         language: Some(Ukrainian),
+        alerts: Thresholds::default().with(25, false),
     };
     assert_eq!(Settings::parse(&chosen.to_text()), chosen);
     assert_eq!(
@@ -185,6 +187,7 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::ReceiverDisconnected,
         Text::ReadKeyboard,
         Text::ReadEvery,
+        Text::NotifyBelow,
         Text::StartWithWindows,
         Text::LanguageMenu,
         Text::Automatic,
@@ -228,4 +231,37 @@ fn startup_command_is_quoted_and_compared_without_letter_case() {
         path
     ));
     assert!(!is_command_for(path, path), "an unquoted entry is not ours");
+}
+
+#[test]
+fn notification_levels_are_saved_and_read_back() {
+    let only_ten = Thresholds::default().with(50, false).with(25, false);
+    let chosen = Settings {
+        alerts: only_ten,
+        ..Settings::default()
+    };
+    assert!(chosen.to_text().contains("alerts=10\n"));
+    assert_eq!(Settings::parse(&chosen.to_text()), chosen);
+
+    let none = Settings {
+        alerts: only_ten.with(10, false),
+        ..Settings::default()
+    };
+    assert!(none.to_text().contains("alerts=\n"));
+    assert_eq!(Settings::parse(&none.to_text()), none);
+}
+
+#[test]
+fn notification_levels_have_safe_fallbacks() {
+    // A file from an older version has no such line: all levels on.
+    let old = Settings::parse("aula_l99=false\ninterval=30\n");
+    assert_eq!(old.alerts, Thresholds::default());
+    // Unknown numbers and words are skipped.
+    let odd = Settings::parse("alerts= 25 , 7, soon,10\n");
+    assert_eq!(odd.alerts, Thresholds::default().with(50, false));
+    assert_eq!(Thresholds::default().with(33, false), Thresholds::default());
+    assert_eq!(
+        with_number(Russian, Text::NotifyBelow, 25),
+        "Уведомлять ниже 25%"
+    );
 }

@@ -83,6 +83,8 @@ pub enum Text {
     ProgramName,
     /// Menu switch for the AULA L99 keyboard.
     ReadKeyboard,
+    /// Menu switch of one notification level; has `{percent}`.
+    NotifyBelow,
     /// Menu choice of the interval; has `{seconds}`.
     ReadEvery,
     /// Menu switch for starting together with Windows.
@@ -180,6 +182,11 @@ fn menu_texts(text: Text) -> Translations {
             "Читать также клавиатуру AULA L99 (05AC:024F)",
             "Читати також клавіатуру AULA L99 (05AC:024F)",
         ),
+        Text::NotifyBelow => (
+            "Notify below {percent}%",
+            "Уведомлять ниже {percent}%",
+            "Сповіщати нижче {percent}%",
+        ),
         Text::ReadEvery => (
             "Read every {seconds} seconds",
             "Опрашивать каждые {seconds} с",
@@ -216,6 +223,7 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::KeyboardReturns
         | Text::ProgramName => notice_texts(text),
         Text::ReadKeyboard
+        | Text::NotifyBelow
         | Text::ReadEvery
         | Text::StartWithWindows
         | Text::LanguageMenu
