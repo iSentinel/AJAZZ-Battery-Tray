@@ -1,7 +1,9 @@
 //! Real HID access through the `hidapi` library.
 
 use crate::aula_l99::{self, ApprovedReportsOnly, ReportDevice};
-use crate::{check_endpoint, ApprovedOnly, FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use crate::{
+    check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo,
+};
 use hidapi::{HidApi, HidDevice};
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -58,6 +60,7 @@ impl HidBackend for SystemHid {
         for (position, device) in api.device_list().enumerate() {
             let info = InterfaceInfo {
                 position,
+                identity: DeviceId::of(device.path().to_bytes()),
                 vendor_id: device.vendor_id(),
                 product_id: device.product_id(),
                 usage_page: device.usage_page(),

@@ -2,7 +2,7 @@
 //! backend. No hardware is used.
 
 use ajazz_cli::{run, System, EXIT_NO_DEVICE, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_USAGE};
-use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 
 /// Fake device that answers every read with the same reply prefix.
 struct FakeDevice(Vec<u8>);
@@ -45,6 +45,7 @@ impl HidBackend for FakeHid {
 fn interface(position: usize, ids: (u16, u16), usage: (u16, u16), name: &str) -> InterfaceInfo {
     InterfaceInfo {
         position,
+        identity: DeviceId::of(&[position as u8]),
         vendor_id: ids.0,
         product_id: ids.1,
         usage_page: usage.0,
