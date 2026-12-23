@@ -31,6 +31,7 @@ fn plain(settings: Settings) -> Wake {
     Wake {
         settings,
         sync_clock: false,
+        quit: false,
     }
 }
 
@@ -132,6 +133,7 @@ fn several_clock_requests_give_one_clock_update() {
     let expected = Wake {
         settings: keyboard(true),
         sync_clock: true,
+        quit: false,
     };
     assert_eq!(next, Some(expected));
     assert!(requests.try_recv().is_err());
@@ -245,4 +247,20 @@ fn the_macos_notification_text_never_becomes_part_of_the_script() {
     }
     assert_eq!(arguments[6], notice.title);
     assert_eq!(arguments[7], notice.body);
+}
+
+#[test]
+fn a_request_to_close_is_passed_on_with_whatever_else_is_waiting() {
+    let (sender, requests) = channel();
+    sender.send(Request::Refresh).unwrap();
+    sender.send(Request::Quit).unwrap();
+    sender.send(Request::Apply(keyboard(true))).unwrap();
+    let next = wait_for_settings(&requests, Duration::from_secs(60), keyboard(false));
+    let next = next.unwrap();
+    assert!(next.quit);
+    assert_eq!(next.settings, keyboard(true));
+    // Without such a request the worker goes on.
+    sender.send(Request::Refresh).unwrap();
+    let next = wait_for_settings(&requests, Duration::from_secs(60), keyboard(false));
+    assert!(!next.unwrap().quit);
 }

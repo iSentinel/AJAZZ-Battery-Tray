@@ -3,6 +3,7 @@
 use super::{language_of, Message};
 use ajazz_core::history::Reading;
 use ajazz_core::schedule::ClockSchedule;
+use ajazz_core::screen::ScreenMode;
 use ajazz_hid::system::SystemHid;
 use ajazz_hid::DeviceId;
 use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
@@ -123,6 +124,16 @@ impl Worker {
         Some(notice)
     }
 
+    /// Before the program closes: bring the clock back on every dock
+    /// screen this program put a number on, as if "Off" was chosen.
+    fn restore_screens(&mut self, settings: Settings) {
+        let off = Settings {
+            dock_screen: ScreenMode::Off,
+            ..settings
+        };
+        self.update_screens(off);
+    }
+
     /// Write the state of every device to its history file. Returns
     /// the menu lines that come from the history: how long each device
     /// still runs, and a warning when a file could not be written.
@@ -175,7 +186,8 @@ impl Worker {
 }
 
 /// Read the battery now, then at the chosen interval or when the user
-/// asks. Stops when the main thread is gone.
+/// asks. Stops when the main thread is gone, or when the program is
+/// closing; then the dock screens get their clock back first.
 pub(crate) fn poll_forever(
     proxy: EventLoopProxy<Message>,
     requests: Receiver<Request>,
@@ -194,6 +206,7 @@ pub(crate) fn poll_forever(
     let mut wake = Wake {
         settings: start,
         sync_clock: false,
+        quit: false,
     };
     loop {
         for message in worker.round(wake) {
@@ -205,6 +218,11 @@ pub(crate) fn poll_forever(
         // only the newest settings are used for the next reading.
         let interval = Duration::from_secs(u64::from(wake.settings.interval));
         match wait_for_settings(&requests, interval, wake.settings) {
+            Some(next) if next.quit => {
+                worker.restore_screens(next.settings);
+                let _ = proxy.send_event(Message::Finished);
+                return;
+            }
             Some(next) => wake = next,
             None => return,
         }

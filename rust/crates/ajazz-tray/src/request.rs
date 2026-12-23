@@ -13,6 +13,8 @@ pub enum Request {
     Apply(Settings),
     /// Set the clock on the dock screen now, then read.
     SyncClock,
+    /// The program is closing: tidy up and stop.
+    Quit,
 }
 
 /// What the worker should do next.
@@ -22,6 +24,8 @@ pub struct Wake {
     pub settings: Settings,
     /// True when the user asked to set the dock clock now.
     pub sync_clock: bool,
+    /// True when the program is closing. Nothing is read any more.
+    pub quit: bool,
 }
 
 /// Wait until it is time to read the battery again: when `interval` has
@@ -32,7 +36,8 @@ pub struct Wake {
 /// newest settings count. So when the user turns the keyboard on and off
 /// again while a slow reading is still running, the next reading uses
 /// "off" and the outdated "on" never causes a keyboard query. Several
-/// "set the clock now" clicks give one clock message.
+/// "set the clock now" clicks give one clock message. A request to
+/// close wins over everything else that is waiting.
 pub fn wait_for_settings(
     requests: &Receiver<Request>,
     interval: Duration,
@@ -41,6 +46,7 @@ pub fn wait_for_settings(
     let mut wake = Wake {
         settings: current,
         sync_clock: false,
+        quit: false,
     };
     let first = match requests.recv_timeout(interval) {
         Ok(request) => request,
@@ -51,6 +57,7 @@ pub fn wait_for_settings(
         match request {
             Request::Apply(chosen) => wake.settings = chosen,
             Request::SyncClock => wake.sync_clock = true,
+            Request::Quit => wake.quit = true,
             Request::Refresh => {}
         }
     }
