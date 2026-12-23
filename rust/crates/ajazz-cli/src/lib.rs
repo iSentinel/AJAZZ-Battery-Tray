@@ -16,6 +16,7 @@
 #![warn(missing_docs)]
 
 pub mod device;
+pub mod watch;
 
 use ajazz_hid::{HidBackend, HidError};
 use ajazz_protocol::{aula_l99, decode_feature_report, ReplyLayout, Trust};
@@ -36,6 +37,15 @@ pub const EXIT_NO_DEVICE: i32 = 4;
 /// Opens the HID system on demand. Offline commands never call it.
 pub type HidOpener<'a> = dyn Fn() -> Result<Box<dyn HidBackend>, HidError> + 'a;
 
+/// The outside world as the device commands see it. Tests pass fakes
+/// here, so no hardware and no real waiting is needed.
+pub struct System<'a> {
+    /// Opens the HID system.
+    pub hid: &'a HidOpener<'a>,
+    /// Waits for the given time (the real one sleeps).
+    pub sleep: &'a dyn Fn(std::time::Duration),
+}
+
 /// Help text shown by `ajazz --help`.
 pub const HELP: &str = "\
 ajazz - battery reader and reply decoder for AJAZZ APEX / AULA devices
@@ -43,6 +53,7 @@ ajazz - battery reader and reply decoder for AJAZZ APEX / AULA devices
 USAGE:
     ajazz list [--all]
     ajazz battery [--verbose]
+    ajazz watch [--interval SECONDS] [--count N]
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
     ajazz --help | --version
@@ -55,8 +66,14 @@ DEVICE COMMANDS (need a connected dock or mouse):
                (3151:4026) for the battery level. Sends only the battery
                status request that the tray apps send; changes no setting.
                With --verbose, also show each reply (first 12 bytes).
-               Close the tray app first so two programs do not talk to
-               the dock at once.
+    watch      Keep reading the battery and print a line only when
+               something changes: new level, mouse asleep (last known
+               value), receiver unplugged, low battery below 50/25/10 %.
+               --interval is 15, 30 (default), 60 or 120 seconds.
+               --count stops after N readings; without it, stop with
+               Ctrl+C.
+               For battery and watch, close the tray app first so two
+               programs do not talk to the dock at once.
 
 OFFLINE COMMANDS (never open a device):
     decode     Decode one reply given as hex bytes, e.g. 05 00 00 49
@@ -80,6 +97,7 @@ Serial numbers and device paths are never printed.
 EXAMPLES:
     ajazz list
     ajazz battery --verbose
+    ajazz watch --interval 60
     ajazz decode --device apex 05 00 00 49
     ajazz replay --device aula-l99 saved-replies.txt
 ";
@@ -275,7 +293,7 @@ fn dispatch(
     args: &[String],
     stdin: impl BufRead,
     out: &mut impl Write,
-    hid: &HidOpener,
+    system: &System,
 ) -> Result<i32, Failure> {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h" | "help") => write!(out, "{HELP}")?,
@@ -284,8 +302,9 @@ fn dispatch(
         }
         Some("decode") => return run_decode(&args[1..], out),
         Some("replay") => return run_replay(&args[1..], stdin, out),
-        Some("list") => return device::run_list(&args[1..], out, hid),
-        Some("battery") => return device::run_battery(&args[1..], out, hid),
+        Some("list") => return device::run_list(&args[1..], out, system),
+        Some("battery") => return device::run_battery(&args[1..], out, system),
+        Some("watch") => return watch::run_watch(&args[1..], out, system),
         Some(other) => return Err(Failure::Usage(format!("unknown command '{other}'"))),
     }
     Ok(EXIT_OK)
@@ -293,8 +312,8 @@ fn dispatch(
 
 /// Entry point used by `main.rs` and the tests.
 ///
-/// `args` are the arguments after the program name. `hid` opens the HID
-/// system and is called only by the device commands. The result is
+/// `args` are the arguments after the program name. `system` gives
+/// access to HID and waiting and is used only by the device commands. The result is
 /// flushed before returning; any write or flush failure gives
 /// [`EXIT_OUTPUT_FAILED`]. Errors are written to `err`.
 pub fn run(
@@ -302,9 +321,10 @@ pub fn run(
     stdin: impl BufRead,
     out: &mut impl Write,
     err: &mut impl Write,
-    hid: &HidOpener,
+    system: &System,
 ) -> i32 {
-    let result = dispatch(args, stdin, out, hid).and_then(|code| Ok(out.flush().map(|_| code)?));
+    let result =
+        dispatch(args, stdin, out, system).and_then(|code| Ok(out.flush().map(|_| code)?));
     // Nothing more can be done if an error text itself cannot be written.
     match result {
         Ok(code) => code,

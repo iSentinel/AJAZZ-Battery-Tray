@@ -1,7 +1,7 @@
 //! Tests for the device commands (`list`, `battery`) with a fake HID
 //! backend. No hardware is used.
 
-use ajazz_cli::{run, EXIT_NO_DEVICE, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_USAGE};
+use ajazz_cli::{run, System, EXIT_NO_DEVICE, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_USAGE};
 use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
 
 /// Fake device that answers every read with the same reply prefix.
@@ -81,7 +81,11 @@ fn ajazz(
         }))
     };
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&args, "".as_bytes(), &mut out, &mut err, &opener);
+    let system = System {
+        hid: &opener,
+        sleep: &|_| {},
+    };
+    let code = run(&args, "".as_bytes(), &mut out, &mut err, &system);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -177,7 +181,11 @@ fn hid_system_failure_exits_with_no_device() {
         Err(HidError::System("service unavailable".into()))
     };
     let mut err = Vec::new();
-    let code = run(&args, "".as_bytes(), &mut Vec::new(), &mut err, &opener);
+    let system = System {
+        hid: &opener,
+        sleep: &|_| {},
+    };
+    let code = run(&args, "".as_bytes(), &mut Vec::new(), &mut err, &system);
     assert_eq!(code, EXIT_NO_DEVICE);
     assert!(String::from_utf8(err)
         .unwrap()

@@ -3,7 +3,7 @@
 //! Both work through the [`HidBackend`] trait, so the tests run them
 //! against a fake backend and no hardware is needed.
 
-use crate::{decode_apex, trusted_code, Failure, HidOpener, EXIT_OK};
+use crate::{decode_apex, trusted_code, Failure, System, EXIT_OK};
 use ajazz_hid::{query_battery, trusted_reading, Attempt, HidBackend, InterfaceInfo, ReadOutcome};
 use std::io::Write;
 
@@ -12,9 +12,11 @@ use std::io::Write;
 const SHOWN_REPLY_BYTES: usize = 12;
 
 /// Open the HID system and list its interfaces.
-fn open_backend(hid: &HidOpener) -> Result<(Box<dyn HidBackend>, Vec<InterfaceInfo>), Failure> {
+pub(crate) fn open_backend(
+    system: &System,
+) -> Result<(Box<dyn HidBackend>, Vec<InterfaceInfo>), Failure> {
     let unavailable = |error| Failure::Device(format!("cannot use the HID system: {error}"));
-    let backend = hid().map_err(unavailable)?;
+    let backend = (system.hid)().map_err(unavailable)?;
     let interfaces = backend.interfaces().map_err(unavailable)?;
     Ok((backend, interfaces))
 }
@@ -51,10 +53,10 @@ fn describe_interface(info: &InterfaceInfo) -> String {
 pub(crate) fn run_list(
     args: &[String],
     out: &mut impl Write,
-    hid: &HidOpener,
+    system: &System,
 ) -> Result<i32, Failure> {
     let show_all = optional_flag(args, "--all")?;
-    let (_, interfaces) = open_backend(hid)?;
+    let (_, interfaces) = open_backend(system)?;
     let shown = interfaces
         .iter()
         .filter(|info| show_all || info.vendor_id == ajazz_hid::VENDOR_ID);
@@ -119,6 +121,7 @@ fn report_battery(
     backend: &dyn HidBackend,
     info: &InterfaceInfo,
     verbose: bool,
+    system: &System,
     out: &mut impl Write,
 ) -> Result<bool, Failure> {
     let label = format!(
@@ -134,7 +137,7 @@ fn report_battery(
             return Ok(false);
         }
     };
-    let attempts = query_battery(device.as_mut(), &std::thread::sleep);
+    let attempts = query_battery(device.as_mut(), system.sleep);
     let reading = trusted_reading(&attempts);
     match reading {
         Some(reading) => writeln!(out, "{label}: battery {}%", reading.percent)?,
@@ -152,10 +155,10 @@ fn report_battery(
 pub(crate) fn run_battery(
     args: &[String],
     out: &mut impl Write,
-    hid: &HidOpener,
+    system: &System,
 ) -> Result<i32, Failure> {
     let verbose = optional_flag(args, "--verbose")?;
-    let (backend, interfaces) = open_backend(hid)?;
+    let (backend, interfaces) = open_backend(system)?;
     let endpoints: Vec<&InterfaceInfo> = interfaces
         .iter()
         .filter(|info| info.is_battery_endpoint())
@@ -168,7 +171,7 @@ pub(crate) fn run_battery(
     }
     let mut all_trusted = true;
     for info in endpoints {
-        all_trusted &= report_battery(backend.as_ref(), info, verbose, out)?;
+        all_trusted &= report_battery(backend.as_ref(), info, verbose, system, out)?;
     }
     Ok(trusted_code(all_trusted))
 }

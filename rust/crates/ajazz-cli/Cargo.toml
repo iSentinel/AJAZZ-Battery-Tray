@@ -11,5 +11,6 @@ name = "ajazz"
 path = "src/main.rs"
 
 [dependencies]
+ajazz-core = { path = "../ajazz-core" }
 ajazz-hid = { path = "../ajazz-hid" }
 ajazz-protocol = { path = "../ajazz-protocol" }
