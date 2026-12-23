@@ -64,6 +64,13 @@ and not tried on a real desktop yet. Please report what you see.
   the one of the Windows app (`utc_timestamp,percent,state`); a line
   is added when the value changes or five minutes pass, and lines
   older than 30 days are removed. Delete the folder to start over.
+- "Save diagnostic report" in the menu writes a report for support and
+  opens it in Notepad (macOS: the default text editor). It lists every
+  AJAZZ interface with its USB revision, the battery replies of
+  supported docks and the connected models that are not supported yet.
+  It is the same report as `ajazz diagnose`; nothing is sent to a model
+  that is not supported. The file is `diagnostic-report.txt` next to
+  the settings file, and its path is shown as a menu line.
 - Remembers the keyboard switch, the dock clock switch, the dock screen
   choice, the interval,
   the notification levels and the language in

@@ -11,6 +11,7 @@
 pub mod history;
 pub mod icon;
 pub mod notice;
+pub mod report_file;
 pub mod request;
 pub mod settings;
 pub mod startup;

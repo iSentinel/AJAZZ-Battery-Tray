@@ -11,6 +11,9 @@
   with a zero charge, up to 20 rounds (two requests each) one second
   apart. A cabled mouse is always asked once. A test aid for the dock
   that reports zero; the tray does not use it.
+- Tray menu: **Save diagnostic report** writes the same report as
+  `ajazz diagnose` next to the settings file and opens it (Notepad on
+  Windows, the default text editor on macOS).
 - docs/OTHER_PROJECTS_FINDINGS.md: what five other projects know about
   AJAZZ mice, with sources.
 

@@ -8,6 +8,7 @@ use ajazz_tray::notice::{osascript_arguments, Notice};
 use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for};
 use ajazz_tray::texts::Text;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use tao::event_loop::EventLoop;
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 
@@ -42,6 +43,14 @@ pub(crate) fn notify(notice: &Notice) {
         // helper process is left behind.
         std::thread::spawn(move || started.wait());
     }
+}
+
+/// Open a text file in the default text editor so the user can read,
+/// copy or save it. A failure is ignored: the menu still shows where
+/// the file is.
+pub(crate) fn open_text_file(path: &Path) {
+    // The system's own `open` tool, by its full path.
+    let _ = Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
 }
 
 /// The menu text of the start-up switch on this system.
