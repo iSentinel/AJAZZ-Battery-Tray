@@ -1,13 +1,14 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{language_of, Message, Request};
+use super::{language_of, Message};
 use ajazz_hid::system::SystemHid;
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::notice::{notice_for, Notice};
+use ajazz_tray::request::{wait_for_settings, Request};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
 use ajazz_tray::view::{build_view, View};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use tao::event_loop::EventLoopProxy;
 
@@ -73,10 +74,11 @@ pub(crate) fn poll_forever(
                 return;
             }
         }
-        match requests.recv_timeout(interval) {
-            Ok(Request::Apply(chosen)) => settings = chosen,
-            Ok(Request::Refresh) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+        // Requests that piled up during the reading are taken together;
+        // only the newest settings are used for the next reading.
+        match wait_for_settings(&requests, interval, settings) {
+            Some(newest) => settings = newest,
+            None => return,
         }
     }
 }

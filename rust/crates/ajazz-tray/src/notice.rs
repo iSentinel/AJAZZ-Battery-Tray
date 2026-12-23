@@ -26,3 +26,20 @@ pub fn notice_for(name: &str, event: Event, language: Language) -> Option<Notice
         body,
     })
 }
+
+/// The notification for settings that could not be saved.
+///
+/// `keyboard_returns` is true when the user has just turned the AULA
+/// keyboard off but the file still says "on": that must be said
+/// clearly, because the keyboard would be read again after a restart.
+pub fn save_failed(keyboard_returns: bool, language: Language) -> Notice {
+    let mut body = text(language, Text::SaveFailed).to_owned();
+    if keyboard_returns {
+        body.push(' ');
+        body.push_str(text(language, Text::KeyboardReturns));
+    }
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body,
+    }
+}
