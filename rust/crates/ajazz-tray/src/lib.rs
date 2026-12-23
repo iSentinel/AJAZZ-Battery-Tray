@@ -1,5 +1,5 @@
 //! Display rules of the experimental tray: what text and what icon to
-//! show for the current battery state.
+//! show for the current battery state, and which pop-ups to raise.
 //!
 //! Nothing here touches a device or a window system, so the rules are
 //! tested on any computer. The Windows-only part that owns the tray icon
@@ -9,4 +9,6 @@
 #![warn(missing_docs)]
 
 pub mod icon;
+pub mod notice;
+pub mod settings;
 pub mod view;
