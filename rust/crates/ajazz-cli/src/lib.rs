@@ -70,9 +70,11 @@ DEVICE COMMANDS (need a connected dock or mouse):
                (3151:4026) for the battery level. Sends only the battery
                status request that the tray apps send; changes no setting.
                With --verbose, also show each reply (first 12 bytes).
-               With --repeat, ask a dock again once a second, up to 20
-               times, while it answers with a zero charge. Stops at the
-               first value, error or other reply.
+               With --repeat, ask a 2.4 GHz dock again while it answers
+               with a zero charge: up to 20 rounds, one second apart.
+               One round is two requests (65 and 67 bytes), so at most
+               40 requests. Stops at the first value, error or other
+               reply. A cabled mouse is always asked once.
                With --aula-l99, also ask an AULA L99 keyboard dongle
                (05AC:024F, interface 3). Use it only with an L99: other
                AULA keyboards share these IDs and were not tested.

@@ -8,7 +8,7 @@ use crate::{decode_apex, trusted_code, Failure, System, EXIT_OK};
 use ajazz_hid::{aula_l99, catalogue};
 use ajazz_hid::{
     query_battery_repeated, trusted_reading, Attempt, HidBackend, InterfaceInfo, ReadOutcome,
-    MAX_REPEAT_ROUNDS,
+    DOCK_PRODUCT_ID, MAX_REPEAT_ROUNDS,
 };
 use std::io::Write;
 
@@ -162,7 +162,8 @@ fn write_rounds(rounds: &[Vec<Attempt>], out: &mut impl Write) -> std::io::Resul
 /// trusted value was shown.
 ///
 /// `max_rounds` above 1 asks again, one second apart, while the dock
-/// answers with a zero charge (see `query_battery_repeated`).
+/// answers with a zero charge (see `query_battery_repeated`). One round
+/// is up to two requests (65 and 67 bytes), each read twice.
 pub(crate) fn report_battery(
     backend: &dyn HidBackend,
     info: &InterfaceInfo,
@@ -188,7 +189,7 @@ pub(crate) fn report_battery(
     let reading = trusted_reading(last);
     let asked = match rounds.len() {
         1 => String::new(),
-        count => format!(" (asked {count} times)"),
+        count => format!(" (asked in {count} rounds)"),
     };
     match reading {
         Some(reading) => writeln!(out, "{label}: battery {}%{asked}", reading.percent)?,
@@ -202,15 +203,20 @@ pub(crate) fn report_battery(
 
 /// Run `ajazz battery [--verbose] [--repeat] [--aula-l99]` on every
 /// supported battery interface. The AULA L99 dongle is asked only with
-/// `--aula-l99`. `--repeat` asks a dock again while it answers with a
-/// zero charge.
+/// `--aula-l99`. `--repeat` asks a 2.4 GHz dock again while it answers
+/// with a zero charge; a cabled mouse is always asked once.
 pub(crate) fn run_battery(
     args: &[String],
     out: &mut impl Write,
     system: &System,
 ) -> Result<i32, Failure> {
     let [verbose, repeat, with_aula] = read_flags(args, ["--verbose", "--repeat", "--aula-l99"])?;
-    let max_rounds = if repeat { MAX_REPEAT_ROUNDS } else { 1 };
+    // Only the 2.4 GHz dock is asked again: a cabled mouse gives no
+    // charge at all, so repeating there would only add requests.
+    let rounds_for = |info: &InterfaceInfo| match (repeat, info.product_id) {
+        (true, DOCK_PRODUCT_ID) => MAX_REPEAT_ROUNDS,
+        _ => 1,
+    };
     let (backend, interfaces) = open_backend(system)?;
     let apex = interfaces.iter().filter(|info| info.is_battery_endpoint());
     let aula: Vec<&InterfaceInfo> = interfaces
@@ -221,7 +227,7 @@ pub(crate) fn run_battery(
     let mut all_trusted = true;
     for info in apex {
         asked += 1;
-        let shown = (verbose, max_rounds);
+        let shown = (verbose, rounds_for(info));
         all_trusted &= report_battery(backend.as_ref(), info, shown, system, out)?;
     }
     for info in aula.iter().filter(|_| with_aula) {

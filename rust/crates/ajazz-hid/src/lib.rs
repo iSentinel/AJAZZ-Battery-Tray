@@ -55,7 +55,8 @@ const REQUEST_LENGTHS: [usize; 2] = [65, 67];
 const REPLY_REPORT_IDS: [u8; 2] = [0x05, 0x00];
 /// Pause between the request and reading the reply.
 const REPLY_DELAY: Duration = Duration::from_millis(30);
-/// Most rounds [`query_battery_repeated`] ever makes.
+/// Most rounds [`query_battery_repeated`] ever makes. One round is one
+/// [`query_battery`] call: up to two requests, so 40 requests at most.
 pub const MAX_REPEAT_ROUNDS: usize = 20;
 /// Pause between two rounds. The vendor driver asks about once a second.
 const REPEAT_PAUSE: Duration = Duration::from_secs(1);

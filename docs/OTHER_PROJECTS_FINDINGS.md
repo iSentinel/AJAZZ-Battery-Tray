@@ -152,8 +152,9 @@ On our AJ159 and AJ179 docks the clock held after one message.
   (`rust/crates/ajazz-hid/src/catalogue.rs`). The set of devices that
   can be opened did not change.
 - `ajazz battery --repeat` is test 1 below: the existing `F7` request,
-  the existing dock, at most 20 rounds one second apart, stopping at the
-  first error. The tray and `ajazz watch` do not use it.
+  the existing `3151:5007` dock only, at most 20 rounds one second
+  apart (one round is two requests, 65 and 67 bytes, so 40 requests at
+  most), stopping at the first error. A cabled mouse is asked once. The tray and `ajazz watch` do not use it.
 - `0x83` is not sent anywhere.
 
 ## What could be tested next
@@ -163,8 +164,8 @@ a change to any released program.
 
 1. Repeated asking on the dock that answers zero
    (`ajazz battery --repeat --verbose`). Only the existing
-   `F7` request to the existing `3151:5007` dock, once a second, at
-   most 20 times. Before the test close the vendor program, the web
+   `F7` request to the existing `3151:5007` dock, in rounds of two
+   requests one second apart, at most 20 rounds. Before the test close the vendor program, the web
    driver tab and our own tray so that nothing else asks the dock at
    the same time. Stop at the first failed write or read. If a charge
    appears, repeated asking can be proposed for the programs as a

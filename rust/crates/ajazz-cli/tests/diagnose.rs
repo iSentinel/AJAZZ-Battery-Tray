@@ -152,7 +152,7 @@ fn battery_repeat_asks_again_until_the_charge_appears() {
     // Two requests per round: four zero replies fill two rounds.
     let (code, out, _) = ajazz("battery --repeat --verbose", mixed_interfaces(), 4);
     assert_eq!(code, EXIT_OK);
-    assert!(out.contains("2.4 GHz dock (3151:5007): battery 90% (asked 3 times)"));
+    assert!(out.contains("2.4 GHz dock (3151:5007): battery 90% (asked in 3 rounds)"));
     assert!(out.contains("  round 1:") && out.contains("  round 3:"));
     assert!(!out.contains("  round 4:"));
 }
@@ -161,7 +161,7 @@ fn battery_repeat_asks_again_until_the_charge_appears() {
 fn battery_repeat_gives_up_after_twenty_rounds() {
     let (code, out, _) = ajazz("battery --repeat", mixed_interfaces(), usize::MAX);
     assert_eq!(code, EXIT_NO_TRUSTED_BATTERY);
-    assert!(out.contains("zero battery field; link/format unknown (asked 20 times)"));
+    assert!(out.contains("zero battery field; link/format unknown (asked in 20 rounds)"));
 }
 
 #[test]
@@ -198,4 +198,12 @@ fn diagnose_without_devices_is_still_a_report() {
 #[test]
 fn diagnose_refuses_unknown_options() {
     assert_eq!(ajazz("diagnose --output x", vec![], 0).0, EXIT_USAGE);
+}
+
+#[test]
+fn battery_repeat_asks_a_cabled_mouse_only_once() {
+    let cable = vec![command_interface(0, (0x3151, 0x4026), "AJAZZ AJ159 APEX")];
+    let (code, out, opened) = ajazz("battery --repeat --verbose", cable, usize::MAX);
+    assert_eq!((code, opened), (EXIT_NO_TRUSTED_BATTERY, 1));
+    assert!(out.contains("USB cable (3151:4026): ") && !out.contains("round"));
 }

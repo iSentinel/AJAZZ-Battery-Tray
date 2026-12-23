@@ -7,8 +7,9 @@
 - `ajazz list` marks models that are known but not tested (receivers from
   the vendor driver's list, AJ159 NearLink `7768:6425`). Nothing is sent
   to them.
-- `ajazz battery --repeat`: ask a dock again once a second, up to 20
-  times, while it answers with a zero charge. A test aid for the dock
+- `ajazz battery --repeat`: ask a 2.4 GHz dock again while it answers
+  with a zero charge, up to 20 rounds (two requests each) one second
+  apart. A cabled mouse is always asked once. A test aid for the dock
   that reports zero; the tray does not use it.
 - docs/OTHER_PROJECTS_FINDINGS.md: what five other projects know about
   AJAZZ mice, with sources.

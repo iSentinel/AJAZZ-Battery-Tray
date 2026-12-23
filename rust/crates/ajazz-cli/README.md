@@ -72,8 +72,9 @@ cargo build -p ajazz-cli --release
 
 4. If the dock is found but the charge is shown as a zero field, close
    the tray app and the vendor program, wake the mouse and run
-   `ajazz battery --repeat --verbose`. It asks once a second, up to 20
-   times, as the vendor driver does, and shows every reply.
+   `ajazz battery --repeat --verbose`. It asks the dock in rounds one
+   second apart, up to 20 rounds of two requests each, and shows every
+   reply. The vendor driver also asks about once a second.
 
 Linux needs read/write access to the dock's `hidraw` node (the udev rule
 from `linux/README.md`, or run with `sudo` for a one-off test).
@@ -84,7 +85,7 @@ from `linux/README.md`, or run with `sudo` for a one-off test).
 | --- | --- |
 | `ajazz list [--all]` | Show AJAZZ HID interfaces (vendors `3151` and `7768`) and mark the battery interface. Models that are known but not tested (receivers from the vendor driver's list, the AJ159 NearLink) are marked "nothing is sent". `--all` shows every HID device. |
 | `ajazz diagnose [--all]` | Print a report for support: the same list with USB revision, connection type and maker, the battery replies of supported docks and cabled mice, and the connected models without support. Nothing is sent to a model that is not supported. Works with no device connected too. |
-| `ajazz battery [--verbose] [--repeat] [--aula-l99]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. `--repeat` asks a dock again once a second, up to 20 times, while it answers with a zero charge, and stops at the first value, error or other reply. `--aula-l99` also asks an AULA L99 dongle; a sleeping keyboard gives no reply, so press a key first. With `--verbose` only the first 12 bytes of its battery reply are shown; bytes of any other report from the dongle are never printed. |
+| `ajazz battery [--verbose] [--repeat] [--aula-l99]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. `--repeat` asks a 2.4 GHz dock again while it answers with a zero charge: up to 20 rounds one second apart, two requests per round (40 requests at most). It stops at the first value, error or other reply. A cabled mouse is always asked once. `--aula-l99` also asks an AULA L99 dongle; a sleeping keyboard gives no reply, so press a key first. With `--verbose` only the first 12 bytes of its battery reply are shown; bytes of any other report from the dongle are never printed. |
 | `ajazz watch [--interval SECONDS] [--count N]` | Read the battery again and again and print only changes: new level, "last known" value while the mouse sleeps, receiver unplugged (after two readings in a row), low battery below 50, 25 and 10 %. `--interval` is 15, 30 (default), 60 or 120 seconds. `--count` stops after N readings; without it, stop with Ctrl+C. Always exits with 0 when it stops by `--count`. |
 | `ajazz decode --device <DEVICE> <HEX BYTES...>` | Decode one saved reply, e.g. `05 00 00 49`. Spaces between bytes are optional. |
 | `ajazz replay --device <DEVICE> <FILE \| ->` | Decode one reply per line from a file, or from standard input with `-`. Empty lines and lines starting with `#` are skipped. |
