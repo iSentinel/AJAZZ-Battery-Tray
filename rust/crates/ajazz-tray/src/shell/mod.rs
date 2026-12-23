@@ -63,6 +63,15 @@ fn settings_path() -> Option<PathBuf> {
     )
 }
 
+/// Where the diagnostic report is saved: next to the settings file.
+pub(crate) fn report_path() -> Option<PathBuf> {
+    Some(
+        system::settings_folder()?
+            .join("ajazz-tray")
+            .join("diagnostic-report.txt"),
+    )
+}
+
 /// Read the saved settings; defaults when there is no readable file.
 fn load_settings() -> Settings {
     settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
@@ -146,6 +155,10 @@ impl Shell {
             }
             Some(Choice::SyncClockNow) => {
                 let _ = self.ask_worker.send(Request::SyncClock);
+                return false;
+            }
+            Some(Choice::SaveReport) => {
+                let _ = self.ask_worker.send(Request::SaveReport);
                 return false;
             }
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,

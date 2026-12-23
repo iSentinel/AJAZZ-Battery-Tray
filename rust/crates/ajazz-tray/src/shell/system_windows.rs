@@ -4,7 +4,8 @@
 use super::Message;
 use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use tao::event_loop::EventLoop;
 use tauri_winrt_notification::Toast;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
@@ -31,6 +32,18 @@ pub(crate) fn notify(notice: &Notice) {
         .title(&notice.title)
         .text1(&notice.body);
     let _ = toast.show();
+}
+
+/// Open a text file in Notepad so the user can read, copy or save it.
+/// Notepad is started by its full path inside the Windows folder, so a
+/// program with the same name elsewhere can never be started instead.
+/// A failure is ignored: the menu still shows where the file is.
+pub(crate) fn open_text_file(path: &Path) {
+    let Some(windows) = std::env::var_os("SystemRoot").map(PathBuf::from) else {
+        return;
+    };
+    let notepad = windows.join("System32").join("notepad.exe");
+    let _ = Command::new(notepad).arg(path).spawn();
 }
 
 /// Full path of this program file, as text.

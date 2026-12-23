@@ -74,6 +74,19 @@ pub fn save_failed(comes_back: ComesBack, language: Language) -> Notice {
     }
 }
 
+/// The result of "save diagnostic report": the path of the saved file,
+/// or `None` when it could not be written.
+pub fn report_result(saved: Option<&str>, language: Language) -> Notice {
+    let body = match saved {
+        Some(path) => format!("{} {path}", text(language, Text::ReportSaved)),
+        None => text(language, Text::ReportFailed).to_owned(),
+    };
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body,
+    }
+}
+
 /// The result of "set the dock clock now": how many of the `docks`
 /// plugged in took the time (`sent`). Docks that did not take it are
 /// named with their own count, so a partial failure is not hidden.

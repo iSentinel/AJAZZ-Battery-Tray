@@ -11,6 +11,7 @@ use ajazz_hid::{
     DOCK_PRODUCT_ID, MAX_REPEAT_ROUNDS,
 };
 use std::io::Write;
+use std::time::Duration;
 
 /// How many reply bytes `battery --verbose` shows. The status fields all
 /// sit in the first ten bytes; the rest of a reply is padding.
@@ -168,9 +169,9 @@ pub(crate) fn report_battery(
     backend: &dyn HidBackend,
     info: &InterfaceInfo,
     (verbose, max_rounds): (bool, usize),
-    system: &System,
+    sleep: &dyn Fn(Duration),
     out: &mut impl Write,
-) -> Result<bool, Failure> {
+) -> std::io::Result<bool> {
     let label = format!(
         "{} ({:04X}:{:04X})",
         info.connection().unwrap_or("device"),
@@ -184,7 +185,7 @@ pub(crate) fn report_battery(
             return Ok(false);
         }
     };
-    let rounds = query_battery_repeated(device.as_mut(), system.sleep, max_rounds);
+    let rounds = query_battery_repeated(device.as_mut(), sleep, max_rounds);
     let last = rounds.last().map(Vec::as_slice).unwrap_or_default();
     let reading = trusted_reading(last);
     let asked = match rounds.len() {
@@ -228,7 +229,7 @@ pub(crate) fn run_battery(
     for info in apex {
         asked += 1;
         let shown = (verbose, rounds_for(info));
-        all_trusted &= report_battery(backend.as_ref(), info, shown, system, out)?;
+        all_trusted &= report_battery(backend.as_ref(), info, shown, system.sleep, out)?;
     }
     for info in aula.iter().filter(|_| with_aula) {
         asked += 1;
