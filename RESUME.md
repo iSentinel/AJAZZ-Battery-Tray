@@ -1,3 +1,21 @@
+# Resume — experimental Rust tray for Windows (ajazz-tray)
+
+- Owner asked to continue with the Rust version of the app itself; the
+  coordinator picked the trial tray (plan item UI-03 / stage S4, started
+  early as an isolated experiment). Existing apps are unchanged.
+- New crate ajazz-service: `Service::poll` (moved out of `ajazz watch`)
+  polls all APEX battery interfaces and keeps one Monitor per device.
+- New crate ajazz-tray: `view` (texts, badge = lowest fresh value, else
+  lowest cached) and `icon` (32x32 picture with the number, drawn in
+  memory) are plain rules with tests. `src/shell.rs` is the Windows part
+  (tray-icon + tao): worker thread polls every 30 s, main thread redraws
+  only on change. Menu: device lines, Refresh now, Quit.
+- Not done yet: low battery notifications, settings (interval, alert
+  levels), autostart, AULA L99, single-instance guard, RU/UA texts.
+- NOT_RUN: the tray was only compiled (Linux cross build + Windows CI);
+  nobody has seen it on a real desktop yet. About 90 extra crates come
+  with tray-icon and tao on Windows; weigh this in the S4 decision.
+
 # Resume — AULA L99 battery read in Rust (opt-in)
 
 - First hardware result (owner, Windows, 2026-12-23): `ajazz battery

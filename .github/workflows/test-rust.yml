@@ -77,6 +77,13 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Build release binary
         run: cargo build -p ajazz-cli --release --locked
+      # The tray exists only for Windows; its window code is checked here
+      # because the Linux job cannot compile it.
+      - name: Lint and build the experimental tray (Windows only)
+        if: runner.os == 'Windows'
+        run: |
+          cargo clippy -p ajazz-tray --all-targets --locked -- -D warnings
+          cargo build -p ajazz-tray --release --locked
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |
@@ -101,6 +108,10 @@ jobs:
         run: |
           mkdir -p ../dist-ajazz
           cp target/release/${{ matrix.binary }} crates/ajazz-cli/README.md ../LICENSE ../dist-ajazz/
+          if [ -f target/release/ajazz-tray.exe ]; then
+            cp target/release/ajazz-tray.exe ../dist-ajazz/
+            cp crates/ajazz-tray/README.md ../dist-ajazz/README-tray.md
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ajazz-cli-${{ matrix.name }}-experimental
