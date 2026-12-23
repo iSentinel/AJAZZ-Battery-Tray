@@ -27,9 +27,9 @@ impl FeatureDevice for FakeDevice {
 struct FakeDongle(Option<u8>);
 
 impl ReportDevice for FakeDongle {
-    fn write_output(&mut self, report: &[u8]) -> Result<(), HidError> {
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError> {
         assert!(ajazz_protocol::aula_l99::is_approved_request(report));
-        Ok(())
+        Ok(report.len())
     }
 
     fn read_input(&mut self, _: std::time::Duration) -> Result<Option<Vec<u8>>, HidError> {
