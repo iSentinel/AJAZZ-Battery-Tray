@@ -5,7 +5,8 @@ use ajazz_core::schedule::ClockSchedule;
 use ajazz_hid::system::SystemHid;
 use ajazz_hid::DeviceId;
 use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
-use ajazz_service::{DeviceUpdate, Dock, Service};
+use ajazz_service::screen::{DockLevel, ScreenKeeper};
+use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::notice::{clock_result, notice_for, Notice};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
@@ -61,6 +62,8 @@ struct Worker {
     service: Service,
     /// Opened on first use; see [`read_view`].
     hid: Option<SystemHid>,
+    /// Remembers what was put on each dock screen.
+    screens: ScreenKeeper,
     /// Decides which dock clocks are set again by themselves.
     clock: ClockSchedule<DeviceId>,
     /// Start of the steady time the clock schedule counts from.
@@ -80,7 +83,7 @@ impl Worker {
 
     /// Send the local time `time` to each of `docks`. Returns how many
     /// took it. Every dock counts as tried, even when sending failed.
-    fn send_time(&mut self, docks: &[Dock], time: Option<ClockTime>, now_ms: u64) -> usize {
+    fn send_time(&mut self, docks: &[DockLevel], time: Option<ClockTime>, now_ms: u64) -> usize {
         let mut sent = 0;
         for dock in docks {
             self.clock.record_attempt(dock.identity, now_ms);
@@ -97,11 +100,11 @@ impl Worker {
     /// the user asked for is answered: with a pop-up and a menu line.
     fn set_clock(&mut self, settings: Settings, asked: bool) -> Option<Notice> {
         let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let present = self.service.docks().to_vec();
+        let present = self.service.dock_levels().to_vec();
         let identities: Vec<DeviceId> = present.iter().map(|dock| dock.identity).collect();
         let due = self.clock.due(now_ms, settings.dock_clock, &identities);
-        let is_target = |dock: &Dock| asked || due.contains(&dock.identity);
-        let targets: Vec<Dock> = present.into_iter().filter(is_target).collect();
+        let is_target = |dock: &DockLevel| asked || due.contains(&dock.identity);
+        let targets: Vec<DockLevel> = present.into_iter().filter(is_target).collect();
         let time = local_now();
         let sent = self.send_time(&targets, time, now_ms);
         if !asked {
@@ -115,15 +118,27 @@ impl Worker {
         Some(notice)
     }
 
-    /// One round: read the battery, set the dock clocks if needed, and
-    /// return the messages for the main thread.
+    /// One round: read the battery, update the dock screens, set
+    /// the dock clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
         let (mut view, mut notices) = self.read(wake.settings);
+        self.update_screens(wake.settings);
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
         view.lines.extend(self.clock_note.clone());
         let mut messages = vec![Message::Update(view)];
         messages.extend(notices.into_iter().map(Message::Notify));
         messages
+    }
+
+    /// Show the charge on the dock screens, or bring their clock back,
+    /// as chosen in the menu.
+    fn update_screens(&mut self, settings: Settings) {
+        if let Some(backend) = self.hid.as_ref() {
+            let docks = self.service.dock_levels();
+            let wait = &std::thread::sleep;
+            self.screens
+                .update(backend, docks, settings.dock_screen, wait);
+        }
     }
 }
 
@@ -137,6 +152,7 @@ pub(crate) fn poll_forever(
     let mut worker = Worker {
         service: Service::new(),
         hid: None,
+        screens: ScreenKeeper::default(),
         clock: ClockSchedule::default(),
         started: Instant::now(),
         clock_note: None,

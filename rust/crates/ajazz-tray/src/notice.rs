@@ -3,6 +3,7 @@
 use crate::settings::Settings;
 use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::Event;
+use ajazz_core::screen::ScreenMode;
 
 /// One pop-up notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,8 @@ pub struct ComesBack {
     pub keyboard: bool,
     /// The automatic update of the dock clock.
     pub dock_clock: bool,
+    /// Showing the charge on the dock screen.
+    pub dock_screen: bool,
 }
 
 impl ComesBack {
@@ -46,6 +49,8 @@ impl ComesBack {
         Self {
             keyboard: saved.aula_l99 && !chosen.aula_l99,
             dock_clock: saved.dock_clock && !chosen.dock_clock,
+            dock_screen: saved.dock_screen != ScreenMode::Off
+                && chosen.dock_screen == ScreenMode::Off,
         }
     }
 }
@@ -57,6 +62,7 @@ pub fn save_failed(comes_back: ComesBack, language: Language) -> Notice {
     let warnings = [
         (comes_back.keyboard, Text::KeyboardReturns),
         (comes_back.dock_clock, Text::ClockReturns),
+        (comes_back.dock_screen, Text::ScreenReturns),
     ];
     for (_, warning) in warnings.into_iter().filter(|(needed, _)| *needed) {
         body.push(' ');

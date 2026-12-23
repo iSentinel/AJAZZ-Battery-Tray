@@ -45,7 +45,21 @@ and not tried on a real desktop yet. Please report what you see.
   program first. If the settings cannot be saved after the automatic
   update was turned off, a warning says that it comes back after a
   restart.
-- Remembers the keyboard switch, the dock clock switch, the interval,
+- Shows the mouse charge on the dock screen ("Charge on the dock
+  screen" in the menu): "At 25% and below" puts the number (red below
+  10 %, yellow otherwise) in place of the dock's clock while the charge
+  is low and brings the clock back after charging; "Always" keeps the
+  number there all the time (white above 25 %). Off by default. Only a
+  value just read from an awake mouse is shown. A new number is sent
+  only when it changes, because the dock shows a short progress bar
+  each time; going back to the clock takes the dock about nine
+  seconds. Changing between the two ways of showing brings the clock
+  back first; the new number follows after the next reading. Choose "Off" before closing the program if you want the
+  clock back: closing alone leaves the last number on the dock. If
+  the settings cannot be saved after "Off" was chosen, a warning says
+  that the charge is shown again after a restart.
+- Remembers the keyboard switch, the dock clock switch, the dock screen
+  choice, the interval,
   the notification levels and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
   back to the defaults). The file is replaced in one step, so it is

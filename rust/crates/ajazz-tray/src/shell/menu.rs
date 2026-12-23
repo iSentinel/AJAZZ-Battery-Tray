@@ -4,7 +4,8 @@ use super::language_of;
 use super::system::CAN_NOTIFY;
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::ALLOWED_INTERVALS;
-use ajazz_tray::settings::Settings;
+use ajazz_core::screen::ScreenMode;
+use ajazz_tray::settings::{Settings, SCREEN_MODES};
 use ajazz_tray::texts::{text, with_number, Language, Text};
 use ajazz_tray::view::View;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -21,6 +22,8 @@ const INTERVAL_ID_PREFIX: &str = "interval-";
 const LANGUAGE_ID_PREFIX: &str = "language-";
 /// Start of the id of each notification level switch (`alert-25`).
 const ALERT_ID_PREFIX: &str = "alert-";
+/// Start of the id of each dock screen choice (`dock-screen-low`).
+const SCREEN_ID_PREFIX: &str = "dock-screen-";
 const AUTOMATIC: &str = "auto";
 
 /// What a click on a menu line asks for.
@@ -39,6 +42,8 @@ pub(crate) enum Choice {
     ToggleStartWithWindows,
     /// Turn notifications below this level (50, 25 or 10) on or off.
     ToggleAlert(u8),
+    /// When the dock screen shows the charge.
+    Screen(ScreenMode),
     /// Read every this many seconds.
     Interval(u32),
     /// Use this language; `None` means the language of Windows.
@@ -52,6 +57,10 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
     }
     if let Some(limit) = id.strip_prefix(ALERT_ID_PREFIX) {
         return limit.parse().ok().map(Choice::ToggleAlert);
+    }
+    if let Some(code) = id.strip_prefix(SCREEN_ID_PREFIX) {
+        let known = SCREEN_MODES.iter().find(|(_, known)| *known == code);
+        return known.map(|(mode, _)| Choice::Screen(*mode));
     }
     if let Some(code) = id.strip_prefix(LANGUAGE_ID_PREFIX) {
         let known = code == AUTOMATIC || Language::from_code(code).is_some();
@@ -74,14 +83,30 @@ fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()>
         .ok()
 }
 
-/// Add the dock clock lines: "set now" and the automatic update, which
-/// is off by default because it is the only thing that changes the dock.
+/// Add the "charge on the dock screen" menu with its three choices.
+fn append_screen_modes(menu: &Menu, settings: Settings) -> Option<()> {
+    let language = language_of(settings);
+    let modes = Submenu::new(text(language, Text::ScreenMenu), true);
+    let labels = [Text::ScreenOff, Text::ScreenLow, Text::ScreenAlways];
+    for ((mode, code), label) in SCREEN_MODES.into_iter().zip(labels) {
+        let id = format!("{SCREEN_ID_PREFIX}{code}");
+        let chosen = settings.dock_screen == mode;
+        let line = CheckMenuItem::with_id(id, text(language, label), true, chosen, None);
+        modes.append(&line).ok()?;
+    }
+    menu.append(&modes).ok()
+}
+
+/// Add the dock lines: "set the clock now", the automatic clock update
+/// and the charge on the dock screen. All are off by default, because
+/// they are the only things that change what the dock shows.
 fn append_clock(menu: &Menu, settings: Settings) -> Option<()> {
     let language = language_of(settings);
     let now = MenuItem::with_id(CLOCK_NOW_ID, text(language, Text::SyncClockNow), true, None);
     menu.append(&now).ok()?;
     let auto_clock = text(language, Text::AutoClock);
     append_check(menu, CLOCK_AUTO_ID, auto_clock, settings.dock_clock)?;
+    append_screen_modes(menu, settings)?;
     menu.append(&PredefinedMenuItem::separator()).ok()
 }
 

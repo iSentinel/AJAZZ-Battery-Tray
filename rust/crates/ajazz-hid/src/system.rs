@@ -2,6 +2,7 @@
 
 use crate::aula_l99::{self, ApprovedReportsOnly, ReportDevice};
 use crate::dock_clock::{self, ClockOnly};
+use crate::dock_screen::{self, ScreenOnly};
 use crate::{
     check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidBackend, HidError, InterfaceDetails,
     InterfaceInfo,
@@ -116,6 +117,14 @@ impl HidBackend for SystemHid {
     fn open_clock(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
         let device = self.open_device(position, dock_clock::check_endpoint)?;
         Ok(Box::new(ClockOnly::new(device)))
+    }
+
+    /// Open a dock of the latest listing for its screen. Any other
+    /// interface is refused, and the returned device passes on only the
+    /// screen messages.
+    fn open_screen(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        let device = self.open_device(position, dock_screen::check_endpoint)?;
+        Ok(Box::new(ScreenOnly::new(device)))
     }
 
     /// Open the AULA L99 dongle battery interface of the latest listing.

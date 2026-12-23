@@ -3,9 +3,11 @@
 //! instead of going through `query_battery`.
 
 use ajazz_hid::dock_clock::{self, sync_clock, ClockOnly};
+use ajazz_hid::dock_screen::{show_picture, ScreenOnly};
 use ajazz_hid::{check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidError, InterfaceInfo};
 use ajazz_protocol::apex_request::battery_request;
 use ajazz_protocol::dock_clock::{clock_request, ClockTime};
+use ajazz_protocol::dock_screen::{charge_picture, show_clock_request, Width};
 
 /// Stands for the operating system: records every report that reaches it.
 #[derive(Default)]
@@ -144,4 +146,69 @@ fn the_battery_device_refuses_the_clock_message() {
     let clock = clock_request(TIME, 65).unwrap();
     assert_eq!(device.send_feature(&clock), Err(HidError::NotApproved));
     assert!(wire.sent.is_empty());
+}
+
+#[test]
+fn the_screen_device_sends_screen_messages_and_nothing_else() {
+    let mut wire = Wire::default();
+    let mut device = ScreenOnly::new(&mut wire);
+    let battery = battery_request(65).unwrap();
+    let clock = clock_request(TIME, 65).unwrap();
+    for report in [&battery[..], &clock[..], &[]] {
+        assert_eq!(device.send_feature(report), Err(HidError::NotApproved));
+    }
+    // The fake wire answers with zeros, so the header is not confirmed
+    // and no picture data follows it.
+    let picture = charge_picture(9, Width::Narrow).unwrap();
+    let refused = show_picture(&mut device, &picture, &|_| {});
+    assert_eq!(refused, Err(HidError::NotConfirmed));
+    assert_eq!(wire.sent, vec![picture[0].clone()]);
+}
+
+#[test]
+fn a_picture_with_a_foreign_message_inside_is_not_started() {
+    let mut wire = Wire::default();
+    let mut device = ScreenOnly::new(&mut wire);
+    let mut picture = charge_picture(9, Width::Narrow).unwrap();
+    picture[3] = battery_request(65).unwrap();
+    let refused = show_picture(&mut device, &picture, &|_| {});
+    assert_eq!(refused, Err(HidError::NotApproved));
+    assert_eq!(
+        show_picture(&mut device, &[], &|_| {}),
+        Err(HidError::NotApproved)
+    );
+    assert!(wire.sent.is_empty());
+}
+
+#[test]
+fn a_picture_that_is_not_whole_and_in_order_is_not_started() {
+    let mut wire = Wire::default();
+    let mut device = ScreenOnly::new(&mut wire);
+    let whole = charge_picture(9, Width::Narrow).unwrap();
+    let mut clock_inside = whole.clone();
+    clock_inside[2] = show_clock_request();
+    let mut two_headers = whole.clone();
+    two_headers[1] = whole[0].clone();
+    let mut swapped = whole.clone();
+    swapped.swap(2, 3);
+    let mut repeated = whole.clone();
+    repeated[4] = whole[3].clone();
+    let missing = whole[..whole.len() - 1].to_vec();
+    for wrong in [clock_inside, two_headers, swapped, repeated, missing] {
+        let refused = show_picture(&mut device, &wrong, &|_| {});
+        assert_eq!(refused, Err(HidError::NotApproved));
+    }
+    assert!(wire.sent.is_empty());
+}
+
+#[test]
+fn the_screen_device_reads_only_the_answer_reports_in_full_size() {
+    let mut wire = Wire::default();
+    let mut device = ScreenOnly::new(&mut wire);
+    assert!(device.get_feature(0x05, 65).is_ok());
+    assert!(device.get_feature(0x00, 65).is_ok());
+    for (report_id, length) in [(0x01, 65), (0x05, 0), (0x05, 64), (0x00, 4096)] {
+        let refused = device.get_feature(report_id, length);
+        assert_eq!(refused, Err(HidError::NotApproved));
+    }
 }
