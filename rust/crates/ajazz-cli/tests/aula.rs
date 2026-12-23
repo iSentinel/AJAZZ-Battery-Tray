@@ -3,7 +3,7 @@
 
 use ajazz_cli::{run, System, EXIT_NO_DEVICE, EXIT_NO_TRUSTED_BATTERY, EXIT_OK};
 use ajazz_hid::aula_l99::ReportDevice;
-use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 use ajazz_protocol::aula_l99::is_approved_request;
 use std::time::Duration;
 
@@ -31,6 +31,7 @@ impl HidBackend for FakeHid {
         // interface 3 and a look-alike interface 4 that must be ignored.
         let dongle = |position, interface_number| InterfaceInfo {
             position,
+            identity: DeviceId::of(&[position as u8]),
             vendor_id: 0x05AC,
             product_id: 0x024F,
             usage_page: 0xFF60,

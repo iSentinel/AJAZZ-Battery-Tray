@@ -2,7 +2,7 @@
 //! what may be sent, even when a caller talks to the device directly
 //! instead of going through `query_battery`.
 
-use ajazz_hid::{check_endpoint, ApprovedOnly, FeatureDevice, HidError, InterfaceInfo};
+use ajazz_hid::{check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidError, InterfaceInfo};
 use ajazz_protocol::apex_request::battery_request;
 
 /// Stands for the operating system: records every report that reaches it.
@@ -28,6 +28,7 @@ impl FeatureDevice for &mut Wire {
 fn dock() -> InterfaceInfo {
     InterfaceInfo {
         position: 0,
+        identity: DeviceId::of(b"dock"),
         vendor_id: 0x3151,
         product_id: 0x5007,
         usage_page: 0xFFFF,
