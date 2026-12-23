@@ -171,3 +171,27 @@ fn changing_the_way_of_showing_replaces_the_picture_of_the_other_width() {
     let sent = reading(&mut keeper, &wire, Some(20), always);
     assert_eq!(sent, charge_picture(20, Width::Wide).unwrap());
 }
+
+#[test]
+fn a_first_picture_that_broke_off_is_cleared_when_no_number_is_wanted() {
+    let low = ScreenMode::Low;
+    // Broke off, then the user chose "Off".
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    wire.breaks_after.set(Some(5));
+    assert_eq!(reading(&mut keeper, &wire, Some(9), low).len(), 5);
+    wire.breaks_after.set(None);
+    let sent = reading(&mut keeper, &wire, Some(9), ScreenMode::Off);
+    assert_eq!(sent, vec![show_clock_request()]);
+    assert!(reading(&mut keeper, &wire, Some(9), ScreenMode::Off).is_empty());
+
+    // Broke off, then the charge went above the low level.
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    wire.breaks_after.set(Some(5));
+    assert_eq!(reading(&mut keeper, &wire, Some(9), low).len(), 5);
+    wire.breaks_after.set(None);
+    // Asleep: not known yet whether a number is wanted.
+    assert!(reading(&mut keeper, &wire, None, low).is_empty());
+    let sent = reading(&mut keeper, &wire, Some(60), low);
+    assert_eq!(sent, vec![show_clock_request()]);
+    assert!(reading(&mut keeper, &wire, Some(60), low).is_empty());
+}

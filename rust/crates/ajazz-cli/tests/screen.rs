@@ -3,7 +3,7 @@
 use ajazz_cli::{run, System, EXIT_NO_DEVICE, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_USAGE};
 use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 use ajazz_protocol::dock_screen::{charge_picture, show_clock_request, Width};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Every screen message the fake dock received.
@@ -48,6 +48,10 @@ struct FakeHid {
     docks: usize,
     battery: [u8; 8],
     sent: Sent,
+    /// When true, the docks are gone from the second listing on.
+    unplugged_early: bool,
+    /// How often the device list was asked for.
+    listings: Cell<usize>,
 }
 
 impl HidBackend for FakeHid {
@@ -62,7 +66,10 @@ impl HidBackend for FakeHid {
             interface_number: 2,
             product: None,
         };
-        Ok((0..self.docks).map(dock).collect())
+        self.listings.set(self.listings.get() + 1);
+        let gone = self.unplugged_early && self.listings.get() > 1;
+        let docks = if gone { 0 } else { self.docks };
+        Ok((0..docks).map(dock).collect())
     }
 
     fn open(&self, _position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
@@ -79,6 +86,17 @@ const ASLEEP: [u8; 8] = [0, 0, 0, 0, 1, 1, 1, 2];
 
 /// Run the tool. Returns (exit code, all output, screen messages sent).
 fn screen(args: &str, docks: usize, battery: [u8; 8]) -> (i32, String, Vec<Vec<u8>>) {
+    screen_with(args, docks, battery, false)
+}
+
+/// Like [`screen`]; with `unplugged_early` the docks disappear after
+/// the first look at the device list.
+fn screen_with(
+    args: &str,
+    docks: usize,
+    battery: [u8; 8],
+    unplugged_early: bool,
+) -> (i32, String, Vec<Vec<u8>>) {
     let args: Vec<String> = args.split_whitespace().map(String::from).collect();
     let sent = Sent::default();
     let opener = || -> Result<Box<dyn HidBackend>, HidError> {
@@ -86,6 +104,8 @@ fn screen(args: &str, docks: usize, battery: [u8; 8]) -> (i32, String, Vec<Vec<u
             docks,
             battery,
             sent: sent.clone(),
+            unplugged_early,
+            listings: Cell::new(0),
         }))
     };
     let system = System {
@@ -138,5 +158,13 @@ fn wrong_words_and_a_missing_dock_send_nothing() {
     let (code, text, messages) = screen("dock-screen charge", 0, AWAKE_57);
     assert_eq!(code, EXIT_NO_DEVICE);
     assert!(text.contains("no dock with a screen"));
+    assert!(messages.is_empty());
+}
+
+#[test]
+fn a_dock_unplugged_before_the_reading_is_a_failure_not_a_success() {
+    let (code, text, messages) = screen_with("dock-screen charge", 1, AWAKE_57, true);
+    assert_eq!(code, EXIT_NO_DEVICE);
+    assert!(text.contains("no longer there"));
     assert!(messages.is_empty());
 }

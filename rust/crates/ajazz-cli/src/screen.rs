@@ -11,7 +11,7 @@ use ajazz_service::Service;
 use std::io::Write;
 
 /// Read the battery once and put the number on every dock that gave a
-/// fresh value. Returns the exit code.
+/// fresh value. Returns the exit code; no dock at all is a failure.
 fn show_charge(
     backend: &dyn HidBackend,
     system: &System,
@@ -21,6 +21,12 @@ fn show_charge(
     let mut service = Service::new();
     service.poll(backend, system.sleep).map_err(unavailable)?;
     let docks = service.dock_levels().to_vec();
+    if docks.is_empty() {
+        // Unplugged between the first look and the battery reading.
+        return Err(Failure::Device(
+            "the dock is no longer there; nothing sent".into(),
+        ));
+    }
     let mut keeper = ScreenKeeper::default();
     keeper.update(backend, &docks, ScreenMode::Always, system.sleep);
     let mut all_shown = true;
