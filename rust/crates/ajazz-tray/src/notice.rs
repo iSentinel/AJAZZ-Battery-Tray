@@ -110,3 +110,23 @@ pub fn clock_result(docks: usize, sent: usize, language: Language) -> Notice {
         body,
     }
 }
+
+/// The arguments for the macOS tool `osascript` that make it show
+/// `notice`.
+///
+/// The title and the body are handed over as separate arguments and
+/// are never put into the script text, so no character in them can
+/// change what the script does.
+pub fn osascript_arguments(notice: &Notice) -> Vec<String> {
+    let script = [
+        "on run argv",
+        "display notification (item 2 of argv) with title (item 1 of argv)",
+        "end run",
+    ];
+    let mut arguments = Vec::new();
+    for line in script {
+        arguments.extend(["-e".to_owned(), line.to_owned()]);
+    }
+    arguments.extend([notice.title.clone(), notice.body.clone()]);
+    arguments
+}
