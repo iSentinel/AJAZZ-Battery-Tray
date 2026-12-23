@@ -1,3 +1,16 @@
+# Resume — Rust tray builds for macOS (menu bar), aimed at High Sierra
+
+- ajazz-tray shell now compiles for Windows and macOS. System-specific
+  code is in src/shell/system_windows.rs and system_macos.rs (same
+  functions: prepare, settings_folder, notify, starts_at_sign_in).
+- macOS: menu bar icon, tooltip, menu, settings file, languages. No
+  notifications and no start at sign-in yet (both need an app bundle).
+- CI builds ajazz-tray on macos-15-intel with deployment target 10.13
+  and checks the minimum version with otool, as for `ajazz`.
+- NOT_RUN on any Mac. Unknown: whether tao / tray-icon / objc2 start on
+  10.13 at all (they may call newer AppKit methods at run time). The
+  owner's High Sierra Mac is the only real test.
+
 # Resume — Rust tray: languages and start with Windows
 
 - ajazz-tray `texts`: every shown text in EN / RU / UK. Language follows

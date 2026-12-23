@@ -1,0 +1,67 @@
+//! What differs on Windows: notifications, the start-up entry in the
+//! registry and the place of the settings file.
+
+use super::Message;
+use ajazz_tray::notice::Notice;
+use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
+use std::path::PathBuf;
+use tao::event_loop::EventLoop;
+use tauri_winrt_notification::Toast;
+use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+use winreg::RegKey;
+
+/// Nothing to prepare on Windows before the window system loop starts.
+pub(crate) fn prepare(_event_loop: &mut EventLoop<Message>) {}
+
+/// The user's settings folder: `%APPDATA%`.
+pub(crate) fn settings_folder() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
+/// Show a Windows notification. The program has no installer yet, so the
+/// notification is sent under the identity of Windows PowerShell, which
+/// every Windows has; that name appears as the sender. A failure is
+/// ignored: the icon still shows the state.
+pub(crate) fn notify(notice: &Notice) {
+    let toast = Toast::new(Toast::POWERSHELL_APP_ID)
+        .title(&notice.title)
+        .text1(&notice.body);
+    let _ = toast.show();
+}
+
+/// Full path of this program file, as text.
+fn program_path() -> Option<String> {
+    let path = std::env::current_exe().ok()?;
+    path.to_str().map(str::to_owned)
+}
+
+/// Whether Windows is set to start this very program file at sign-in.
+/// Always `Some`: Windows has this switch.
+pub(crate) fn starts_at_sign_in() -> Option<bool> {
+    let read = || {
+        let run = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN_KEY, KEY_READ)
+            .ok()?;
+        let stored: String = run.get_value(ENTRY_NAME).ok()?;
+        Some(is_command_for(&stored, &program_path()?))
+    };
+    Some(read().unwrap_or(false))
+}
+
+/// Add or remove this program's start-up entry for the current user.
+/// Needs no administrator rights. A failure is ignored; the menu then
+/// keeps showing the real state.
+pub(crate) fn set_starts_at_sign_in(enabled: bool) {
+    let flags = KEY_READ | KEY_WRITE;
+    let Ok(run) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, flags) else {
+        return;
+    };
+    match (enabled, program_path()) {
+        (true, Some(path)) => {
+            let _ = run.set_value(ENTRY_NAME, &command_for(&path));
+        }
+        _ => {
+            let _ = run.delete_value(ENTRY_NAME);
+        }
+    }
+}

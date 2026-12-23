@@ -1,6 +1,6 @@
 [package]
 name = "ajazz-tray"
-description = "Experimental Windows tray icon that shows the AJAZZ APEX mouse battery. Built on the shared Rust core."
+description = "Experimental tray icon (Windows, macOS) that shows the AJAZZ APEX mouse battery. Built on the shared Rust core."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,13 +9,16 @@ publish.workspace = true
 [dependencies]
 ajazz-core = { path = "../ajazz-core" }
 
-# The window system parts exist only in the Windows build. On other
-# systems the crate still builds, so its display rules can be tested.
-[target.'cfg(windows)'.dependencies]
+# The tray icon exists for Windows and macOS. On other systems the crate
+# still builds, so its display rules can be tested.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 ajazz-hid = { path = "../ajazz-hid" }
 ajazz-service = { path = "../ajazz-service" }
+sys-locale = "0.3"
 tao = { version = "0.38", default-features = false }
 tray-icon = { version = "0.29", default-features = false }
+
+# Windows only: notifications and the start-up entry in the registry.
+[target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"
-sys-locale = "0.3"
 winreg = "0.56"
