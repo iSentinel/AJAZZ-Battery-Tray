@@ -5,7 +5,11 @@
 //! changed. The command line `watch` command and the tray both use it,
 //! so they always agree on what to show and when to alert.
 //!
-//! Only the approved battery status request is sent (through
+//! The AULA L99 keyboard dongle is polled only after
+//! [`Service::set_aula_l99`] turned it on, because other AULA keyboards
+//! share its USB IDs.
+//!
+//! Only the approved battery status requests are sent (through
 //! `ajazz-hid`). Names contain no serial number and no device path.
 
 #![forbid(unsafe_code)]
@@ -13,6 +17,7 @@
 
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
+use ajazz_hid::aula_l99;
 use ajazz_hid::{query_battery, trusted_reading, HidBackend, HidError, InterfaceInfo, ReadOutcome};
 use ajazz_protocol::Rejection;
 use std::collections::BTreeMap;
@@ -32,7 +37,11 @@ pub struct DeviceUpdate {
 pub struct Service {
     monitors: BTreeMap<String, Monitor>,
     thresholds: Thresholds,
+    aula_l99: bool,
 }
+
+/// Start of the name of every AULA L99 dongle.
+const AULA_NAME: &str = "AULA L99 dongle 05AC:024F";
 
 /// Give every battery interface a short name that stays the same between
 /// polls, such as `2.4 GHz dock 3151:5007 #1`. No serial or path.
@@ -79,10 +88,37 @@ fn poll_endpoint(
     }
 }
 
+/// Poll every AULA L99 dongle once. A sleeping keyboard gives no reply;
+/// that counts as "no value", so an earlier value stays as last known.
+fn poll_aula(backend: &dyn HidBackend, interfaces: &[InterfaceInfo]) -> Vec<(String, PollResult)> {
+    let dongles = interfaces
+        .iter()
+        .filter(|info| aula_l99::is_battery_endpoint(info));
+    let poll_one = |(index, info): (usize, &InterfaceInfo)| {
+        let percent = backend
+            .open_reports(info.position)
+            .ok()
+            .and_then(|mut device| aula_l99::query_battery(device.as_mut()).percent());
+        let result = percent.map_or(PollResult::NoValue, PollResult::Fresh);
+        (format!("{AULA_NAME} #{}", index + 1), result)
+    };
+    dongles.enumerate().map(poll_one).collect()
+}
+
 impl Service {
     /// A service with the default alert levels (50, 25 and 10 %).
+    /// The AULA L99 dongle is not polled until it is turned on.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Turn polling of the AULA L99 keyboard dongle on or off. Turning
+    /// it off forgets the keyboard, so it is not reported as unplugged.
+    pub fn set_aula_l99(&mut self, enabled: bool) {
+        self.aula_l99 = enabled;
+        if !enabled {
+            self.monitors.retain(|name, _| !name.starts_with(AULA_NAME));
+        }
     }
 
     /// Current state of every device seen so far, sorted by name.
@@ -127,6 +163,9 @@ impl Service {
             .into_iter()
             .map(|(name, info)| (name, poll_endpoint(backend, info, wait)))
             .collect();
+        if self.aula_l99 {
+            results.extend(poll_aula(backend, &interfaces));
+        }
         let is_missing = |name: &String| !results.iter().any(|(polled, _)| polled == name);
         let missing: Vec<String> = known.into_iter().filter(is_missing).collect();
         let missing = missing.into_iter();

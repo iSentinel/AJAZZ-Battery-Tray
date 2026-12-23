@@ -9,9 +9,13 @@
   lowest cached) and `icon` (32x32 picture with the number, drawn in
   memory) are plain rules with tests. `src/shell.rs` is the Windows part
   (tray-icon + tao): worker thread polls every 30 s, main thread redraws
-  only on change. Menu: device lines, Refresh now, Quit.
-- Not done yet: low battery notifications, settings (interval, alert
-  levels), autostart, AULA L99, single-instance guard, RU/UA texts.
+  only on change. Menu: device lines, AULA L99 switch (off at start),
+  Refresh now, Quit.
+- Hardware result (owner, Windows, 2026-12-23, build of PR 414):
+  `ajazz battery --aula-l99 --verbose` read the L99 at 57%
+  (`20 01 00 39 ... 5A`) and AJ179 through the dock at 100% in one run.
+- Not done yet: low battery notifications, saved settings (interval,
+  alert levels, AULA switch), autostart, single-instance guard, RU/UA.
 - NOT_RUN: the tray was only compiled (Linux cross build + Windows CI);
   nobody has seen it on a real desktop yet. About 90 extra crates come
   with tray-icon and tao on Windows; weigh this in the S4 decision.

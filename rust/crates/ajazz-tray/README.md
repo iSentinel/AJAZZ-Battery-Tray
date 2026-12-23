@@ -15,17 +15,22 @@ what you see.
   Gray `--`: no value (no dock found, or nothing read yet).
 - Reads the battery every 30 seconds in the background.
 - Hover over the icon to see one line per device.
-- Right-click (or left-click) for the menu: device lines, "Refresh now"
-  and "Quit".
+- Right-click (or left-click) for the menu: device lines, "Also read
+  AULA L99 keyboard", "Refresh now" and "Quit".
+- AULA L99 keyboard (2.4 GHz dongle `05AC:024F`): tick "Also read AULA
+  L99 keyboard" in the menu. It is off at every start, because other
+  AULA keyboards use the same USB IDs and were not tested. With several
+  devices the icon shows the lowest fresh value; the tooltip and the
+  menu list all of them.
 
-It sends only the battery status request, the same one the existing
+It sends only the battery status requests, the same ones the existing
 apps send, and changes no setting of the mouse. It writes no files, uses
 no network and shows no serial numbers.
 
 ## Not there yet
 
-No low battery pop-ups, no settings window, no start with Windows, no
-AULA L99 keyboard, English texts only.
+No low battery pop-ups, no settings window (the AULA switch is not
+remembered), no start with Windows, English texts only.
 
 ## How to try it
 

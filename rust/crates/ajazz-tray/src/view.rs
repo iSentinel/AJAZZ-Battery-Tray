@@ -33,7 +33,7 @@ fn describe(name: &str, state: BatteryState) -> String {
     match state {
         BatteryState::Fresh { percent } => format!("{name}: {percent}%"),
         BatteryState::Cached { percent } => {
-            format!("{name}: last known {percent}% (mouse asleep?)")
+            format!("{name}: last known {percent}% (asleep?)")
         }
         BatteryState::Unknown => format!("{name}: no value yet"),
         BatteryState::Disconnected => format!("{name}: receiver unplugged"),
