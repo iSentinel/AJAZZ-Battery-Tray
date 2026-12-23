@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — Rust tool: unknown models and zero charge
+- `ajazz diagnose`: one report for support with every AJAZZ interface,
+  its USB revision and connection type, the battery replies of supported
+  docks and the connected models without support.
+- `ajazz list` marks models that are known but not tested (receivers from
+  the vendor driver's list, AJ159 NearLink `7768:6425`). Nothing is sent
+  to them.
+- `ajazz battery --repeat`: ask a 2.4 GHz dock again while it answers
+  with a zero charge, up to 20 rounds (two requests each) one second
+  apart. A cabled mouse is always asked once. A test aid for the dock
+  that reports zero; the tray does not use it.
+- docs/OTHER_PROJECTS_FINDINGS.md: what five other projects know about
+  AJAZZ mice, with sources.
+
 ## Unreleased — automatic updates from GitHub
 - Windows and macOS: check GitHub releases about a minute after start and
   daily, download the new version, verify its SHA-256 file and install it
