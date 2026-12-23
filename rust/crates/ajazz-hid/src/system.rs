@@ -1,7 +1,7 @@
 //! Real HID access through the `hidapi` library.
 
-use crate::aula_l99::ReportDevice;
-use crate::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use crate::aula_l99::{self, ApprovedReportsOnly, ReportDevice};
+use crate::{check_endpoint, ApprovedOnly, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 use hidapi::{HidApi, HidDevice};
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -18,7 +18,8 @@ fn system_error(error: hidapi::HidError) -> HidError {
 /// so they are used only to open a device and are never shown.
 pub struct SystemHid {
     api: RefCell<HidApi>,
-    paths: RefCell<Vec<CString>>,
+    /// Path and description of every interface of the latest listing.
+    listed: RefCell<Vec<(CString, InterfaceInfo)>>,
 }
 
 impl SystemHid {
@@ -27,18 +28,23 @@ impl SystemHid {
         let api = HidApi::new().map_err(system_error)?;
         Ok(Self {
             api: RefCell::new(api),
-            paths: RefCell::new(Vec::new()),
+            listed: RefCell::new(Vec::new()),
         })
     }
 }
 
+/// A rule that says whether an interface may be opened.
+type EndpointCheck = fn(&InterfaceInfo) -> Result<(), HidError>;
+
 impl SystemHid {
-    /// Open the interface at `position` of the latest listing.
-    fn open_device(&self, position: usize) -> Result<SystemDevice, HidError> {
-        let paths = self.paths.borrow();
-        let path = paths
+    /// Open the interface at `position` of the latest listing, but only
+    /// if `check` allows that kind of interface.
+    fn open_device(&self, position: usize, check: EndpointCheck) -> Result<SystemDevice, HidError> {
+        let listed = self.listed.borrow();
+        let (path, info) = listed
             .get(position)
             .ok_or_else(|| HidError::System("interface is no longer listed".into()))?;
+        check(info)?;
         let device = self.api.borrow().open_path(path).map_err(system_error)?;
         Ok(SystemDevice(device))
     }
@@ -48,11 +54,9 @@ impl HidBackend for SystemHid {
     fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError> {
         let mut api = self.api.borrow_mut();
         api.refresh_devices().map_err(system_error)?;
-        let mut paths = Vec::new();
-        let mut found = Vec::new();
+        let mut listed = Vec::new();
         for (position, device) in api.device_list().enumerate() {
-            paths.push(device.path().to_owned());
-            found.push(InterfaceInfo {
+            let info = InterfaceInfo {
                 position,
                 vendor_id: device.vendor_id(),
                 product_id: device.product_id(),
@@ -60,18 +64,28 @@ impl HidBackend for SystemHid {
                 usage: device.usage(),
                 interface_number: device.interface_number(),
                 product: device.product_string().map(str::to_owned),
-            });
+            };
+            listed.push((device.path().to_owned(), info));
         }
-        *self.paths.borrow_mut() = paths;
+        let found = listed.iter().map(|(_, info)| info.clone()).collect();
+        *self.listed.borrow_mut() = listed;
         Ok(found)
     }
 
+    /// Open a battery interface of the latest listing. Any other
+    /// interface is refused, and the returned device passes on only the
+    /// approved battery request.
     fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
-        Ok(Box::new(self.open_device(position)?))
+        let device = self.open_device(position, check_endpoint)?;
+        Ok(Box::new(ApprovedOnly::new(device)))
     }
 
+    /// Open the AULA L99 dongle battery interface of the latest listing.
+    /// Any other interface is refused, and the returned device passes on
+    /// only the approved L99 battery query.
     fn open_reports(&self, position: usize) -> Result<Box<dyn ReportDevice>, HidError> {
-        Ok(Box::new(self.open_device(position)?))
+        let device = self.open_device(position, aula_l99::check_endpoint)?;
+        Ok(Box::new(ApprovedReportsOnly::new(device)))
     }
 }
 
