@@ -18,6 +18,10 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
+/// True: this system can show notifications, so the menu has the
+/// notification switches.
+pub(crate) const CAN_NOTIFY: bool = true;
+
 /// Show a Windows notification. The program has no installer yet, so the
 /// notification is sent under the identity of Windows PowerShell, which
 /// every Windows has; that name appears as the sender. A failure is

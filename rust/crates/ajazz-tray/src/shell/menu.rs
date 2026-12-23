@@ -1,6 +1,7 @@
 //! The tray menu: its lines and the meaning of a click on each.
 
 use super::language_of;
+use super::system::CAN_NOTIFY;
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::ALLOWED_INTERVALS;
 use ajazz_tray::settings::Settings;
@@ -65,8 +66,8 @@ fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()>
         .ok()
 }
 
-/// Add the choices that are remembered: keyboard, interval and the
-/// notification levels.
+/// Add the choices that are remembered: keyboard, interval and, where
+/// this system can show notifications, the notification levels.
 fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
     let language = language_of(settings);
     // Off by default: other AULA keyboards share the dongle's USB IDs.
@@ -78,6 +79,11 @@ fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
         append_check(menu, &id, &label, settings.interval == seconds)?;
     }
     menu.append(&PredefinedMenuItem::separator()).ok()?;
+    if !CAN_NOTIFY {
+        // No notifications on this system yet, so their switches would
+        // do nothing. The saved choice is kept as it is.
+        return Some(());
+    }
     for limit in Thresholds::LIMITS {
         let id = format!("{ALERT_ID_PREFIX}{limit}");
         let label = with_number(language, Text::NotifyBelow, limit.into());

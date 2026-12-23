@@ -66,6 +66,12 @@ impl LowBatteryAlert {
     /// Feed one fresh battery value. Returns the most urgent level that
     /// was newly crossed (10, 25 or 50), or `None`.
     ///
+    /// A level that is turned on while the battery is already below it
+    /// alerts at the next value, unless that level was already passed
+    /// together with a more urgent alert (then it waits for a recharge
+    /// like any reported level). Turning a level off never causes an
+    /// alert.
+    ///
     /// Pass only fresh, trusted values: cached or remembered values must
     /// never raise an alert. Values above 100 are ignored.
     pub fn evaluate(&mut self, percent: u8, enabled: Thresholds) -> Option<u8> {

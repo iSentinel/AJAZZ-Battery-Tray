@@ -19,8 +19,8 @@ and not tried on a real desktop yet. Please report what you see.
 - Shows a Windows notification when a fresh value falls below 50, 25
   or 10 % and when a receiver that worked is unplugged. Each of the
   three levels can be turned off in the menu ("Notify below 50%" and
-  so on). The sender is
-  shown as "Windows PowerShell", because the program has no installer
+  so on). A level turned on while the battery is already below it
+  notifies once at the next reading. The sender is shown as "Windows PowerShell", because the program has no installer
   of its own yet. Notifications follow the Windows settings (Focus
   assist can hide them).
 - Texts in English, Russian and Ukrainian. The language follows Windows;
@@ -66,7 +66,8 @@ what the first test should show.
 
 Differences from Windows:
 
-- no notifications yet (macOS shows them only for a packaged app);
+- no notifications yet (macOS shows them only for a packaged app), so
+  the menu has no "Notify below" switches there;
 - no "start at sign-in" line yet;
 - settings are kept in
   `~/Library/Application Support/ajazz-tray/settings.txt`;

@@ -259,3 +259,28 @@ fn a_present_receiver_between_two_missing_polls_restarts_the_count() {
     assert!(!events.contains(&Event::ReceiverDisconnected));
     assert_ne!(monitor.state(), BatteryState::Disconnected);
 }
+
+#[test]
+fn a_level_turned_on_below_its_limit_alerts_once_at_the_next_value() {
+    let mut alert = LowBatteryAlert::default();
+    let none = ALL.with(50, false).with(25, false).with(10, false);
+    // 20 % with everything off: silent, and nothing is used up.
+    assert_eq!(alert.evaluate(20, none), None);
+    assert_eq!(alert.evaluate(20, ONLY_25), Some(25));
+    assert_eq!(alert.evaluate(19, ONLY_25), None);
+    // Turning the level off and on again does not repeat the alert.
+    assert_eq!(alert.evaluate(19, none), None);
+    assert_eq!(alert.evaluate(19, ONLY_25), None);
+}
+
+#[test]
+fn a_level_passed_with_a_more_urgent_alert_waits_for_a_recharge() {
+    let mut alert = LowBatteryAlert::default();
+    let only_10 = ALL.with(50, false).with(25, false);
+    assert_eq!(alert.evaluate(9, only_10), Some(10));
+    // 25 and 50 were passed in the same drop: turning them on is silent.
+    assert_eq!(alert.evaluate(9, ALL), None);
+    // After a recharge above 30 the 25 % level works again.
+    assert_eq!(alert.evaluate(31, ALL), None);
+    assert_eq!(alert.evaluate(24, ALL), Some(25));
+}

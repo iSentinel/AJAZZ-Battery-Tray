@@ -18,6 +18,10 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
     Some(home.join("Library").join("Application Support"))
 }
 
+/// False: this system cannot show notifications yet, so the menu has no
+/// notification switches.
+pub(crate) const CAN_NOTIFY: bool = false;
+
 /// Notifications are not available on macOS yet: the system shows them
 /// only for a packaged app, and this experiment is a single program
 /// file. The menu bar icon still changes its color and number.
