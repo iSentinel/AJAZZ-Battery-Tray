@@ -1,7 +1,7 @@
 //! Tests for the battery query logic with a fake device (no hardware).
 
 use ajazz_hid::{
-    query_battery, trusted_reading, FeatureDevice, HidError, InterfaceInfo, ReadOutcome,
+    query_battery, trusted_reading, DeviceId, FeatureDevice, HidError, InterfaceInfo, ReadOutcome,
 };
 use ajazz_protocol::Rejection;
 use std::collections::HashMap;
@@ -126,6 +126,7 @@ fn failed_send_is_reported_and_nothing_is_read() {
 fn interface(product_id: u16, usage_page: u16, usage: u16) -> InterfaceInfo {
     InterfaceInfo {
         position: 0,
+        identity: DeviceId::of(b"device"),
         vendor_id: 0x3151,
         product_id,
         usage_page,

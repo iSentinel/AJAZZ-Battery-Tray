@@ -31,7 +31,10 @@ pub mod system;
 use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
 use ajazz_protocol::{decode_feature_report, BatteryReading, Rejection};
 use aula_l99::ReportDevice;
+use std::collections::hash_map::RandomState;
 use std::fmt;
+use std::hash::BuildHasher;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// USB vendor ID of AJAZZ APEX docks and mice.
@@ -52,11 +55,40 @@ const REPLY_REPORT_IDS: [u8; 2] = [0x05, 0x00];
 /// Pause between the request and reading the reply.
 const REPLY_DELAY: Duration = Duration::from_millis(30);
 
+/// Tells one plugged-in interface from another, even when both belong
+/// to the same product. It stays the same from one listing to the next
+/// while the device stays plugged in, however the listing is ordered.
+///
+/// It is made from details that must stay private (such as the system
+/// path of the device), so it only supports comparing: the details
+/// cannot be read back, it prints as `DeviceId(..)`, and its value is
+/// different in every run of the program.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DeviceId(u64);
+
+impl DeviceId {
+    /// Make an identity from private details of one interface. The same
+    /// details give the same identity for as long as the program runs.
+    pub fn of(private_details: &[u8]) -> Self {
+        static KEYS: OnceLock<RandomState> = OnceLock::new();
+        Self(KEYS.get_or_init(RandomState::new).hash_one(private_details))
+    }
+}
+
+impl fmt::Debug for DeviceId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DeviceId(..)")
+    }
+}
+
 /// One HID interface as the operating system describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterfaceInfo {
     /// Position in the listing; pass it to [`HidBackend::open`].
     pub position: usize,
+    /// Which plugged-in interface this is. Use it, not the position, to
+    /// recognise the same device in a later listing.
+    pub identity: DeviceId,
     /// USB vendor ID.
     pub vendor_id: u16,
     /// USB product ID.
