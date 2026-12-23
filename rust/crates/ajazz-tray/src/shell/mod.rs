@@ -1,4 +1,5 @@
-//! The Windows part: owns the tray icon and its menu.
+//! The window system part (Windows tray, macOS menu bar): owns the icon
+//! and its menu. What differs between the two systems is in `system`.
 //!
 //! Two threads work together:
 //!
@@ -12,6 +13,8 @@
 //! display rules of this crate, which are tested without Windows.
 
 mod menu;
+#[cfg_attr(windows, path = "system_windows.rs")]
+#[cfg_attr(target_os = "macos", path = "system_macos.rs")]
 mod system;
 mod worker;
 
@@ -21,11 +24,11 @@ use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{build_view, View};
 use menu::{build_menu, Choice};
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tauri_winrt_notification::Toast;
 use tray_icon::menu::MenuEvent;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
@@ -47,20 +50,42 @@ pub(crate) enum Request {
     Apply(Settings),
 }
 
-/// The language to use: the chosen one, or the language of Windows.
+/// The language to use: the chosen one, or the language of the system
+/// (English if the system language is unknown or not supported).
 pub(crate) fn language_of(settings: Settings) -> Language {
-    settings.language.unwrap_or_else(system::language)
+    let of_system = || {
+        let locale = sys_locale::get_locale();
+        locale.map_or(Language::English, |locale| Language::from_locale(&locale))
+    };
+    settings.language.unwrap_or_else(of_system)
 }
 
-/// Show a Windows notification. The program has no installer yet, so the
-/// notification is sent under the identity of Windows PowerShell, which
-/// every Windows has; that name appears as the sender. A failure is
-/// ignored: the icon still shows the state.
-fn notify(notice: &Notice) {
-    let toast = Toast::new(Toast::POWERSHELL_APP_ID)
-        .title(&notice.title)
-        .text1(&notice.body);
-    let _ = toast.show();
+/// Where the settings file lives: `ajazz-tray/settings.txt` in the
+/// user's settings folder of this system.
+fn settings_path() -> Option<PathBuf> {
+    Some(
+        system::settings_folder()?
+            .join("ajazz-tray")
+            .join("settings.txt"),
+    )
+}
+
+/// Read the saved settings; defaults when there is no readable file.
+fn load_settings() -> Settings {
+    let saved = settings_path().and_then(|path| std::fs::read_to_string(path).ok());
+    saved.map_or_else(Settings::default, |saved| Settings::parse(&saved))
+}
+
+/// Save the settings. A failure is ignored: the choice still works
+/// until the program is closed.
+fn save_settings(settings: Settings) {
+    let Some(path) = settings_path() else {
+        return;
+    };
+    if let Some(folder) = path.parent() {
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let _ = std::fs::write(path, settings.to_text());
 }
 
 /// The icon picture for a view.
@@ -76,7 +101,7 @@ fn show(tray: &TrayIcon, view: &View, settings: Settings) {
         let _ = tray.set_icon(Some(icon));
     }
     let _ = tray.set_tooltip(Some(&view.tooltip));
-    if let Some(menu) = build_menu(view, settings, system::starts_with_windows()) {
+    if let Some(menu) = build_menu(view, settings, system::starts_at_sign_in()) {
         tray.set_menu(Some(Box::new(menu)));
     }
 }
@@ -85,7 +110,7 @@ fn show(tray: &TrayIcon, view: &View, settings: Settings) {
 fn create_tray(settings: Settings) -> Option<TrayIcon> {
     let language = language_of(settings);
     let first = build_view(&[], Some(text(language, Text::Reading)), language);
-    let menu = build_menu(&first, settings, system::starts_with_windows())?;
+    let menu = build_menu(&first, settings, system::starts_at_sign_in())?;
     let tray = TrayIconBuilder::new()
         .with_icon(build_icon(&first)?)
         .with_menu(Box::new(menu))
@@ -136,7 +161,8 @@ impl Shell {
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
             Some(Choice::Language(language)) => chosen.language = language,
             Some(Choice::ToggleStartWithWindows) => {
-                system::set_starts_with_windows(!system::starts_with_windows());
+                let now = system::starts_at_sign_in().unwrap_or(false);
+                system::set_starts_at_sign_in(!now);
             }
             None => return false,
         }
@@ -150,21 +176,22 @@ impl Shell {
         // already flipped the mark of the clicked line by itself.
         self.shown = None;
         self.settings = chosen;
-        system::save_settings(chosen);
+        save_settings(chosen);
         let _ = self.ask_worker.send(Request::Apply(chosen));
     }
 }
 
 /// Run the tray until the user picks "Exit".
 pub fn run() {
-    let event_loop = EventLoopBuilder::<Message>::with_user_event().build();
+    let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
+    system::prepare(&mut event_loop);
     let menu_proxy = event_loop.create_proxy();
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(Message::Menu(event));
     })));
     let (ask_worker, requests) = channel();
     let worker_proxy = event_loop.create_proxy();
-    let settings = system::load_settings();
+    let settings = load_settings();
     std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings));
 
     let mut shell = Shell {
@@ -183,7 +210,7 @@ pub fn run() {
                 }
             }
             Event::UserEvent(Message::Update(view)) => shell.update(view),
-            Event::UserEvent(Message::Notify(notice)) => notify(&notice),
+            Event::UserEvent(Message::Notify(notice)) => system::notify(&notice),
             Event::UserEvent(Message::Menu(event)) if shell.on_menu(&event) => {
                 *control_flow = ControlFlow::Exit;
             }

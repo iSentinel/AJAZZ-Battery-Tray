@@ -1,4 +1,4 @@
-# ajazz-tray (experimental tray icon, Windows only)
+# ajazz-tray (experimental tray icon for Windows and macOS)
 
 Status: EXPERIMENT. It does not replace the AJAZZ Battery Tray app. It
 exists to try a tray program built on the shared Rust core. The first
@@ -50,7 +50,39 @@ start-up entry, and only when you use that menu line. It uses no network and sho
 
 No choice of alert levels, no settings window, no installer.
 
-## How to try it
+## macOS (Intel, 10.13 High Sierra or newer)
+
+The same program builds for macOS and shows the number in the menu bar.
+Status: only compiled so far (the build is checked to allow macOS
+10.13); nobody has started it on a Mac yet. It may fail to start on
+High Sierra if a library it uses needs a newer system; that is exactly
+what the first test should show.
+
+Differences from Windows:
+
+- no notifications yet (macOS shows them only for a packaged app);
+- no "start at sign-in" line yet;
+- settings are kept in
+  `~/Library/Application Support/ajazz-tray/settings.txt`;
+- no Dock icon; close it with "Exit" in its menu.
+
+How to try it:
+
+1. Download `ajazz-cli-macos-intel-10.13-experimental` from the latest
+   run of the "Test experimental Rust core" workflow and unpack it.
+2. Quit the AJAZZ Battery Tray app first.
+3. In Terminal, in the unpacked folder:
+
+   ```sh
+   chmod +x ajazz-tray ajazz
+   xattr -d com.apple.quarantine ajazz-tray ajazz   # only if macOS blocks them
+   ./ajazz-tray
+   ```
+
+   Terminal stays busy while the program runs. If it stops with an
+   error, copy the text from Terminal and send it.
+
+## How to try it on Windows
 
 1. Download `ajazz-cli-windows-x64-experimental` from the latest run of
    the "Test experimental Rust core" workflow on GitHub (Actions tab,
@@ -76,5 +108,5 @@ cargo build -p ajazz-tray --release
 # result: target/release/ajazz-tray.exe
 ```
 
-On other systems the program builds but only prints that it is for
-Windows. Its display rules are tested everywhere with `cargo test -p ajazz-tray`.
+On Linux the program builds but only prints that it is for Windows and
+macOS. Its display rules are tested everywhere with `cargo test -p ajazz-tray`.

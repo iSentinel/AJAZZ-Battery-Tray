@@ -57,8 +57,8 @@ fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()>
         .ok()
 }
 
-/// Add the choices that are remembered: keyboard, interval, start-up.
-fn append_settings(menu: &Menu, settings: Settings, starts_with_windows: bool) -> Option<()> {
+/// Add the choices that are remembered: keyboard and interval.
+fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
     let language = language_of(settings);
     // Off by default: other AULA keyboards share the dongle's USB IDs.
     let keyboard = text(language, Text::ReadKeyboard);
@@ -68,9 +68,7 @@ fn append_settings(menu: &Menu, settings: Settings, starts_with_windows: bool) -
         let label = with_number(language, Text::ReadEvery, seconds);
         append_check(menu, &id, &label, settings.interval == seconds)?;
     }
-    menu.append(&PredefinedMenuItem::separator()).ok()?;
-    let startup = text(language, Text::StartWithWindows);
-    append_check(menu, STARTUP_ID, startup, starts_with_windows)
+    menu.append(&PredefinedMenuItem::separator()).ok()
 }
 
 /// Add the language menu: "Automatic" and one line per language.
@@ -95,10 +93,13 @@ fn append_languages(menu: &Menu, settings: Settings) -> Option<()> {
 }
 
 /// Build the menu: one gray line per device, the settings, the commands.
+///
+/// `starts_at_sign_in` is the state of the start-up switch, or `None`
+/// where this system has no such switch yet (the line is then left out).
 pub(crate) fn build_menu(
     view: &View,
     settings: Settings,
-    starts_with_windows: bool,
+    starts_at_sign_in: Option<bool>,
 ) -> Option<Menu> {
     let language = language_of(settings);
     let menu = Menu::new();
@@ -113,7 +114,11 @@ pub(crate) fn build_menu(
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     menu.append(&MenuItem::new(about, false, None)).ok()?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;
-    append_settings(&menu, settings, starts_with_windows)?;
+    append_settings(&menu, settings)?;
+    if let Some(enabled) = starts_at_sign_in {
+        let startup = text(language, Text::StartWithWindows);
+        append_check(&menu, STARTUP_ID, startup, enabled)?;
+    }
     append_languages(&menu, settings)?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);

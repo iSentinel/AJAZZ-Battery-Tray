@@ -77,26 +77,27 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Build release binary
         run: cargo build -p ajazz-cli --release --locked
-      # The tray exists only for Windows; its window code is checked here
-      # because the Linux job cannot compile it.
-      - name: Lint and build the experimental tray (Windows only)
-        if: runner.os == 'Windows'
+      # The tray exists for Windows and macOS; its window code is checked
+      # here because the Linux job cannot compile it.
+      - name: Lint and build the experimental tray
         run: |
           cargo clippy -p ajazz-tray --all-targets --locked -- -D warnings
           cargo build -p ajazz-tray --release --locked
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |
-          minimum=$(otool -l target/release/ajazz | awk '
-            /LC_VERSION_MIN_MACOSX/ { old = 1 }
-            old && $1 == "version" { print $2; exit }
-            /LC_BUILD_VERSION/ { new = 1 }
-            new && $1 == "minos" { print $2; exit }')
-          echo "minimum macOS version in the binary: $minimum"
-          case "$minimum" in
-            10.13|10.13.0) ;;
-            *) echo "expected 10.13"; exit 1 ;;
-          esac
+          for program in ajazz ajazz-tray; do
+            minimum=$(otool -l "target/release/$program" | awk '
+              /LC_VERSION_MIN_MACOSX/ { old = 1 }
+              old && $1 == "version" { print $2; exit }
+              /LC_BUILD_VERSION/ { new = 1 }
+              new && $1 == "minos" { print $2; exit }')
+            echo "minimum macOS version in $program: $minimum"
+            case "$minimum" in
+              10.13|10.13.0) ;;
+              *) echo "expected 10.13"; exit 1 ;;
+            esac
+          done
       - name: Smoke test (no device on the runner)
         run: |
           bin=target/release/${{ matrix.binary }}
@@ -108,10 +109,10 @@ jobs:
         run: |
           mkdir -p ../dist-ajazz
           cp target/release/${{ matrix.binary }} crates/ajazz-cli/README.md ../LICENSE ../dist-ajazz/
-          if [ -f target/release/ajazz-tray.exe ]; then
-            cp target/release/ajazz-tray.exe ../dist-ajazz/
-            cp crates/ajazz-tray/README.md ../dist-ajazz/README-tray.md
-          fi
+          tray=target/release/ajazz-tray
+          if [ -f "$tray.exe" ]; then tray="$tray.exe"; fi
+          cp "$tray" ../dist-ajazz/
+          cp crates/ajazz-tray/README.md ../dist-ajazz/README-tray.md
       - uses: actions/upload-artifact@v4
         with:
           name: ajazz-cli-${{ matrix.name }}-experimental
