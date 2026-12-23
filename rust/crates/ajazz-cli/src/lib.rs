@@ -70,6 +70,8 @@ DEVICE COMMANDS (need a connected dock or mouse):
                With --aula-l99, also ask an AULA L99 keyboard dongle
                (05AC:024F, interface 3). Use it only with an L99: other
                AULA keyboards share these IDs and were not tested.
+               --verbose shows the first 12 bytes of its battery reply;
+               bytes of any other report from the dongle are not shown.
     watch      Keep reading the battery and print a line only when
                something changes: new level, mouse asleep (last known
                value), receiver unplugged, low battery below 50/25/10 %.

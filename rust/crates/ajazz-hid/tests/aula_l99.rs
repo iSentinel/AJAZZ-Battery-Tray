@@ -12,15 +12,17 @@ struct FakeDongle {
     written: Vec<Vec<u8>>,
     reads: VecDeque<Result<Option<Vec<u8>>, HidError>>,
     write_fails: bool,
+    /// When set, the system accepts only this many bytes of a report.
+    accepts_only: Option<usize>,
 }
 
 impl ReportDevice for FakeDongle {
-    fn write_output(&mut self, report: &[u8]) -> Result<(), HidError> {
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError> {
         if self.write_fails {
             return Err(HidError::System("write failed".into()));
         }
         self.written.push(report.to_vec());
-        Ok(())
+        Ok(self.accepts_only.unwrap_or(report.len()))
     }
 
     fn read_input(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {
@@ -119,4 +121,20 @@ fn only_interface_3_with_the_vendor_usage_is_the_battery_endpoint() {
         change(&mut other);
         assert!(!is_battery_endpoint(&other));
     }
+}
+
+#[test]
+fn a_short_write_is_an_error_and_no_reply_is_read() {
+    let reply = Ok(Some(report(&[0x20, 0x01, 0x00, 60])));
+    let mut device = dongle(vec![reply]);
+    device.accepts_only = Some(32);
+    let query = query_battery(&mut device);
+    let expected = HidError::ShortWrite {
+        sent: 32,
+        expected: 33,
+    };
+    assert_eq!(query.error, Some(expected));
+    assert!(query.replies.is_empty() && query.percent().is_none());
+    // The waiting reply was left unread.
+    assert_eq!(device.reads.len(), 1);
 }

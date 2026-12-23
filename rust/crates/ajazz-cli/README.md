@@ -76,7 +76,7 @@ from `linux/README.md`, or run with `sudo` for a one-off test).
 | Command | What it does |
 | --- | --- |
 | `ajazz list [--all]` | Show AJAZZ HID interfaces (vendor `3151`) and mark the battery interface. `--all` shows every HID device. |
-| `ajazz battery [--verbose] [--aula-l99]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. `--aula-l99` also asks an AULA L99 dongle; a sleeping keyboard gives no reply, so press a key first. |
+| `ajazz battery [--verbose] [--aula-l99]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. `--aula-l99` also asks an AULA L99 dongle; a sleeping keyboard gives no reply, so press a key first. With `--verbose` only the first 12 bytes of its battery reply are shown; bytes of any other report from the dongle are never printed. |
 | `ajazz watch [--interval SECONDS] [--count N]` | Read the battery again and again and print only changes: new level, "last known" value while the mouse sleeps, receiver unplugged (after two readings in a row), low battery below 50, 25 and 10 %. `--interval` is 15, 30 (default), 60 or 120 seconds. `--count` stops after N readings; without it, stop with Ctrl+C. Always exits with 0 when it stops by `--count`. |
 | `ajazz decode --device <DEVICE> <HEX BYTES...>` | Decode one saved reply, e.g. `05 00 00 49`. Spaces between bytes are optional. |
 | `ajazz replay --device <DEVICE> <FILE \| ->` | Decode one reply per line from a file, or from standard input with `-`. Empty lines and lines starting with `#` are skipped. |
