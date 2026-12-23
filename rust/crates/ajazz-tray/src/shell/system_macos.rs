@@ -4,6 +4,7 @@
 use super::Message;
 use ajazz_tray::notice::Notice;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use tao::event_loop::EventLoop;
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 
@@ -31,6 +32,14 @@ pub(crate) const CAN_NOTIFY: bool = false;
 /// only for a packaged app, and this experiment is a single program
 /// file. The menu bar icon still changes its color and number.
 pub(crate) fn notify(_notice: &Notice) {}
+
+/// Open a text file in the default text editor so the user can read,
+/// copy or save it. A failure is ignored: the menu still shows where
+/// the file is.
+pub(crate) fn open_text_file(path: &Path) {
+    // The system's own `open` tool, by its full path.
+    let _ = Command::new("/usr/bin/open").arg("-t").arg(path).spawn();
+}
 
 /// Starting at sign-in is not available on macOS yet, so the menu shows
 /// no such line.
