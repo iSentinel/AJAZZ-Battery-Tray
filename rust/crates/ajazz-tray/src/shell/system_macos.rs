@@ -3,7 +3,7 @@
 
 use super::Message;
 use ajazz_tray::notice::Notice;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoop;
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
 
@@ -16,6 +16,11 @@ pub(crate) fn prepare(event_loop: &mut EventLoop<Message>) {
 pub(crate) fn settings_folder() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     Some(home.join("Library").join("Application Support"))
+}
+
+/// Show `folder` in Finder.
+pub(crate) fn open_folder(folder: &Path) {
+    let _ = std::process::Command::new("open").arg(folder).spawn();
 }
 
 /// False: this system cannot show notifications yet, so the menu has no

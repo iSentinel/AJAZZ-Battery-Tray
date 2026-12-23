@@ -207,6 +207,8 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::LanguageMenu,
         Text::Automatic,
         Text::Refresh,
+        Text::OpenHistory,
+        Text::HistoryFailed,
         Text::Quit,
         Text::Experiment,
         Text::SaveFailed,

@@ -4,7 +4,7 @@
 use super::Message;
 use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoop;
 use tauri_winrt_notification::Toast;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
@@ -16,6 +16,11 @@ pub(crate) fn prepare(_event_loop: &mut EventLoop<Message>) {}
 /// The user's settings folder: `%APPDATA%`.
 pub(crate) fn settings_folder() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
+/// Show `folder` in Explorer.
+pub(crate) fn open_folder(folder: &Path) {
+    let _ = std::process::Command::new("explorer").arg(folder).spawn();
 }
 
 /// True: this system can show notifications, so the menu has the

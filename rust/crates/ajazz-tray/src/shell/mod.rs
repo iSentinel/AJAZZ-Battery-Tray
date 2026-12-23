@@ -18,6 +18,7 @@ mod menu;
 mod system;
 mod worker;
 
+use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, SIZE};
 use ajazz_tray::notice::{save_failed, ComesBack, Notice};
 use ajazz_tray::request::Request;
@@ -61,6 +62,21 @@ fn settings_path() -> Option<PathBuf> {
             .join("ajazz-tray")
             .join("settings.txt"),
     )
+}
+
+/// Where the battery history files live: the folder `history` next to
+/// the settings file.
+fn history_folder() -> Option<PathBuf> {
+    Some(settings_path()?.with_file_name("history"))
+}
+
+/// Show the folder with the battery history files.
+fn open_history() {
+    if let Some(folder) = history_folder() {
+        // The folder exists only after the first reading.
+        let _ = std::fs::create_dir_all(&folder);
+        system::open_folder(&folder);
+    }
 }
 
 /// Read the saved settings; defaults when there is no readable file.
@@ -144,6 +160,10 @@ impl Shell {
                 let _ = self.ask_worker.send(Request::Refresh);
                 return false;
             }
+            Some(Choice::OpenHistory) => {
+                open_history();
+                return false;
+            }
             Some(Choice::SyncClockNow) => {
                 let _ = self.ask_worker.send(Request::SyncClock);
                 return false;
@@ -196,7 +216,8 @@ pub fn run() {
     let (ask_worker, requests) = channel();
     let worker_proxy = event_loop.create_proxy();
     let settings = load_settings();
-    std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings));
+    let history = history_folder().map(History::new);
+    std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings, history));
 
     let mut shell = Shell {
         tray: None,

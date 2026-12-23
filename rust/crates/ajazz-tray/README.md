@@ -58,6 +58,12 @@ and not tried on a real desktop yet. Please report what you see.
   clock back: closing alone leaves the last number on the dock. If
   the settings cannot be saved after "Off" was chosen, a warning says
   that the charge is shown again after a restart.
+- Keeps a battery history on this computer only: one small text file
+  per device in the folder `history` next to the settings file
+  ("Open battery history folder" in the menu shows it). The format is
+  the one of the Windows app (`utc_timestamp,percent,state`); a line
+  is added when the value changes or five minutes pass, and lines
+  older than 30 days are removed. Delete the folder to start over.
 - Remembers the keyboard switch, the dock clock switch, the dock screen
   choice, the interval,
   the notification levels and the language in

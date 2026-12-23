@@ -1,19 +1,21 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
 use super::{language_of, Message};
+use ajazz_core::history::Reading;
 use ajazz_core::schedule::ClockSchedule;
 use ajazz_hid::system::SystemHid;
 use ajazz_hid::DeviceId;
 use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service};
+use ajazz_tray::history::History;
 use ajazz_tray::notice::{clock_result, notice_for, Notice};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{build_view, View};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::event_loop::EventLoopProxy;
 
 /// The pop-ups for everything one poll changed.
@@ -68,6 +70,9 @@ struct Worker {
     clock: ClockSchedule<DeviceId>,
     /// Start of the steady time the clock schedule counts from.
     started: Instant,
+    /// Where the battery history is written; `None` when this system
+    /// has no settings folder.
+    history: Option<History>,
     /// Result of the latest "set the dock clock now", shown as a menu
     /// line so it is visible where the system has no notifications.
     clock_note: Option<String>,
@@ -118,11 +123,33 @@ impl Worker {
         Some(notice)
     }
 
-    /// One round: read the battery, update the dock screens, set
+    /// Write the state of every device to its history file. Returns
+    /// false when a file could not be written.
+    fn record_history(&mut self) -> bool {
+        let Some(history) = self.history.as_mut() else {
+            return true;
+        };
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let Ok(now) = since_1970.map(|time| time.as_secs()) else {
+            return true;
+        };
+        let mut all_written = true;
+        for (name, state) in self.service.states() {
+            let written = history.record(&name, now, Reading::of(state));
+            all_written &= written.is_ok();
+        }
+        all_written
+    }
+
+    /// One round: read the battery, write the history, update the dock screens, set
     /// the dock clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
         let (mut view, mut notices) = self.read(wake.settings);
         self.update_screens(wake.settings);
+        if !self.record_history() {
+            let failed = text(language_of(wake.settings), Text::HistoryFailed);
+            view.lines.push(failed.to_owned());
+        }
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
         view.lines.extend(self.clock_note.clone());
         let mut messages = vec![Message::Update(view)];
@@ -148,6 +175,7 @@ pub(crate) fn poll_forever(
     proxy: EventLoopProxy<Message>,
     requests: Receiver<Request>,
     start: Settings,
+    history: Option<History>,
 ) {
     let mut worker = Worker {
         service: Service::new(),
@@ -156,6 +184,7 @@ pub(crate) fn poll_forever(
         clock: ClockSchedule::default(),
         started: Instant::now(),
         clock_note: None,
+        history,
     };
     let mut wake = Wake {
         settings: start,

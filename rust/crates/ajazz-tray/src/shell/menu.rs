@@ -12,6 +12,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu
 
 const REFRESH_ID: &str = "refresh";
 const QUIT_ID: &str = "quit";
+const HISTORY_ID: &str = "open-history";
 const KEYBOARD_ID: &str = "aula-l99";
 const CLOCK_NOW_ID: &str = "dock-clock-now";
 const CLOCK_AUTO_ID: &str = "dock-clock-auto";
@@ -32,6 +33,8 @@ pub(crate) enum Choice {
     Refresh,
     /// Close the program.
     Quit,
+    /// Open the folder with the battery history files.
+    OpenHistory,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
     /// Set the clock on the dock screen now.
@@ -69,6 +72,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
     match id {
         REFRESH_ID => Some(Choice::Refresh),
         QUIT_ID => Some(Choice::Quit),
+        HISTORY_ID => Some(Choice::OpenHistory),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
         CLOCK_AUTO_ID => Some(Choice::ToggleAutoClock),
@@ -189,6 +193,9 @@ pub(crate) fn build_menu(
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
     menu.append(&refresh).ok()?;
+    let history = text(language, Text::OpenHistory);
+    menu.append(&MenuItem::with_id(HISTORY_ID, history, true, None))
+        .ok()?;
     let quit = MenuItem::with_id(QUIT_ID, text(language, Text::Quit), true, None);
     menu.append(&quit).ok()?;
     Some(menu)
