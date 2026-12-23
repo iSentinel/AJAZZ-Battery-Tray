@@ -9,6 +9,7 @@ use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::notice::{clock_result, notice_for, report_result, Notice};
+use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
@@ -122,15 +123,16 @@ impl Worker {
         Some(notice)
     }
 
-    /// Write the diagnostic report to its file. Returns the path, or
-    /// `None` when the HID system is not open or the file cannot be
-    /// written.
+    /// Make the diagnostic report and save it. Returns the path, or
+    /// `None` when the HID system is not open, the devices cannot be
+    /// listed or the file cannot be written. The report is made in
+    /// memory first, so a failure leaves an earlier report untouched.
     fn write_report_file(&self) -> Option<PathBuf> {
         let backend = self.hid.as_ref()?;
         let path = report_path()?;
-        std::fs::create_dir_all(path.parent()?).ok()?;
-        let mut file = std::fs::File::create(&path).ok()?;
-        write_report(backend, false, &std::thread::sleep, &mut file).ok()?;
+        let mut report = Vec::new();
+        write_report(backend, false, &std::thread::sleep, &mut report).ok()?;
+        replace_report(&path, &report).ok()?;
         Some(path)
     }
 

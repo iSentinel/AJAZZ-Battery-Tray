@@ -3,6 +3,7 @@
 
 use ajazz_core::screen::ScreenMode;
 use ajazz_tray::notice::{clock_result, report_result, save_failed, ComesBack};
+use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
@@ -257,4 +258,27 @@ fn the_report_result_names_the_file_or_says_it_failed() {
     let failed = report_result(None, Language::Russian);
     assert_eq!(failed.body, "Не удалось сохранить отчёт диагностики.");
     assert_eq!(saved.title, failed.title);
+}
+
+#[test]
+fn a_new_report_replaces_the_old_one_and_leaves_no_draft() {
+    let path = settings_file("report").with_file_name("diagnostic-report.txt");
+    replace_report(&path, b"first report\n").unwrap();
+    replace_report(&path, b"second report\n").unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "second report\n");
+    let folder = path.parent().unwrap();
+    let names: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().collect();
+    assert_eq!(names.len(), 1, "only the report itself is left");
+}
+
+#[test]
+fn a_failed_report_save_keeps_the_old_report_whole() {
+    let path = settings_file("report-failed").with_file_name("diagnostic-report.txt");
+    replace_report(&path, b"old evidence\n").unwrap();
+    // Block the place where the new report is written first.
+    let draft = format!("diagnostic-report.txt.{}.new", std::process::id());
+    std::fs::create_dir(path.with_file_name(draft)).unwrap();
+
+    assert!(replace_report(&path, b"new report\n").is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "old evidence\n");
 }

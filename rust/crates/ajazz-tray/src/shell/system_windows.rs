@@ -35,9 +35,15 @@ pub(crate) fn notify(notice: &Notice) {
 }
 
 /// Open a text file in Notepad so the user can read, copy or save it.
+/// Notepad is started by its full path inside the Windows folder, so a
+/// program with the same name elsewhere can never be started instead.
 /// A failure is ignored: the menu still shows where the file is.
 pub(crate) fn open_text_file(path: &Path) {
-    let _ = Command::new("notepad.exe").arg(path).spawn();
+    let Some(windows) = std::env::var_os("SystemRoot").map(PathBuf::from) else {
+        return;
+    };
+    let notepad = windows.join("System32").join("notepad.exe");
+    let _ = Command::new(notepad).arg(path).spawn();
 }
 
 /// Full path of this program file, as text.
