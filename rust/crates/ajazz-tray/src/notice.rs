@@ -25,3 +25,21 @@ pub fn notice_for(name: &str, event: Event) -> Option<Notice> {
         body,
     })
 }
+
+/// The notification for settings that could not be saved.
+///
+/// `keyboard_returns` is true when the user has just turned the AULA
+/// keyboard off but the file still says "on": that must be said
+/// clearly, because the keyboard would be read again after a restart.
+pub fn save_failed(keyboard_returns: bool) -> Notice {
+    let mut body = "The settings could not be saved. They work until the program is closed; \
+                    after a restart the earlier choices come back."
+        .to_owned();
+    if keyboard_returns {
+        body.push_str(" The AULA keyboard will then be read again: turn it off once more.");
+    }
+    Notice {
+        title: "AJAZZ Battery Tray".to_owned(),
+        body,
+    }
+}

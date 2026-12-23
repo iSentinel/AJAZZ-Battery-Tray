@@ -15,11 +15,12 @@ use ajazz_core::schedule::ALLOWED_INTERVALS;
 use ajazz_hid::system::SystemHid;
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::icon::{render, SIZE};
-use ajazz_tray::notice::{notice_for, Notice};
+use ajazz_tray::notice::{notice_for, save_failed, Notice};
+use ajazz_tray::request::{wait_for_settings, Request};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::view::{build_view, View};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 use tao::event::{Event, StartCause};
@@ -45,14 +46,6 @@ enum Message {
     Notify(Notice),
     /// The user picked a menu command.
     Menu(MenuEvent),
-}
-
-/// Requests from the menu to the worker thread.
-enum Request {
-    /// Read the battery now.
-    Refresh,
-    /// Use these settings from now on, then read now.
-    Apply(Settings),
 }
 
 /// Read the battery once. Returns what to show and the pop-ups to raise.
@@ -115,10 +108,11 @@ fn poll_forever(proxy: EventLoopProxy<Message>, requests: Receiver<Request>, sta
                 return;
             }
         }
-        match requests.recv_timeout(interval) {
-            Ok(Request::Apply(chosen)) => settings = chosen,
-            Ok(Request::Refresh) | Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+        // Requests that piled up during the reading are taken together;
+        // only the newest settings are used for the next reading.
+        match wait_for_settings(&requests, interval, settings) {
+            Some(newest) => settings = newest,
+            None => return,
         }
     }
 }
@@ -195,20 +189,12 @@ fn settings_path() -> Option<PathBuf> {
 
 /// Read the saved settings; defaults when there is no readable file.
 fn load_settings() -> Settings {
-    let text = settings_path().and_then(|path| std::fs::read_to_string(path).ok());
-    text.map_or_else(Settings::default, |text| Settings::parse(&text))
+    settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
 }
 
-/// Save the settings. A failure is ignored: the choice still works
-/// until the program is closed.
-fn save_settings(settings: Settings) {
-    let Some(path) = settings_path() else {
-        return;
-    };
-    if let Some(folder) = path.parent() {
-        let _ = std::fs::create_dir_all(folder);
-    }
-    let _ = std::fs::write(path, settings.to_text());
+/// Save the settings. Returns false when they could not be saved.
+fn save_settings(settings: Settings) -> bool {
+    settings_path().is_some_and(|path| settings.save(&path).is_ok())
 }
 
 /// What the main thread remembers between events.
@@ -221,6 +207,8 @@ struct Shell {
     settings: Settings,
     /// Sends menu requests to the worker thread.
     ask_worker: Sender<Request>,
+    /// The settings the file holds now (the last ones that were saved).
+    saved: Settings,
 }
 
 impl Shell {
@@ -264,7 +252,13 @@ impl Shell {
         // already flipped the mark of the clicked line by itself.
         self.shown = None;
         self.settings = chosen;
-        save_settings(chosen);
+        if save_settings(chosen) {
+            self.saved = chosen;
+        } else {
+            // Tell the user, above all when the file still says that the
+            // keyboard is on although it was just turned off.
+            notify(&save_failed(self.saved.aula_l99 && !chosen.aula_l99));
+        }
         let _ = self.ask_worker.send(Request::Apply(chosen));
     }
 }
@@ -286,6 +280,7 @@ pub fn run() {
         shown: None,
         settings,
         ask_worker,
+        saved: settings,
     };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
