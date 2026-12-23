@@ -1,6 +1,6 @@
 //! Real HID access through the `hidapi` library.
 
-use crate::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use crate::{check_endpoint, ApprovedOnly, FeatureDevice, HidBackend, HidError, InterfaceInfo};
 use hidapi::{HidApi, HidDevice};
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -16,7 +16,8 @@ fn system_error(error: hidapi::HidError) -> HidError {
 /// so they are used only to open a device and are never shown.
 pub struct SystemHid {
     api: RefCell<HidApi>,
-    paths: RefCell<Vec<CString>>,
+    /// Path and description of every interface of the latest listing.
+    listed: RefCell<Vec<(CString, InterfaceInfo)>>,
 }
 
 impl SystemHid {
@@ -25,7 +26,7 @@ impl SystemHid {
         let api = HidApi::new().map_err(system_error)?;
         Ok(Self {
             api: RefCell::new(api),
-            paths: RefCell::new(Vec::new()),
+            listed: RefCell::new(Vec::new()),
         })
     }
 }
@@ -34,11 +35,9 @@ impl HidBackend for SystemHid {
     fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError> {
         let mut api = self.api.borrow_mut();
         api.refresh_devices().map_err(system_error)?;
-        let mut paths = Vec::new();
-        let mut found = Vec::new();
+        let mut listed = Vec::new();
         for (position, device) in api.device_list().enumerate() {
-            paths.push(device.path().to_owned());
-            found.push(InterfaceInfo {
+            let info = InterfaceInfo {
                 position,
                 vendor_id: device.vendor_id(),
                 product_id: device.product_id(),
@@ -46,19 +45,25 @@ impl HidBackend for SystemHid {
                 usage: device.usage(),
                 interface_number: device.interface_number(),
                 product: device.product_string().map(str::to_owned),
-            });
+            };
+            listed.push((device.path().to_owned(), info));
         }
-        *self.paths.borrow_mut() = paths;
+        let found = listed.iter().map(|(_, info)| info.clone()).collect();
+        *self.listed.borrow_mut() = listed;
         Ok(found)
     }
 
+    /// Open a battery interface of the latest listing. Any other
+    /// interface is refused, and the returned device passes on only the
+    /// approved battery request.
     fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
-        let paths = self.paths.borrow();
-        let path = paths
+        let listed = self.listed.borrow();
+        let (path, info) = listed
             .get(position)
             .ok_or_else(|| HidError::System("interface is no longer listed".into()))?;
+        check_endpoint(info)?;
         let device = self.api.borrow().open_path(path).map_err(system_error)?;
-        Ok(Box::new(SystemDevice(device)))
+        Ok(Box::new(ApprovedOnly::new(SystemDevice(device))))
     }
 }
 

@@ -8,8 +8,13 @@
 //!    command interface and read the reply.
 //!
 //! Every outgoing report is checked with
-//! [`ajazz_protocol::apex_request::is_approved_request`] first, so no
-//! other command can reach a device through this crate. Serial numbers
+//! [`ajazz_protocol::apex_request::is_approved_request`] twice: in
+//! [`query_battery`], and again at the last step before the operating
+//! system by [`ApprovedOnly`], which wraps every device the real backend
+//! hands out. The real backend also refuses to open anything that is not
+//! a battery interface ([`check_endpoint`]). So no other command can
+//! reach a device through this crate, even by calling the device
+//! directly. Serial numbers
 //! and device paths are never returned to callers.
 //!
 //! The battery logic ([`query_battery`]) works on the small
@@ -86,6 +91,8 @@ impl InterfaceInfo {
 pub enum HidError {
     /// The report is not the approved battery request; nothing was sent.
     NotApproved,
+    /// The interface is not a supported battery interface; not opened.
+    UnsupportedEndpoint,
     /// The operating system or the device reported an error.
     System(String),
 }
@@ -94,6 +101,9 @@ impl fmt::Display for HidError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotApproved => f.write_str("request is not approved; nothing was sent"),
+            Self::UnsupportedEndpoint => {
+                f.write_str("not a supported battery interface; it was not opened")
+            }
             Self::System(message) => write!(f, "HID error: {message}"),
         }
     }
@@ -116,6 +126,45 @@ pub trait HidBackend {
     fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError>;
     /// Open the interface at `position` of the latest listing.
     fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError>;
+}
+
+/// Allow opening only a supported battery interface.
+///
+/// The real backend calls this before it opens anything, so keyboards,
+/// other vendors' devices and the other interfaces of a dock can never
+/// be opened through this crate.
+pub fn check_endpoint(info: &InterfaceInfo) -> Result<(), HidError> {
+    if info.is_battery_endpoint() {
+        Ok(())
+    } else {
+        Err(HidError::UnsupportedEndpoint)
+    }
+}
+
+/// A device wrapper that lets only the approved battery request through.
+///
+/// It sits directly in front of the operating system calls, so the rule
+/// holds for every caller, not only for [`query_battery`].
+pub struct ApprovedOnly<D>(D);
+
+impl<D> ApprovedOnly<D> {
+    /// Wrap a device.
+    pub fn new(device: D) -> Self {
+        Self(device)
+    }
+}
+
+impl<D: FeatureDevice> FeatureDevice for ApprovedOnly<D> {
+    fn send_feature(&mut self, report: &[u8]) -> Result<(), HidError> {
+        if !is_approved_request(report) {
+            return Err(HidError::NotApproved);
+        }
+        self.0.send_feature(report)
+    }
+
+    fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
+        self.0.get_feature(report_id, length)
+    }
 }
 
 /// What happened when one reply was read.
