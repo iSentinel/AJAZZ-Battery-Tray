@@ -11,7 +11,7 @@
 //!
 //! The rules are a direct copy of the Windows parser
 //! (`src/AjazzBatteryTray/BatteryReportParser.cs`), which is the accepted
-//! reference for fixture corpus version 1. The crate never talks to a
+//! reference for fixture corpus version 2. The crate never talks to a
 //! device and never sends anything; it only reads a byte slice.
 //!
 //! The Windows parser also accepts some full-length replies that look like
