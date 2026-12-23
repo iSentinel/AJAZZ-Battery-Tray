@@ -35,10 +35,16 @@ and not tried on a real desktop yet. Please report what you see.
   the file. No administrator rights are needed.
 - Sets the clock on the dock screen to this computer's local time:
   "Sync dock time now" does it once, "Auto-sync dock clock (5 min)"
-  does it when a dock is plugged in and then every five minutes. The
+  does it for every dock when it is turned on, for a dock that is
+  plugged in later, and then for each dock every five minutes. The
   automatic update is off by default, because it is the only thing
-  here that changes the dock. The dock gives no confirmation, so look
-  at its screen. Close the official AJAZZ program first.
+  here that changes the dock. After "Sync dock time now" a line at the
+  top of the menu (and a notification on Windows) says how many docks
+  took the time and how many did not. The dock itself gives no
+  confirmation, so look at its screen. Close the official AJAZZ
+  program first. If the settings cannot be saved after the automatic
+  update was turned off, a warning says that it comes back after a
+  restart.
 - Shows the mouse charge on the dock screen ("Charge on the dock
   screen" in the menu): "At 25% and below" puts the number (red below
   10 %, yellow otherwise) in place of the dock's clock while the charge
@@ -48,7 +54,9 @@ and not tried on a real desktop yet. Please report what you see.
   only when it changes, because the dock shows a short progress bar
   each time; going back to the clock takes the dock about nine
   seconds. Choose "Off" before closing the program if you want the
-  clock back: closing alone leaves the last number on the dock.
+  clock back: closing alone leaves the last number on the dock. If
+  the settings cannot be saved after "Off" was chosen, a warning says
+  that the charge is shown again after a restart.
 - Remembers the keyboard switch, the dock clock switch, the dock screen
   choice, the interval,
   the notification levels and the language in

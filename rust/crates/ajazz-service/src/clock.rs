@@ -2,7 +2,7 @@
 
 use ajazz_hid::dock_clock::{is_clock_endpoint, sync_clock};
 use ajazz_hid::{HidBackend, HidError};
-use ajazz_protocol::dock_clock::ClockTime;
+pub use ajazz_protocol::dock_clock::ClockTime;
 use chrono::{Datelike, Local, Timelike};
 
 /// What one "set the clock" round did.
@@ -31,6 +31,17 @@ pub fn local_now() -> Option<ClockTime> {
     })
 }
 
+/// Send the clock message with `time` to the dock at `position` of the
+/// latest listing.
+pub fn sync_dock_clock(
+    backend: &dyn HidBackend,
+    position: usize,
+    time: ClockTime,
+) -> Result<(), HidError> {
+    let mut device = backend.open_clock(position)?;
+    sync_clock(device.as_mut(), time)
+}
+
 /// Send the clock message with `time` to every plugged-in dock.
 ///
 /// Returns an error only when the device list cannot be read. A dock
@@ -41,9 +52,7 @@ pub fn sync_dock_clocks(backend: &dyn HidBackend, time: ClockTime) -> Result<Clo
     let mut result = ClockSync::default();
     for info in interfaces.iter().filter(|info| is_clock_endpoint(info)) {
         result.docks += 1;
-        let sent = backend
-            .open_clock(info.position)
-            .and_then(|mut device| sync_clock(device.as_mut(), time));
+        let sent = sync_dock_clock(backend, info.position, time);
         result.sent += usize::from(sent.is_ok());
     }
     Ok(result)

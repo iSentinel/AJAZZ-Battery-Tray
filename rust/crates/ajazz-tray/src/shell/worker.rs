@@ -3,13 +3,14 @@
 use super::{language_of, Message};
 use ajazz_core::schedule::ClockSchedule;
 use ajazz_hid::system::SystemHid;
-use ajazz_service::clock::{local_now, sync_dock_clocks};
-use ajazz_service::screen::ScreenKeeper;
+use ajazz_hid::DeviceId;
+use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
+use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::notice::{clock_result, notice_for, Notice};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
-use ajazz_tray::texts::Language;
+use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{build_view, View};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
@@ -56,15 +57,6 @@ fn read_view(
     }
 }
 
-/// Send this computer's local time to every dock. Returns true when
-/// at least one dock took the message.
-fn send_clock(hid: &Option<SystemHid>) -> bool {
-    let (Some(backend), Some(time)) = (hid.as_ref(), local_now()) else {
-        return false;
-    };
-    sync_dock_clocks(backend, time).is_ok_and(|result| result.sent > 0)
-}
-
 /// What the worker thread keeps between readings.
 struct Worker {
     service: Service,
@@ -72,21 +64,67 @@ struct Worker {
     hid: Option<SystemHid>,
     /// Remembers what was put on each dock screen.
     screens: ScreenKeeper,
-    /// Decides when the dock clock is set again by itself.
-    clock: ClockSchedule,
+    /// Decides which dock clocks are set again by themselves.
+    clock: ClockSchedule<DeviceId>,
     /// Start of the steady time the clock schedule counts from.
     started: Instant,
+    /// Result of the latest "set the dock clock now", shown as a menu
+    /// line so it is visible where the system has no notifications.
+    clock_note: Option<String>,
 }
 
 impl Worker {
-    /// Read the battery once and return the messages for the main
-    /// thread: the new view and the pop-ups.
-    fn read(&mut self, settings: Settings) -> Vec<Message> {
+    /// Read the battery once. Returns what to show and the pop-ups.
+    fn read(&mut self, settings: Settings) -> (View, Vec<Notice>) {
         self.service.set_aula_l99(settings.aula_l99);
         self.service.set_thresholds(settings.alerts);
+        read_view(&mut self.service, &mut self.hid, language_of(settings))
+    }
+
+    /// Send the local time `time` to each of `docks`. Returns how many
+    /// took it. Every dock counts as tried, even when sending failed.
+    fn send_time(&mut self, docks: &[DockLevel], time: Option<ClockTime>, now_ms: u64) -> usize {
+        let mut sent = 0;
+        for dock in docks {
+            self.clock.record_attempt(dock.identity, now_ms);
+            if let (Some(backend), Some(time)) = (self.hid.as_ref(), time) {
+                let result = sync_dock_clock(backend, dock.position, time);
+                sent += usize::from(result.is_ok());
+            }
+        }
+        sent
+    }
+
+    /// Set the dock clocks: all of them when the user asked (`asked`),
+    /// otherwise those the automatic update says are due. Only an update
+    /// the user asked for is answered: with a pop-up and a menu line.
+    fn set_clock(&mut self, settings: Settings, asked: bool) -> Option<Notice> {
+        let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let present = self.service.dock_levels().to_vec();
+        let identities: Vec<DeviceId> = present.iter().map(|dock| dock.identity).collect();
+        let due = self.clock.due(now_ms, settings.dock_clock, &identities);
+        let is_target = |dock: &DockLevel| asked || due.contains(&dock.identity);
+        let targets: Vec<DockLevel> = present.into_iter().filter(is_target).collect();
+        let time = local_now();
+        let sent = self.send_time(&targets, time, now_ms);
+        if !asked {
+            return None;
+        }
         let language = language_of(settings);
-        let (view, notices) = read_view(&mut self.service, &mut self.hid, language);
-        self.update_screens(settings);
+        let notice = clock_result(targets.len(), sent, language);
+        let (hour, minute) = time.map_or((0, 0), |time| (time.hour, time.minute));
+        let label = text(language, Text::ClockNote);
+        self.clock_note = Some(format!("{label} {hour:02}:{minute:02}: {}", notice.body));
+        Some(notice)
+    }
+
+    /// One round: read the battery, update the dock screens, set
+    /// the dock clocks if needed, and return the messages for the main thread.
+    fn round(&mut self, wake: Wake) -> Vec<Message> {
+        let (mut view, mut notices) = self.read(wake.settings);
+        self.update_screens(wake.settings);
+        notices.extend(self.set_clock(wake.settings, wake.sync_clock));
+        view.lines.extend(self.clock_note.clone());
         let mut messages = vec![Message::Update(view)];
         messages.extend(notices.into_iter().map(Message::Notify));
         messages
@@ -101,23 +139,6 @@ impl Worker {
             self.screens
                 .update(backend, docks, settings.dock_screen, wait);
         }
-    }
-
-    /// Set the dock clock when the user asked (`asked`) or when the
-    /// automatic update is on and due. Only an update the user asked for
-    /// is answered with a pop-up.
-    fn set_clock(&mut self, settings: Settings, asked: bool) -> Option<Message> {
-        let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let dock_present = self.service.docks_present() > 0;
-        let due = self
-            .clock
-            .should_attempt(now_ms, settings.dock_clock, dock_present);
-        if !asked && !due {
-            return None;
-        }
-        self.clock.record_attempt(now_ms);
-        let sent = send_clock(&self.hid);
-        asked.then(|| Message::Notify(clock_result(sent, language_of(settings))))
     }
 }
 
@@ -134,15 +155,14 @@ pub(crate) fn poll_forever(
         screens: ScreenKeeper::default(),
         clock: ClockSchedule::default(),
         started: Instant::now(),
+        clock_note: None,
     };
     let mut wake = Wake {
         settings: start,
         sync_clock: false,
     };
     loop {
-        let mut messages = worker.read(wake.settings);
-        messages.extend(worker.set_clock(wake.settings, wake.sync_clock));
-        for message in messages {
+        for message in worker.round(wake) {
             if proxy.send_event(message).is_err() {
                 return;
             }

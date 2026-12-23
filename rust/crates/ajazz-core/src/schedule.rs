@@ -3,7 +3,7 @@
 //! The caller supplies a steadily increasing time in milliseconds (a
 //! monotonic clock), so changes to the wall clock cannot cause bursts.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Poll intervals the user may choose, in seconds.
 pub const ALLOWED_INTERVALS: [u32; 4] = [15, 30, 60, 120];
@@ -65,38 +65,58 @@ impl PollSchedule {
 /// as in the Windows app.
 pub const CLOCK_SYNC_INTERVAL_MS: u64 = 5 * 60 * 1000;
 
-/// Decides when the dock clock should be set again: when a dock is
-/// plugged in, and then every five minutes. Never more often, so the
+/// Decides which docks should get the time now: a dock that was just
+/// plugged in, every dock right after the automatic update is turned
+/// on, and then each dock every five minutes. Never more often, so a
 /// dock is not written to over and over.
-#[derive(Debug, Clone, Default)]
-pub struct ClockSchedule {
-    last_attempt: Option<u64>,
-    dock_was_present: bool,
+///
+/// Every dock is followed on its own (`K` tells docks apart), so a dock
+/// added next to one that is already plugged in still gets its first
+/// update at once.
+#[derive(Debug, Clone)]
+pub struct ClockSchedule<K> {
+    last_attempt: BTreeMap<K, u64>,
+    was_enabled: bool,
 }
 
-impl ClockSchedule {
-    /// True when the clock should be set now. Call it after every poll
-    /// with the same steadily increasing time as [`PollSchedule`].
-    ///
-    /// Nothing is due while no dock is plugged in or while the automatic
-    /// update is turned off. A dock that was just plugged in is due at
-    /// once. If time went backwards, the update is due.
-    pub fn should_attempt(&mut self, now_ms: u64, enabled: bool, dock_present: bool) -> bool {
-        if !dock_present {
-            self.dock_was_present = false;
-            return false;
+impl<K> Default for ClockSchedule<K> {
+    fn default() -> Self {
+        Self {
+            last_attempt: BTreeMap::new(),
+            was_enabled: false,
         }
-        let just_connected = !self.dock_was_present;
-        self.dock_was_present = true;
-        let interval_passed = self
-            .last_attempt
-            .is_none_or(|last| now_ms < last || now_ms - last >= CLOCK_SYNC_INTERVAL_MS);
-        enabled && (just_connected || interval_passed)
+    }
+}
+
+impl<K: Ord + Copy> ClockSchedule<K> {
+    /// The docks out of `present` whose clock should be set now. Call it
+    /// after every poll with the same steadily increasing time as
+    /// [`PollSchedule`].
+    ///
+    /// Nothing is due while the automatic update is turned off. A dock
+    /// that is not plugged in is forgotten, so it is due at once when it
+    /// comes back. If time went backwards, the update is due.
+    pub fn due(&mut self, now_ms: u64, enabled: bool, present: &[K]) -> Vec<K> {
+        self.last_attempt.retain(|dock, _| present.contains(dock));
+        let just_enabled = enabled && !self.was_enabled;
+        self.was_enabled = enabled;
+        if !enabled {
+            return Vec::new();
+        }
+        let interval_passed = |dock: &K| {
+            let last = self.last_attempt.get(dock);
+            last.is_none_or(|last| now_ms < *last || now_ms - last >= CLOCK_SYNC_INTERVAL_MS)
+        };
+        let docks = present.iter().copied();
+        docks
+            .filter(|dock| just_enabled || interval_passed(dock))
+            .collect()
     }
 
-    /// Record that the clock message was sent at `now_ms`, even if
-    /// sending failed, so a broken dock is not retried at every poll.
-    pub fn record_attempt(&mut self, now_ms: u64) {
-        self.last_attempt = Some(now_ms);
+    /// Record that the clock message was sent to `dock` at `now_ms`,
+    /// even if sending failed, so a broken dock is not retried at every
+    /// poll.
+    pub fn record_attempt(&mut self, dock: K, now_ms: u64) {
+        self.last_attempt.insert(dock, now_ms);
     }
 }

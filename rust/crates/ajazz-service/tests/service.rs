@@ -301,10 +301,10 @@ fn docks_with_a_screen_clock_are_counted() {
     let hid = system(2);
     hid.keyboard.set(Some(Some(57)));
     let mut service = Service::new();
-    assert_eq!(service.docks_present(), 0);
+    assert_eq!(service.dock_levels().len(), 0);
     service.poll(&hid, &|_| {}).unwrap();
-    assert_eq!(service.docks_present(), 2);
+    assert_eq!(service.dock_levels().len(), 2);
     hid.plug(&[]);
     service.poll(&hid, &|_| {}).unwrap();
-    assert_eq!(service.docks_present(), 0);
+    assert_eq!(service.dock_levels().len(), 0);
 }

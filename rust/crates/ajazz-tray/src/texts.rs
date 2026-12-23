@@ -53,7 +53,8 @@ impl Language {
     }
 }
 
-/// A text of the tray. Some contain `{percent}` or `{seconds}`; fill
+/// A text of the tray. Some contain `{percent}`, `{seconds}` or
+/// `{count}`; fill
 /// those in with [`with_number`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Text {
@@ -75,10 +76,19 @@ pub enum Text {
     LowBattery,
     /// Notification: a working receiver was unplugged.
     ReceiverDisconnected,
-    /// Notification: the time was sent to the dock.
+    /// Clock result: how many docks took the time; has `{count}`.
     ClockSent,
-    /// Notification: the time could not be sent to a dock.
-    ClockNotSent,
+    /// Clock result: how many docks did not take it; has `{count}`.
+    ClockMissed,
+    /// Clock result: no dock is plugged in.
+    ClockNoDock,
+    /// Start of the clock result line in the menu.
+    ClockNote,
+    /// Added when the dock clock would be set again after a restart.
+    ClockReturns,
+    /// Added when the charge would be shown on the dock screen again
+    /// after a restart.
+    ScreenReturns,
     /// Notification: the settings file could not be written.
     SaveFailed,
     /// Added to it when the keyboard would be read again after a restart.
@@ -155,6 +165,30 @@ fn state_texts(text: Text) -> Translations {
     }
 }
 
+/// Texts about the result of "set the dock clock now". Other texts give
+/// empty strings here.
+fn clock_texts(text: Text) -> Translations {
+    match text {
+        Text::ClockSent => (
+            "Docks that took the time: {count}. Check the clock on the screen.",
+            "Доков, принявших время: {count}. Проверьте часы на экране.",
+            "Доків, що прийняли час: {count}. Перевірте годинник на екрані.",
+        ),
+        Text::ClockMissed => (
+            "Docks that did not take the time: {count}.",
+            "Доков, не принявших время: {count}.",
+            "Доків, що не прийняли час: {count}.",
+        ),
+        Text::ClockNoDock => (
+            "No dock found; the time was not sent.",
+            "Док не найден, время не отправлено.",
+            "Док не знайдено, час не надіслано.",
+        ),
+        Text::ClockNote => ("Dock clock", "Часы дока", "Годинник дока"),
+        _ => ("", "", ""),
+    }
+}
+
 /// Texts of the notifications. Other texts give empty strings here.
 fn notice_texts(text: Text) -> Translations {
     match text {
@@ -168,15 +202,15 @@ fn notice_texts(text: Text) -> Translations {
             "Приёмник отключён.",
             "Приймач відключено.",
         ),
-        Text::ClockSent => (
-            "The time was sent to the dock. Check the clock on its screen.",
-            "Время отправлено на док. Проверьте часы на его экране.",
-            "Час надіслано на док. Перевірте годинник на його екрані.",
+        Text::ClockReturns => (
+            "The dock clock will then be set by itself again: turn that off once more.",
+            "Часы дока тогда снова будут выставляться сами: выключите это ещё раз.",
+            "Годинник дока тоді знову виставлятиметься сам: вимкніть це ще раз.",
         ),
-        Text::ClockNotSent => (
-            "The time could not be sent: no dock found, or it did not take the message.",
-            "Не удалось отправить время: док не найден или не принял сообщение.",
-            "Не вдалося надіслати час: док не знайдено або він не прийняв повідомлення.",
+        Text::ScreenReturns => (
+            "The charge will then be shown on the dock screen again: turn that off once more.",
+            "Заряд тогда снова будет показываться на экране дока: выключите это ещё раз.",
+            "Заряд тоді знову показуватиметься на екрані дока: вимкніть це ще раз.",
         ),
         Text::SaveFailed => (
             "The settings could not be saved. They work until the program is closed; \
@@ -269,10 +303,13 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::LastKnown
         | Text::NoValueYet
         | Text::Unplugged => state_texts(text),
+        Text::ClockSent | Text::ClockMissed | Text::ClockNoDock | Text::ClockNote => {
+            clock_texts(text)
+        }
         Text::LowBattery
         | Text::ReceiverDisconnected
-        | Text::ClockSent
-        | Text::ClockNotSent
+        | Text::ClockReturns
+        | Text::ScreenReturns
         | Text::SaveFailed
         | Text::KeyboardReturns
         | Text::ProgramName => notice_texts(text),
@@ -304,4 +341,5 @@ pub fn with_number(language: Language, key: Text, number: u32) -> String {
     template
         .replace("{percent}", &number)
         .replace("{seconds}", &number)
+        .replace("{count}", &number)
 }

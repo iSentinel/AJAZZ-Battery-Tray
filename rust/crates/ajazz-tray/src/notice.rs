@@ -1,7 +1,9 @@
 //! Texts of the pop-up notifications.
 
+use crate::settings::Settings;
 use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::Event;
+use ajazz_core::screen::ScreenMode;
 
 /// One pop-up notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,16 +29,44 @@ pub fn notice_for(name: &str, event: Event, language: Language) -> Option<Notice
     })
 }
 
-/// The notification for settings that could not be saved.
-///
-/// `keyboard_returns` is true when the user has just turned the AULA
-/// keyboard off but the file still says "on": that must be said
-/// clearly, because the keyboard would be read again after a restart.
-pub fn save_failed(keyboard_returns: bool, language: Language) -> Notice {
+/// Switches that the settings file still holds as "on" although the
+/// user has just turned them off. After a failed save they would come
+/// back on after a restart, and each of them makes the program talk to
+/// a device, so the user must be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ComesBack {
+    /// Reading of the AULA L99 keyboard.
+    pub keyboard: bool,
+    /// The automatic update of the dock clock.
+    pub dock_clock: bool,
+    /// Showing the charge on the dock screen.
+    pub dock_screen: bool,
+}
+
+impl ComesBack {
+    /// Compare what the file holds (`saved`) with what was just chosen.
+    pub fn after(saved: Settings, chosen: Settings) -> Self {
+        Self {
+            keyboard: saved.aula_l99 && !chosen.aula_l99,
+            dock_clock: saved.dock_clock && !chosen.dock_clock,
+            dock_screen: saved.dock_screen != ScreenMode::Off
+                && chosen.dock_screen == ScreenMode::Off,
+        }
+    }
+}
+
+/// The notification for settings that could not be saved, with a clear
+/// warning for every switch in `comes_back`.
+pub fn save_failed(comes_back: ComesBack, language: Language) -> Notice {
     let mut body = text(language, Text::SaveFailed).to_owned();
-    if keyboard_returns {
+    let warnings = [
+        (comes_back.keyboard, Text::KeyboardReturns),
+        (comes_back.dock_clock, Text::ClockReturns),
+        (comes_back.dock_screen, Text::ScreenReturns),
+    ];
+    for (_, warning) in warnings.into_iter().filter(|(needed, _)| *needed) {
         body.push(' ');
-        body.push_str(text(language, Text::KeyboardReturns));
+        body.push_str(text(language, warning));
     }
     Notice {
         title: text(language, Text::ProgramName).to_owned(),
@@ -44,16 +74,26 @@ pub fn save_failed(keyboard_returns: bool, language: Language) -> Notice {
     }
 }
 
-/// The notification after the user asked to set the dock clock now.
-/// `sent` is false when no dock took the message.
-pub fn clock_result(sent: bool, language: Language) -> Notice {
-    let body = if sent {
-        Text::ClockSent
+/// The result of "set the dock clock now": how many of the `docks`
+/// plugged in took the time (`sent`). Docks that did not take it are
+/// named with their own count, so a partial failure is not hidden.
+pub fn clock_result(docks: usize, sent: usize, language: Language) -> Notice {
+    let count = |number: usize| u32::try_from(number).unwrap_or(u32::MAX);
+    let mut body = if docks == 0 {
+        text(language, Text::ClockNoDock).to_owned()
     } else {
-        Text::ClockNotSent
+        with_number(language, Text::ClockSent, count(sent))
     };
+    if sent < docks {
+        body.push(' ');
+        body.push_str(&with_number(
+            language,
+            Text::ClockMissed,
+            count(docks - sent),
+        ));
+    }
     Notice {
         title: text(language, Text::ProgramName).to_owned(),
-        body: text(language, body).to_owned(),
+        body,
     }
 }

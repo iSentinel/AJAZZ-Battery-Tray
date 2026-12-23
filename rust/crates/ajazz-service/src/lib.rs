@@ -142,14 +142,8 @@ impl Service {
         Self::default()
     }
 
-    /// How many docks with a screen clock the latest successful poll
-    /// saw plugged in.
-    pub fn docks_present(&self) -> usize {
-        self.docks.len()
-    }
-
-    /// Every dock the latest successful poll saw, with the charge it
-    /// just read (for [`screen::ScreenKeeper`]).
+    /// Every dock with a screen that the latest successful poll saw
+    /// plugged in, with the charge it just read.
     pub fn dock_levels(&self) -> &[DockLevel] {
         &self.docks
     }
