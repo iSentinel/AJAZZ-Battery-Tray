@@ -1,4 +1,5 @@
-//! HID access for the AJAZZ APEX dock.
+//! HID access for the AJAZZ APEX dock (and, in [`aula_l99`], the AULA
+//! L99 keyboard dongle).
 //!
 //! This crate is the only place that touches hardware. It can do two
 //! things:
@@ -19,10 +20,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod aula_l99;
 pub mod system;
 
 use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
 use ajazz_protocol::{decode_feature_report, BatteryReading, Rejection};
+use aula_l99::ReportDevice;
 use std::fmt;
 use std::time::Duration;
 
@@ -116,6 +119,14 @@ pub trait HidBackend {
     fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError>;
     /// Open the interface at `position` of the latest listing.
     fn open(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError>;
+    /// Open the interface at `position` for input and output reports
+    /// (used only for the AULA L99 dongle).
+    fn open_reports(&self, position: usize) -> Result<Box<dyn ReportDevice>, HidError> {
+        let _ = position;
+        Err(HidError::System(
+            "input and output reports are not available here".into(),
+        ))
+    }
 }
 
 /// What happened when one reply was read.

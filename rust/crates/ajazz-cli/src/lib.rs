@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod aula;
 pub mod device;
 pub mod watch;
 
@@ -52,7 +53,7 @@ ajazz - battery reader and reply decoder for AJAZZ APEX / AULA devices
 
 USAGE:
     ajazz list [--all]
-    ajazz battery [--verbose]
+    ajazz battery [--verbose] [--aula-l99]
     ajazz watch [--interval SECONDS] [--count N]
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
@@ -66,6 +67,9 @@ DEVICE COMMANDS (need a connected dock or mouse):
                (3151:4026) for the battery level. Sends only the battery
                status request that the tray apps send; changes no setting.
                With --verbose, also show each reply (first 12 bytes).
+               With --aula-l99, also ask an AULA L99 keyboard dongle
+               (05AC:024F, interface 3). Use it only with an L99: other
+               AULA keyboards share these IDs and were not tested.
     watch      Keep reading the battery and print a line only when
                something changes: new level, mouse asleep (last known
                value), receiver unplugged, low battery below 50/25/10 %.
@@ -97,6 +101,7 @@ Serial numbers and device paths are never printed.
 EXAMPLES:
     ajazz list
     ajazz battery --verbose
+    ajazz battery --aula-l99 --verbose
     ajazz watch --interval 60
     ajazz decode --device apex 05 00 00 49
     ajazz replay --device aula-l99 saved-replies.txt
