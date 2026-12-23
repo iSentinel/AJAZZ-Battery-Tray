@@ -146,6 +146,10 @@ impl Shell {
             }
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
+            Some(Choice::ToggleAlert(limit)) => {
+                let enabled = chosen.alerts.is_enabled(limit);
+                chosen.alerts = chosen.alerts.with(limit, !enabled);
+            }
             Some(Choice::Language(language)) => chosen.language = language,
             Some(Choice::ToggleStartWithWindows) => {
                 let now = system::starts_at_sign_in().unwrap_or(false);

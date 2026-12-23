@@ -122,6 +122,12 @@ impl Service {
         Self::default()
     }
 
+    /// Choose which low battery levels (50, 25, 10 %) raise an alert.
+    /// It applies from the next poll on, for every device.
+    pub fn set_thresholds(&mut self, thresholds: Thresholds) {
+        self.thresholds = thresholds;
+    }
+
     /// Turn polling of the AULA L99 keyboard dongle on or off. Turning
     /// it off forgets the keyboard, so it is not reported as unplugged.
     pub fn set_aula_l99(&mut self, enabled: bool) {

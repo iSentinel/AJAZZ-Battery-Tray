@@ -23,14 +23,29 @@ impl Default for Thresholds {
 }
 
 impl Thresholds {
+    /// The levels a user can turn on or off, highest first.
+    pub const LIMITS: [u8; 3] = [50, 25, 10];
+
     /// True when alerts for the level `limit` (10, 25 or 50) are on.
-    fn is_enabled(&self, limit: u8) -> bool {
+    pub fn is_enabled(&self, limit: u8) -> bool {
         match limit {
             10 => self.below_10,
             25 => self.below_25,
             50 => self.below_50,
             _ => false,
         }
+    }
+
+    /// The same choices with the level `limit` (10, 25 or 50) turned on
+    /// or off. Any other number changes nothing.
+    pub fn with(mut self, limit: u8, enabled: bool) -> Self {
+        match limit {
+            10 => self.below_10 = enabled,
+            25 => self.below_25 = enabled,
+            50 => self.below_50 = enabled,
+            _ => {}
+        }
+        self
     }
 }
 
