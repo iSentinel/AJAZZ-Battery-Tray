@@ -99,6 +99,14 @@ signed.
 If the icon shows `--` although the mouse works, run
 `ajazz.exe battery --verbose` from the same folder and send the output.
 
+## Program icon
+
+`ajazz-tray.exe` carries its own icon (a white battery on green), shown
+in Explorer and the task manager. It is stored in
+`assets/ajazz-tray.ico` and drawn by `assets/make_icon.py`
+(`python make_icon.py --help`). The number in the tray is a different
+picture, drawn by the program while it runs.
+
 ## Build it yourself
 
 From the `rust/` folder on Windows (Rust from <https://rustup.rs>):

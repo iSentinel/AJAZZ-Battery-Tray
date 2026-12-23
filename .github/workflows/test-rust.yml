@@ -83,6 +83,12 @@ jobs:
         run: |
           cargo clippy -p ajazz-tray --all-targets --locked -- -D warnings
           cargo build -p ajazz-tray --release --locked
+      # The build only warns when the icon cannot be added, so look for
+      # the description text that is stored together with the icon.
+      - name: Check the Windows tray file carries its icon and description
+        if: runner.os == 'Windows'
+        run: |
+          python -c "import sys; data = open('target/release/ajazz-tray.exe', 'rb').read(); sys.exit(0 if 'FileDescription'.encode('utf-16le') in data else 'no icon resource in ajazz-tray.exe')"
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |
