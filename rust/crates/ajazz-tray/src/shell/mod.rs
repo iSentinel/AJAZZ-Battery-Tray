@@ -151,6 +151,7 @@ impl Shell {
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
+            Some(Choice::Screen(mode)) => chosen.dock_screen = mode,
             Some(Choice::ToggleAlert(limit)) => {
                 let enabled = chosen.alerts.is_enabled(limit);
                 chosen.alerts = chosen.alerts.with(limit, !enabled);

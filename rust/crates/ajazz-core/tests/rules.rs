@@ -4,6 +4,7 @@
 use ajazz_core::alerts::{DisconnectAlert, LowBatteryAlert, Thresholds};
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
 use ajazz_core::schedule::{normalize_interval, ClockSchedule, PollSchedule};
+use ajazz_core::screen::{screen_action, ScreenAction, ScreenMode};
 
 const ALL: Thresholds = Thresholds {
     below_50: true,
@@ -307,4 +308,47 @@ fn dock_clock_is_set_on_plug_in_and_then_every_five_minutes() {
     schedule.record_attempt(7 * minute);
     // Time went backwards: due.
     assert!(schedule.should_attempt(minute, true, true));
+}
+
+#[test]
+fn low_mode_shows_the_charge_only_at_25_and_below() {
+    use ScreenAction::{Nothing, Show, ShowClock};
+    let low = ScreenMode::Low;
+    assert_eq!(screen_action(low, Some(26), None), Nothing);
+    assert_eq!(screen_action(low, Some(25), None), Show(25));
+    // The same number is not sent again; a new one is.
+    assert_eq!(screen_action(low, Some(25), Some(25)), Nothing);
+    assert_eq!(screen_action(low, Some(24), Some(25)), Show(24));
+    // Charged again: back to the dock's clock, once.
+    assert_eq!(screen_action(low, Some(26), Some(24)), ShowClock);
+    assert_eq!(screen_action(low, Some(26), None), Nothing);
+}
+
+#[test]
+fn always_mode_shows_every_new_value_and_off_brings_the_clock_back() {
+    use ScreenAction::{Nothing, Show, ShowClock};
+    assert_eq!(screen_action(ScreenMode::Always, Some(80), None), Show(80));
+    assert_eq!(
+        screen_action(ScreenMode::Always, Some(80), Some(80)),
+        Nothing
+    );
+    assert_eq!(
+        screen_action(ScreenMode::Always, Some(79), Some(80)),
+        Show(79)
+    );
+    assert_eq!(
+        screen_action(ScreenMode::Off, Some(79), Some(80)),
+        ShowClock
+    );
+    assert_eq!(screen_action(ScreenMode::Off, None, Some(80)), ShowClock);
+    assert_eq!(screen_action(ScreenMode::Off, Some(5), None), Nothing);
+    assert_eq!(ScreenMode::default(), ScreenMode::Off);
+}
+
+#[test]
+fn without_a_fresh_value_the_screen_is_left_alone() {
+    for mode in [ScreenMode::Low, ScreenMode::Always] {
+        assert_eq!(screen_action(mode, None, None), ScreenAction::Nothing);
+        assert_eq!(screen_action(mode, None, Some(20)), ScreenAction::Nothing);
+    }
 }

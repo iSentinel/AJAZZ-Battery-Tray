@@ -1,0 +1,133 @@
+//! Tests for keeping the dock screen in step with the charge, with a
+//! fake dock that records what it is sent.
+
+use ajazz_core::screen::ScreenMode;
+use ajazz_hid::dock_screen::ScreenOnly;
+use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
+use ajazz_protocol::dock_screen::{charge_picture, show_clock_request, Width};
+use ajazz_service::screen::{DockLevel, ScreenKeeper};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// What the fake dock shares with the test.
+#[derive(Default)]
+struct Wire {
+    /// Every report that reached the dock.
+    sent: RefCell<Vec<Vec<u8>>>,
+    /// When true, the dock does not confirm anything.
+    silent: Cell<bool>,
+}
+
+/// A fake dock that confirms the last message like the real one.
+struct FakeDock(Rc<Wire>);
+
+impl FeatureDevice for FakeDock {
+    fn send_feature(&mut self, report: &[u8]) -> Result<(), HidError> {
+        self.0.sent.borrow_mut().push(report.to_vec());
+        Ok(())
+    }
+
+    fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
+        let mut reply = vec![0u8; length];
+        reply[0] = report_id;
+        let last = self.0.sent.borrow().last().cloned().unwrap_or_default();
+        if !self.0.silent.get() && report_id == 0 {
+            reply[1] = last[1];
+            reply[2] = 1;
+        }
+        Ok(reply)
+    }
+}
+
+/// Fake HID system with one dock; uses the real "screen messages only"
+/// wrapper, as the real system does.
+struct FakeHid(Rc<Wire>);
+
+impl HidBackend for FakeHid {
+    fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError> {
+        Ok(Vec::new())
+    }
+
+    fn open(&self, _position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        panic!("the screen must not use the battery device");
+    }
+
+    fn open_screen(&self, _position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        Ok(Box::new(ScreenOnly::new(FakeDock(self.0.clone()))))
+    }
+}
+
+/// The dock with the given fresh charge.
+fn dock(fresh: Option<u8>) -> DockLevel {
+    DockLevel {
+        identity: DeviceId::of(b"dock"),
+        position: 0,
+        fresh,
+    }
+}
+
+/// One reading: update the keeper and return what was sent because of it.
+fn reading(
+    keeper: &mut ScreenKeeper,
+    wire: &Rc<Wire>,
+    fresh: Option<u8>,
+    mode: ScreenMode,
+) -> Vec<Vec<u8>> {
+    let hid = FakeHid(wire.clone());
+    keeper.update(&hid, &[dock(fresh)], mode, &|_| {});
+    wire.sent.borrow_mut().drain(..).collect()
+}
+
+#[test]
+fn a_low_charge_is_shown_once_and_the_clock_comes_back_after_charging() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    let low = ScreenMode::Low;
+    assert!(reading(&mut keeper, &wire, Some(40), low).is_empty());
+    let sent = reading(&mut keeper, &wire, Some(25), low);
+    assert_eq!(sent, charge_picture(25, Width::Narrow).unwrap());
+    assert!(reading(&mut keeper, &wire, Some(25), low).is_empty());
+    // Asleep: nothing is sent and the number stays.
+    assert!(reading(&mut keeper, &wire, None, low).is_empty());
+    assert_eq!(keeper.shown(dock(None).identity), Some(25));
+    let sent = reading(&mut keeper, &wire, Some(60), low);
+    assert_eq!(sent, vec![show_clock_request()]);
+    assert_eq!(keeper.shown(dock(None).identity), None);
+}
+
+#[test]
+fn the_permanent_number_is_wide_and_turning_it_off_restores_the_clock() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    let sent = reading(&mut keeper, &wire, Some(100), ScreenMode::Always);
+    assert_eq!(sent, charge_picture(100, Width::Wide).unwrap());
+    let sent = reading(&mut keeper, &wire, Some(99), ScreenMode::Always);
+    assert_eq!(sent, charge_picture(99, Width::Wide).unwrap());
+    let sent = reading(&mut keeper, &wire, Some(99), ScreenMode::Off);
+    assert_eq!(sent, vec![show_clock_request()]);
+    assert!(reading(&mut keeper, &wire, Some(99), ScreenMode::Off).is_empty());
+}
+
+#[test]
+fn a_dock_that_does_not_confirm_gets_no_picture_data_and_is_retried() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    wire.silent.set(true);
+    let sent = reading(&mut keeper, &wire, Some(9), ScreenMode::Low);
+    // Only the header went out; no data frame followed.
+    assert_eq!(sent.len(), 1);
+    assert_eq!(keeper.shown(dock(None).identity), None);
+    wire.silent.set(false);
+    let sent = reading(&mut keeper, &wire, Some(9), ScreenMode::Low);
+    assert_eq!(sent, charge_picture(9, Width::Narrow).unwrap());
+}
+
+#[test]
+fn an_unplugged_dock_is_forgotten() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    reading(&mut keeper, &wire, Some(9), ScreenMode::Low);
+    keeper.update(&FakeHid(wire.clone()), &[], ScreenMode::Low, &|_| {});
+    assert_eq!(keeper.shown(dock(None).identity), None);
+    // Plugged in again: the number is sent again.
+    assert_eq!(
+        reading(&mut keeper, &wire, Some(9), ScreenMode::Low).len(),
+        69
+    );
+}

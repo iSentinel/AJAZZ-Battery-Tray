@@ -14,11 +14,20 @@ What it can do:
   changes (level, mouse asleep, receiver unplugged, low battery).
 - `ajazz sync-time`: set the clock on the screen of the 8K dock
   (`3151:5007`) to this computer's local time.
+- `ajazz dock-screen charge`: read the battery once and show the
+  number on the dock screen; `ajazz dock-screen clock` brings the
+  dock's own date and time back.
 - `ajazz decode` / `ajazz replay`: explain saved reply bytes. These never
   open a device.
 
-Safety: `sync-time` is the only command that changes something on a
-device, and only the dock clock (message `00 28 ... D7` plus date and
+Safety: `sync-time` and `dock-screen` are the only commands that change
+something on a device, and only what the dock screen shows. `dock-screen`
+sends the picture upload of the official program (header `A5`, data
+frames `25`) and its "Clear Screen" message (`AC`), the same ones the
+Linux app sends; the picture data goes out only after the dock accepted
+the header. Not yet tried on hardware from this tool.
+
+`sync-time` sets the dock clock (message `00 28 ... D7` plus date and
 time, the same one the Windows and Linux apps send). The dock gives no
 confirmation, so check its screen; a dock plugged in less than two
 seconds ago may ignore the message. Not yet tried on hardware from this

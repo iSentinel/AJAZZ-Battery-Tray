@@ -39,7 +39,18 @@ and not tried on a real desktop yet. Please report what you see.
   automatic update is off by default, because it is the only thing
   here that changes the dock. The dock gives no confirmation, so look
   at its screen. Close the official AJAZZ program first.
-- Remembers the keyboard switch, the dock clock switch, the interval,
+- Shows the mouse charge on the dock screen ("Charge on the dock
+  screen" in the menu): "At 25% and below" puts the number (red below
+  10 %, yellow otherwise) in place of the dock's clock while the charge
+  is low and brings the clock back after charging; "Always" keeps the
+  number there all the time (white above 25 %). Off by default. Only a
+  value just read from an awake mouse is shown. A new number is sent
+  only when it changes, because the dock shows a short progress bar
+  each time; going back to the clock takes the dock about nine
+  seconds. Choose "Off" before closing the program if you want the
+  clock back: closing alone leaves the last number on the dock.
+- Remembers the keyboard switch, the dock clock switch, the dock screen
+  choice, the interval,
   the notification levels and the language in
   `%APPDATA%\ajazz-tray\settings.txt` (plain text; delete it to go
   back to the defaults). The file is replaced in one step, so it is

@@ -1,6 +1,7 @@
 //! Tests for saving the settings file safely and for taking queued
 //! menu requests together.
 
+use ajazz_core::screen::ScreenMode;
 use ajazz_tray::notice::save_failed;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
@@ -145,4 +146,22 @@ fn the_dock_clock_switch_is_off_by_default_and_saved() {
     };
     assert!(on.to_text().contains("dock_clock=true\n"));
     assert_eq!(Settings::parse(&on.to_text()), on);
+}
+
+#[test]
+fn the_dock_screen_choice_is_off_by_default_and_saved() {
+    assert_eq!(Settings::default().dock_screen, ScreenMode::Off);
+    for wrong in ["dock_screen=on\n", "dock_screen=ALWAYS\n", "dock_screen=\n"] {
+        assert_eq!(Settings::parse(wrong).dock_screen, ScreenMode::Off);
+    }
+    for mode in [ScreenMode::Off, ScreenMode::Low, ScreenMode::Always] {
+        let chosen = Settings {
+            dock_screen: mode,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&chosen.to_text()), chosen);
+    }
+    assert!(Settings::parse("dock_screen=low\n")
+        .to_text()
+        .contains("dock_screen=low\n"));
 }

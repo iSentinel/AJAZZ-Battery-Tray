@@ -11,10 +11,10 @@ work once PR 406 is merged.
 
 | Crate | What it does |
 | --- | --- |
-| [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Module `aula_l99` does the same for the AULA L99 dongle and builds its single approved battery query. Module `dock_clock` builds and checks the "set the dock clock" message. The crate never opens a device and never sends anything itself. |
+| [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Module `aula_l99` does the same for the AULA L99 dongle and builds its single approved battery query. Module `dock_clock` builds and checks the "set the dock clock" message; `dock_screen` does the same for the charge picture on the dock screen. The crate never opens a device and never sends anything itself. |
 | [`ajazz-core`](crates/ajazz-core) | The rules every app shares, with no device access and no clock: what to show after each reading (fresh, last known, unplugged), low battery alerts with their 5-point reset margin, the two-reading unplug confirmation and the allowed poll intervals. Ported from the Windows `AlertPolicy` and `ConnectionAlertPolicy`. |
 | [`ajazz-hid`](crates/ajazz-hid) | The only crate that touches hardware. Lists HID interfaces, sends the one approved battery status request and, when asked, the dock clock message through `hidapi` (Windows HID, macOS IOKit, Linux hidraw). Every outgoing report is checked first; paths and serial numbers stay inside. |
-| [`ajazz-service`](crates/ajazz-service) | Polls every supported battery interface once per call, keeps one state per device and returns what changed. Used by `ajazz watch` and by the tray, so both always agree. Module `clock` sends the local time to every dock. |
+| [`ajazz-service`](crates/ajazz-service) | Polls every supported battery interface once per call, keeps one state per device and returns what changed. Used by `ajazz watch` and by the tray, so both always agree. Module `clock` sends the local time to every dock; `screen` keeps the charge on the dock screens. |
 | [`ajazz-tray`](crates/ajazz-tray) | EXPERIMENT, Windows only: a tray icon with the battery number, a tooltip and a small menu. See its [README](crates/ajazz-tray/README.md). It does not replace the C# tray app. |
 | [`ajazz-cli`](crates/ajazz-cli) | `ajazz` tool: `list`, `battery` and `watch` for real devices, `decode` and `replay` for saved replies, with `--help` and stable exit codes. See its [README](crates/ajazz-cli/README.md) for download and test steps. |
 
@@ -73,8 +73,9 @@ crate can be compared with the Windows parser; see the blocker below.
   `ajazz_protocol::apex_request::is_approved_request` accepts (today: the
   battery status request) and, through a separate device opened only
   for a dock, the clock message that
-  `ajazz_protocol::dock_clock::is_approved_clock` accepts. A new command
-  needs its own reviewed change.
+  `ajazz_protocol::dock_clock::is_approved_clock` accepts and the screen
+  messages that `ajazz_protocol::dock_screen::is_approved_message`
+  accepts. A new command needs its own reviewed change.
 - No crate here uses `unsafe`; the operating system calls are inside the
   `hidapi` dependency.
 - The decoder has no runtime dependencies. Tests may use `serde_json`

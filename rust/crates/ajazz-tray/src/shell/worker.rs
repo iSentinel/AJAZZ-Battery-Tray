@@ -4,6 +4,7 @@ use super::{language_of, Message};
 use ajazz_core::schedule::ClockSchedule;
 use ajazz_hid::system::SystemHid;
 use ajazz_service::clock::{local_now, sync_dock_clocks};
+use ajazz_service::screen::ScreenKeeper;
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::notice::{clock_result, notice_for, Notice};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
@@ -69,6 +70,8 @@ struct Worker {
     service: Service,
     /// Opened on first use; see [`read_view`].
     hid: Option<SystemHid>,
+    /// Remembers what was put on each dock screen.
+    screens: ScreenKeeper,
     /// Decides when the dock clock is set again by itself.
     clock: ClockSchedule,
     /// Start of the steady time the clock schedule counts from.
@@ -83,9 +86,21 @@ impl Worker {
         self.service.set_thresholds(settings.alerts);
         let language = language_of(settings);
         let (view, notices) = read_view(&mut self.service, &mut self.hid, language);
+        self.update_screens(settings);
         let mut messages = vec![Message::Update(view)];
         messages.extend(notices.into_iter().map(Message::Notify));
         messages
+    }
+
+    /// Show the charge on the dock screens, or bring their clock back,
+    /// as chosen in the menu.
+    fn update_screens(&mut self, settings: Settings) {
+        if let Some(backend) = self.hid.as_ref() {
+            let docks = self.service.dock_levels();
+            let wait = &std::thread::sleep;
+            self.screens
+                .update(backend, docks, settings.dock_screen, wait);
+        }
     }
 
     /// Set the dock clock when the user asked (`asked`) or when the
@@ -116,6 +131,7 @@ pub(crate) fn poll_forever(
     let mut worker = Worker {
         service: Service::new(),
         hid: None,
+        screens: ScreenKeeper::default(),
         clock: ClockSchedule::default(),
         started: Instant::now(),
     };

@@ -9,7 +9,8 @@
 //! reads what the operating system knows about connected HID devices.
 //! `battery` sends the one approved battery status request, the same
 //! request the tray apps send; it changes no setting. `sync-time` sets
-//! the clock on the dock screen and changes nothing else.
+//! the clock on the dock screen; `dock-screen` shows the charge on that
+//! screen or brings its clock back. Neither changes a setting of the mouse.
 //!
 //! Everything lives in this library so tests can call it directly;
 //! `main.rs` only passes the real arguments and streams in.
@@ -20,6 +21,7 @@
 mod aula;
 mod clock;
 pub mod device;
+mod screen;
 pub mod watch;
 
 use ajazz_hid::{HidBackend, HidError};
@@ -62,6 +64,7 @@ USAGE:
     ajazz battery [--verbose] [--aula-l99]
     ajazz watch [--interval SECONDS] [--count N]
     ajazz sync-time
+    ajazz dock-screen charge | clock
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
     ajazz --help | --version
@@ -86,14 +89,21 @@ DEVICE COMMANDS (need a connected dock or mouse):
                --count stops after N readings; without it, stop with
                Ctrl+C.
     sync-time  Set the clock on the screen of each 8K dock (3151:5007)
-               to this computer's local time. This is the only command
-               that changes something on a device, and only the clock.
+               to this computer's local time. It changes only the clock.
                The dock gives no confirmation: check its screen. A dock
                that was plugged in less than two seconds ago may ignore
                the message; run the command again then.
-               For battery, watch and sync-time, close the tray app and
-               the official AJAZZ program first so two programs do not
-               talk to the dock at once.
+    dock-screen charge
+               Read the battery once and show the number (for example
+               \"57%\") in the middle of the dock screen, in place of
+               its clock. Red below 10 %, yellow up to 25 %, white above.
+               Nothing is sent when the mouse gives no fresh value.
+    dock-screen clock
+               Make the dock drop that picture and show its own date and
+               time again (the dock needs about 9 seconds for it).
+               For every device command, close the tray app and the
+               official AJAZZ program first so two programs do not talk
+               to the dock at once.
 
 OFFLINE COMMANDS (never open a device):
     decode     Decode one reply given as hex bytes, e.g. 05 00 00 49
@@ -120,6 +130,7 @@ EXAMPLES:
     ajazz battery --aula-l99 --verbose
     ajazz watch --interval 60
     ajazz sync-time
+    ajazz dock-screen charge
     ajazz decode --device apex 05 00 00 49
     ajazz replay --device aula-l99 saved-replies.txt
 ";
@@ -328,6 +339,7 @@ fn dispatch(
         Some("battery") => return device::run_battery(&args[1..], out, system),
         Some("watch") => return watch::run_watch(&args[1..], out, system),
         Some("sync-time") => return clock::run_sync_time(&args[1..], out, system),
+        Some("dock-screen") => return screen::run_dock_screen(&args[1..], out, system),
         Some(other) => return Err(Failure::Usage(format!("unknown command '{other}'"))),
     }
     Ok(EXIT_OK)

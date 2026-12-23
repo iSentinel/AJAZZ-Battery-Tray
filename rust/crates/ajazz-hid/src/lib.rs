@@ -9,7 +9,10 @@
 //!    command interface and read the reply;
 //! 3. when the user asks for it, set the clock on the dock screen
 //!    ([`dock_clock`]), through a separate device that passes on only a
-//!    well-formed clock message.
+//!    well-formed clock message;
+//! 4. when the user turns it on, show the mouse charge on the dock
+//!    screen ([`dock_screen`]), again through a separate device that
+//!    passes on only the screen messages.
 //!
 //! Every outgoing report is checked with
 //! [`ajazz_protocol::apex_request::is_approved_request`] twice: in
@@ -30,6 +33,7 @@
 
 pub mod aula_l99;
 pub mod dock_clock;
+pub mod dock_screen;
 pub mod system;
 
 use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
@@ -138,6 +142,8 @@ pub enum HidError {
         /// Bytes that had to be sent.
         expected: usize,
     },
+    /// The dock did not confirm a message, so the rest was not sent.
+    NotConfirmed,
     /// The interface is not a supported battery interface; not opened.
     UnsupportedEndpoint,
     /// The operating system or the device reported an error.
@@ -154,6 +160,7 @@ impl fmt::Display for HidError {
                     "only {sent} of {expected} bytes were sent; no reply read"
                 )
             }
+            Self::NotConfirmed => f.write_str("the dock did not confirm the message"),
             Self::UnsupportedEndpoint => {
                 f.write_str("not a supported battery interface; it was not opened")
             }
@@ -193,6 +200,14 @@ pub trait HidBackend {
         let _ = position;
         Err(HidError::System(
             "the dock clock is not available here".into(),
+        ))
+    }
+    /// Open the dock at `position` for the screen messages only (see
+    /// [`dock_screen`]).
+    fn open_screen(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        let _ = position;
+        Err(HidError::System(
+            "the dock screen is not available here".into(),
         ))
     }
 }

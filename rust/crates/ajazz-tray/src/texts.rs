@@ -91,6 +91,14 @@ pub enum Text {
     SyncClockNow,
     /// Menu switch for keeping the dock clock set.
     AutoClock,
+    /// Title of the menu for the charge on the dock screen.
+    ScreenMenu,
+    /// Dock screen choice: never.
+    ScreenOff,
+    /// Dock screen choice: only at a low charge.
+    ScreenLow,
+    /// Dock screen choice: all the time.
+    ScreenAlways,
     /// Menu switch of one notification level; has `{percent}`.
     NotifyBelow,
     /// Menu choice of the interval; has `{seconds}`.
@@ -192,6 +200,22 @@ fn notice_texts(text: Text) -> Translations {
     }
 }
 
+/// Texts of the "charge on the dock screen" menu. Other texts give
+/// empty strings here.
+fn screen_texts(text: Text) -> Translations {
+    match text {
+        Text::ScreenMenu => (
+            "Charge on the dock screen",
+            "Заряд на экране дока",
+            "Заряд на екрані дока",
+        ),
+        Text::ScreenOff => ("Off", "Выключено", "Вимкнено"),
+        Text::ScreenLow => ("At 25% and below", "При 25% и ниже", "При 25% і нижче"),
+        Text::ScreenAlways => ("Always", "Всегда", "Завжди"),
+        _ => ("", "", ""),
+    }
+}
+
 /// Texts of the menu lines. Other texts give empty strings here.
 fn menu_texts(text: Text) -> Translations {
     match text {
@@ -252,11 +276,13 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::SaveFailed
         | Text::KeyboardReturns
         | Text::ProgramName => notice_texts(text),
-        Text::ReadKeyboard
-        | Text::SyncClockNow
-        | Text::AutoClock
-        | Text::NotifyBelow
-        | Text::ReadEvery
+        Text::ReadKeyboard | Text::SyncClockNow | Text::AutoClock | Text::NotifyBelow => {
+            menu_texts(text)
+        }
+        Text::ScreenMenu | Text::ScreenOff | Text::ScreenLow | Text::ScreenAlways => {
+            screen_texts(text)
+        }
+        Text::ReadEvery
         | Text::StartWithWindows
         | Text::LanguageMenu
         | Text::Automatic
