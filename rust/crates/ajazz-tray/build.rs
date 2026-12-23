@@ -13,8 +13,9 @@ fn main() {
     resource.set_icon("assets/ajazz-tray.ico");
     resource.set("ProductName", "AJAZZ Battery Tray (Rust experiment)");
     resource.set("FileDescription", "AJAZZ Battery Tray (Rust experiment)");
+    // Stop the build when the icon cannot be added, so a program file
+    // without its icon is never produced by accident.
     if let Err(error) = resource.compile() {
-        // A missing icon must not hide a working program: warn and go on.
-        println!("cargo:warning=program icon was not added: {error}");
+        panic!("the program icon could not be added: {error}");
     }
 }

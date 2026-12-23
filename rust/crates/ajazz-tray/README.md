@@ -107,6 +107,11 @@ in Explorer and the task manager. It is stored in
 (`python make_icon.py --help`). The number in the tray is a different
 picture, drawn by the program while it runs.
 
+The build stops if the icon cannot be added. After the build,
+`rust/tools/check_windows_icon.py` reads the resources inside the file
+and confirms the icon group, every picture it names and the description
+(`python check_windows_icon.py --help`).
+
 ## Build it yourself
 
 From the `rust/` folder on Windows (Rust from <https://rustup.rs>):
