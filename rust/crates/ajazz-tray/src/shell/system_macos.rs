@@ -1,8 +1,11 @@
 //! What differs on macOS: no Dock icon and the place of the settings
-//! file. Notifications and starting at sign-in are not there yet.
+//! file. Starting at sign-in uses a start-up file in the user's
+//! `LaunchAgents` folder. Notifications are not there yet.
 
 use super::Message;
 use ajazz_tray::notice::Notice;
+use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for};
+use ajazz_tray::texts::Text;
 use std::path::{Path, PathBuf};
 use tao::event_loop::EventLoop;
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
@@ -32,11 +35,50 @@ pub(crate) const CAN_NOTIFY: bool = false;
 /// file. The menu bar icon still changes its color and number.
 pub(crate) fn notify(_notice: &Notice) {}
 
-/// Starting at sign-in is not available on macOS yet, so the menu shows
-/// no such line.
-pub(crate) fn starts_at_sign_in() -> Option<bool> {
-    None
+/// The menu text of the start-up switch on this system.
+pub(crate) const START_TEXT: Text = Text::StartAtSignIn;
+
+/// The start-up file of this program:
+/// `~/Library/LaunchAgents/io.github.isentinel.ajazz-tray-rust.plist`.
+fn agent_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let agents = home.join("Library").join("LaunchAgents");
+    Some(agents.join(agent_file_name()))
 }
 
-/// Does nothing: see [`starts_at_sign_in`].
-pub(crate) fn set_starts_at_sign_in(_enabled: bool) {}
+/// Full path of this program file, as text.
+fn program_path() -> Option<String> {
+    let path = std::env::current_exe().ok()?;
+    path.to_str().map(str::to_owned)
+}
+
+/// Whether macOS is set to start this very program file at sign-in.
+/// Always `Some`: macOS has this switch.
+pub(crate) fn starts_at_sign_in() -> Option<bool> {
+    let read = || {
+        let stored = std::fs::read_to_string(agent_path()?).ok()?;
+        Some(is_agent_for(&stored, &program_path()?))
+    };
+    Some(read().unwrap_or(false))
+}
+
+/// Write or remove this program's start-up file for the current user.
+/// It takes effect at the next sign-in; nothing is started or stopped
+/// now. A failure is ignored; the menu then keeps showing the real
+/// state.
+pub(crate) fn set_starts_at_sign_in(enabled: bool) {
+    let Some(agent) = agent_path() else {
+        return;
+    };
+    match (enabled, program_path()) {
+        (true, Some(program)) => {
+            if let Some(folder) = agent.parent() {
+                let _ = std::fs::create_dir_all(folder);
+            }
+            let _ = std::fs::write(&agent, agent_plist(&program));
+        }
+        _ => {
+            let _ = std::fs::remove_file(&agent);
+        }
+    }
+}

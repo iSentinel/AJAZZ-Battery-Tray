@@ -102,7 +102,10 @@ Differences from Windows:
 
 - no notifications yet (macOS shows them only for a packaged app), so
   the menu has no "Notify below" switches there;
-- no "start at sign-in" line yet;
+- "Start at sign-in" in the menu writes or removes the start-up file
+  `~/Library/LaunchAgents/io.github.isentinel.ajazz-tray-rust.plist`.
+  It takes effect at the next sign-in and points at the place the
+  program was started from, so tick it again after moving the file;
 - settings are kept in
   `~/Library/Application Support/ajazz-tray/settings.txt`;
 - no Dock icon; close it with "Exit" in its menu.

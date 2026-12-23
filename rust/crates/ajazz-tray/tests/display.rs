@@ -6,7 +6,9 @@ use ajazz_core::screen::ScreenMode;
 use ajazz_tray::icon::{badge_style, render, SIZE};
 use ajazz_tray::notice::notice_for;
 use ajazz_tray::settings::Settings;
-use ajazz_tray::startup::{command_for, is_command_for};
+use ajazz_tray::startup::{
+    agent_file_name, agent_plist, command_for, is_agent_for, is_command_for,
+};
 use ajazz_tray::texts::Language::{self, English, Russian, Ukrainian};
 use ajazz_tray::texts::{text, with_number, Text};
 use ajazz_tray::view::{build_view, Badge};
@@ -204,6 +206,7 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::ClockReturns,
         Text::ScreenReturns,
         Text::StartWithWindows,
+        Text::StartAtSignIn,
         Text::LanguageMenu,
         Text::Automatic,
         Text::Refresh,
@@ -281,4 +284,22 @@ fn notification_levels_have_safe_fallbacks() {
         with_number(Russian, Text::NotifyBelow, 25),
         "Уведомлять ниже 25%"
     );
+}
+
+#[test]
+fn the_macos_start_up_file_names_the_program_once() {
+    let path = "/Users/me/Apps & Tools/ajazz-tray";
+    let plist = agent_plist(path);
+    assert!(plist.contains("<string>io.github.isentinel.ajazz-tray-rust</string>"));
+    // Characters with a meaning in XML are written in their safe form.
+    assert!(plist.contains("<string>/Users/me/Apps &amp; Tools/ajazz-tray</string>"));
+    assert!(plist.contains("<key>RunAtLoad</key>\n    <true/>"));
+    assert!(!plist.contains("KeepAlive"), "started once, not kept alive");
+    assert_eq!(
+        agent_file_name(),
+        "io.github.isentinel.ajazz-tray-rust.plist"
+    );
+    assert!(is_agent_for(&plist, path));
+    assert!(!is_agent_for(&plist, "/Users/me/other/ajazz-tray"));
+    assert!(!is_agent_for("", path));
 }
