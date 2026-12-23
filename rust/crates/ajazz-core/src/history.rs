@@ -5,6 +5,9 @@
 //! `utc_timestamp,percent,state` and one line per observation, such as
 //! `2026-12-23T22:06:06Z,57,online`. Nothing here touches a file; the
 //! tray does the reading and writing.
+//!
+//! [`estimate_drain`] reads from such a history how fast the charge
+//! went down lately.
 
 use crate::monitor::BatteryState;
 
@@ -107,7 +110,7 @@ fn days_to(year: u64, month: u64, day: u64) -> Option<u64> {
 }
 
 /// The time as text, such as `2026-12-23T22:06:06Z`.
-fn format_time(time: u64) -> String {
+pub fn format_time(time: u64) -> String {
     let (year, month, day) = date_of(time / SECONDS_PER_DAY);
     let second_of_day = time % SECONDS_PER_DAY;
     let (hour, minute, second) = (
@@ -189,4 +192,73 @@ pub fn parse_row(row: &str) -> Option<Sample> {
     };
     let time = parse_time(time)?;
     Some(Sample { time, reading })
+}
+
+/// Two measurements further apart than this many seconds (15 minutes)
+/// do not belong to the same stretch of use.
+const MAX_GAP_SECONDS: u64 = 15 * 60;
+/// A stretch shorter than this many seconds (30 minutes) says too
+/// little about how fast the battery goes down.
+const MIN_SPAN_SECONDS: u64 = 30 * 60;
+/// The fewest measurements and the smallest drop (percent) to go by.
+const MIN_EVIDENCE: u64 = 3;
+
+/// How fast the charge went down lately. This is what was seen, not a
+/// statement about the health or the size of the battery.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drain {
+    /// Percent lost per hour.
+    pub percent_per_hour: f64,
+    /// Hours until empty if it goes on like this.
+    pub hours_left: f64,
+    /// Length of the stretch the estimate is based on, in seconds.
+    pub span_seconds: u64,
+    /// Number of measurements in that stretch.
+    pub observations: u64,
+}
+
+/// The measured value of a sample, if it is one.
+fn measured(sample: &Sample) -> Option<u8> {
+    match sample.reading {
+        Reading::Online(percent) => Some(percent),
+        _ => None,
+    }
+}
+
+/// Estimate the drain from `samples` (oldest first) at time `now`.
+///
+/// Only the latest unbroken stretch is used: measurements at most 15
+/// minutes apart during which the charge never went up. There is no
+/// estimate (`None`) when the latest line is not a measurement or is
+/// older than 15 minutes, or when the stretch is shorter than 30
+/// minutes, has fewer than 3 measurements or lost less than 3 percent.
+pub fn estimate_drain(samples: &[Sample], now: u64) -> Option<Drain> {
+    let end = samples.last()?;
+    let end_percent = measured(end)?;
+    if now < end.time || now - end.time > MAX_GAP_SECONDS {
+        return None;
+    }
+    let (mut start, mut start_percent, mut observations) = (end, end_percent, 1);
+    for previous in samples.iter().rev().skip(1) {
+        let close = previous.time < start.time && start.time - previous.time <= MAX_GAP_SECONDS;
+        match measured(previous) {
+            Some(percent) if close && percent >= start_percent => {
+                (start, start_percent) = (previous, percent);
+                observations += 1;
+            }
+            _ => break,
+        }
+    }
+    let span_seconds = end.time - start.time;
+    let drop = u64::from(start_percent - end_percent);
+    if observations < MIN_EVIDENCE || span_seconds < MIN_SPAN_SECONDS || drop < MIN_EVIDENCE {
+        return None;
+    }
+    let percent_per_hour = drop as f64 * 3600.0 / span_seconds as f64;
+    Some(Drain {
+        percent_per_hour,
+        hours_left: f64::from(end_percent) / percent_per_hour,
+        span_seconds,
+        observations,
+    })
 }

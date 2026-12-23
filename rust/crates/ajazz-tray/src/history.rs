@@ -4,7 +4,9 @@
 //! The files never leave this computer. Each holds at most 30 days; the
 //! format is described in [`ajazz_core::history`].
 
-use ajazz_core::history::{format_row, parse_row, retain, should_record, Reading, Sample, HEADER};
+use ajazz_core::history::{
+    estimate_drain, format_row, parse_row, retain, should_record, Reading, Sample, HEADER,
+};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -104,6 +106,14 @@ impl History {
     /// The folder with the history files.
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// How many hours `device` still runs if the charge keeps going
+    /// down as it did lately; `None` when there is too little to go by
+    /// (see [`estimate_drain`]).
+    pub fn hours_left(&self, device: &str, now: u64) -> Option<f64> {
+        let samples = read_samples(&self.folder.join(file_name(device)));
+        estimate_drain(&samples, now).map(|drain| drain.hours_left)
     }
 
     /// Write down what was seen for `device` at `now` (seconds since

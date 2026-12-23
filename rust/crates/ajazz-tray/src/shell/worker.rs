@@ -12,7 +12,7 @@ use ajazz_tray::history::History;
 use ajazz_tray::notice::{clock_result, notice_for, Notice};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
-use ajazz_tray::texts::{text, Language, Text};
+use ajazz_tray::texts::{text, with_number, Language, Text};
 use ajazz_tray::view::{build_view, View};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -124,21 +124,28 @@ impl Worker {
     }
 
     /// Write the state of every device to its history file. Returns
-    /// false when a file could not be written.
-    fn record_history(&mut self) -> bool {
-        let Some(history) = self.history.as_mut() else {
-            return true;
-        };
+    /// the menu lines that come from the history: how long each device
+    /// still runs, and a warning when a file could not be written.
+    fn record_history(&mut self, language: Language) -> Vec<String> {
         let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
-        let Ok(now) = since_1970.map(|time| time.as_secs()) else {
-            return true;
+        let (Some(history), Ok(since_1970)) = (self.history.as_mut(), since_1970) else {
+            return Vec::new();
         };
-        let mut all_written = true;
+        let now = since_1970.as_secs();
+        let (mut lines, mut all_written) = (Vec::new(), true);
         for (name, state) in self.service.states() {
             let written = history.record(&name, now, Reading::of(state));
             all_written &= written.is_ok();
+            if let Some(hours) = history.hours_left(&name, now) {
+                // Whole hours are exact enough for an estimate.
+                let left = with_number(language, Text::HoursLeft, hours.round() as u32);
+                lines.push(format!("{name}: {left}"));
+            }
         }
-        all_written
+        if !all_written {
+            lines.push(text(language, Text::HistoryFailed).to_owned());
+        }
+        lines
     }
 
     /// One round: read the battery, write the history, update the dock screens, set
@@ -146,10 +153,8 @@ impl Worker {
     fn round(&mut self, wake: Wake) -> Vec<Message> {
         let (mut view, mut notices) = self.read(wake.settings);
         self.update_screens(wake.settings);
-        if !self.record_history() {
-            let failed = text(language_of(wake.settings), Text::HistoryFailed);
-            view.lines.push(failed.to_owned());
-        }
+        let language = language_of(wake.settings);
+        view.lines.extend(self.record_history(language));
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
         view.lines.extend(self.clock_note.clone());
         let mut messages = vec![Message::Update(view)];

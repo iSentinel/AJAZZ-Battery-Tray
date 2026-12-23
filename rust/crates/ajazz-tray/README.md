@@ -64,6 +64,10 @@ and not tried on a real desktop yet. Please report what you see.
   the one of the Windows app (`utc_timestamp,percent,state`); a line
   is added when the value changes or five minutes pass, and lines
   older than 30 days are removed. Delete the folder to start over.
+  After at least 30 minutes of measurements in a row that lost 3
+  percent or more, the menu also says about how many hours are left
+  at that rate. This is what was seen lately, not a statement about
+  the health of the battery.
 - Remembers the keyboard switch, the dock clock switch, the dock screen
   choice, the interval,
   the notification levels and the language in

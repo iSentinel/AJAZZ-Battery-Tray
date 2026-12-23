@@ -22,6 +22,7 @@ mod aula;
 mod clock;
 pub mod device;
 mod diagnose;
+mod history;
 mod json;
 mod screen;
 pub mod watch;
@@ -71,6 +72,7 @@ USAGE:
     ajazz dock-screen charge | clock
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
+    ajazz history <FILE>
     ajazz --help | --version
 
 DEVICE COMMANDS (need a connected dock or mouse):
@@ -132,6 +134,10 @@ OFFLINE COMMANDS (never open a device):
     replay     Decode one reply per line from a text file, or from
                standard input when the file is '-'. Empty lines and
                lines starting with '#' are skipped.
+    history    Sum up a battery history file written by the tray (folder
+               'history' next to its settings file): number of lines,
+               first and last time, last state, and how fast the charge
+               went down lately.
 
 DEVICES for decode and replay:
     apex       AJAZZ APEX receiver, battery status reply
@@ -360,6 +366,7 @@ fn dispatch(
         }
         Some("decode") => return run_decode(&args[1..], out),
         Some("replay") => return run_replay(&args[1..], stdin, out),
+        Some("history") => return history::run_history(&args[1..], out),
         Some("list") => return device::run_list(&args[1..], out, system),
         Some("battery") if args.iter().any(|arg| arg == "--json") => {
             return json::run_battery_json(&args[1..], out, system)

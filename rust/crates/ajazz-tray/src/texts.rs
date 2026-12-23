@@ -127,6 +127,8 @@ pub enum Text {
     OpenHistory,
     /// Menu line: the battery history could not be written.
     HistoryFailed,
+    /// Menu line after a device name: hours left; has `{count}`.
+    HoursLeft,
     /// Menu command to close the program.
     Quit,
     /// Word after the version in the menu.
@@ -302,6 +304,11 @@ fn menu_texts(text: Text) -> Translations {
             "Открыть папку с историей заряда",
             "Відкрити теку з історією заряду",
         ),
+        Text::HoursLeft => (
+            "about {count} h left at the recent rate",
+            "осталось около {count} ч при недавнем расходе",
+            "залишилося близько {count} год за недавньої витрати",
+        ),
         Text::HistoryFailed => (
             "The battery history could not be written.",
             "Не удалось записать историю заряда.",
@@ -348,6 +355,7 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::Refresh
         | Text::OpenHistory
         | Text::HistoryFailed
+        | Text::HoursLeft
         | Text::Quit
         | Text::Experiment => menu_texts(text),
     };

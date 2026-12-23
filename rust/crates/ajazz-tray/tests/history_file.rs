@@ -87,3 +87,21 @@ fn a_folder_that_cannot_be_made_gives_an_error() {
     assert!(history.record(DOCK, MOMENT, Reading::Online(57)).is_err());
     std::fs::remove_file(folder).unwrap();
 }
+
+#[test]
+fn hours_left_come_from_the_file_of_the_device() {
+    let folder = folder("hours");
+    let mut history = History::new(folder.clone());
+    // 60 % to 54 % in one hour, one line every ten minutes.
+    for step in 0..7u8 {
+        let time = MOMENT + u64::from(step) * 600;
+        history
+            .record(DOCK, time, Reading::Online(60 - step))
+            .unwrap();
+    }
+    let now = MOMENT + 3600;
+    let hours = history.hours_left(DOCK, now).unwrap();
+    assert!((hours - 9.0).abs() < 1e-9);
+    assert_eq!(history.hours_left("AULA L99 #1", now), None);
+    std::fs::remove_dir_all(folder).unwrap();
+}
