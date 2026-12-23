@@ -1,0 +1,99 @@
+# Experimental Rust core (stage S1)
+
+Status: EXPERIMENT. Nothing here is built, shipped or loaded by the
+Windows, macOS, High Sierra or Linux apps. The existing apps stay the
+only supported versions. See the
+[development plan](../docs/NEXT_DEVELOPMENT_PLAN.md) (task PROTO-01) and the
+[Rust core architecture](../docs/RUST_CORE_ARCHITECTURE.md). Both links
+work once PR 406 is merged.
+
+## What is here
+
+| Crate | What it does |
+| --- | --- |
+| [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Module `aula_l99` does the same for the AULA L99 dongle and builds its single approved battery query. Read-only: it never opens a device and never sends a command. |
+
+The decoder follows the Windows parser
+(`src/AjazzBatteryTray/BatteryReportParser.cs`) exactly, including the
+reason texts shown in diagnostics. The AULA L99 rules follow
+`src/AjazzBatteryTray/AulaL99Protocol.cs`. Rust and C# are checked against
+the same [shared fixture files](../protocol/fixtures/README.md).
+
+## Requirements
+
+- Rust through `rustup` (<https://rustup.rs>). The version is pinned in
+  `rust-toolchain.toml` (1.97.0); `rustup` installs it on first use.
+- No device is needed. All tests are offline.
+
+## Commands
+
+Run from this `rust/` folder:
+
+```sh
+cargo test --workspace --locked          # unit, fixture and robustness tests
+cargo fmt --all -- --check               # formatting check
+cargo clippy --workspace --all-targets -- -D warnings   # lint check
+cargo doc --workspace --no-deps --open   # API documentation in a browser
+```
+
+The C# side of the same fixture check runs with the existing tests:
+
+```sh
+dotnet run -c Release --project tests/AjazzBatteryTray.Tests/AjazzBatteryTray.Tests.csproj
+```
+
+## Using the decoder
+
+```rust
+use ajazz_protocol::{decode_feature_report, Rejection};
+
+match decode_feature_report(&[0x05, 0x00, 0x00, 0x49]) {
+    Ok(reading) if reading.is_trusted() => println!("battery {}%", reading.percent),
+    Ok(_) => println!("accepted by the old rules only; not shown"),
+    Err(Rejection::ZeroBatteryField) => println!("no link to the mouse"),
+    Err(other) => println!("not trusted: {other}"),
+}
+```
+
+A rejected reply never carries a percentage. An accepted reply also says
+how far it can be relied on (`trust`): only `Trust::Trusted` values may be
+shown, stored or used for alerts. `Trust::BaselineOnly` exists so this
+crate can be compared with the Windows parser; see the blocker below.
+
+## Rules for this folder
+
+- No device I/O, unsafe code or new HID commands in `ajazz-protocol`.
+- The decoder has no runtime dependencies. Tests may use `serde_json`
+  to read the fixture file. `Cargo.lock` is committed so builds repeat.
+- A change in decoding behaviour must change the fixture file first and
+  pass in both Rust and C#.
+- CI runs the same three checks in `.github/workflows/test-rust.yml` when
+  `rust/` or `fixtures/` change. It is an offline check only, not a
+  release gate, and builds nothing that ships.
+
+## Known differences found so far
+
+### Open blocker: F7 look-alike replies (PROTO-01 parser policy)
+
+The Windows parser, and this crate in order to match it, read byte 3 of a
+reply that has F7 length (10 bytes or more) but fails the F7 checks, for
+example a keyboard-only slot (`05 00 00 53 01 00 01 01 00 00`) or a flag
+byte above 1 (`05 00 00 53 01 02 01 02 00 00`). Both give 83 %. This is an
+existing weakness of the Windows parser, also noted in PR 99, not a new
+one. Here such values are marked `Trust::BaselineOnly` and fixture
+outcome `baseline-only` (cases `apex-v1-023`, `apex-v1-024`). Nothing
+uses this crate live. Rejecting these replies in the Windows parser needs
+its own reviewed parser-policy change.
+
+### Differences from the macOS parsers
+
+The fixture file marks cases where the macOS parsers disagree with the
+Windows reference (`known_drift`):
+
+- macOS Swift and High Sierra Objective-C accept a reply with the report
+  ID stripped (`00 00 <percent>`). Windows rejects it.
+- The macOS parsers do not know the shared F7 status layout, so a valid
+  F7 reply (for example 83 %) shows no battery there.
+
+Which behaviour is right for each transport has to be confirmed on real
+hardware before the shared decoder changes.

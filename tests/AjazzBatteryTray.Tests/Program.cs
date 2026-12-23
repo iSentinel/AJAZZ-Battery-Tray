@@ -127,6 +127,30 @@ Check("Protocol reason: zero", BatteryReportParser.DescribeWindowsFeature(new by
 Check("Protocol reason: out of range", BatteryReportParser.DescribeWindowsFeature(new byte[] { 5, 0, 0, 101 }) == "battery field out of range");
 Check("Protocol reason: accepted", BatteryReportParser.DescribeWindowsFeature(new byte[] { 5, 0, 0, 100 }) == "accepted by existing parser");
 
+// Shared fixture corpus: the Rust decoder must give the same answers.
+Check("AULA approved request matches the shared corpus",
+    AulaL99Protocol.BatteryRequest().SequenceEqual(
+        AjazzBatteryTray.Tests.ProtocolFixtureReplay.ReadHexField(
+            AjazzBatteryTray.Tests.ProtocolFixtureReplay.AulaCorpus, "approved_request")));
+foreach (var fixture in AjazzBatteryTray.Tests.ProtocolFixtureReplay.RunApex()
+    .Concat(AjazzBatteryTray.Tests.ProtocolFixtureReplay.RunAula()))
+    Check($"Protocol fixture {fixture.Id}{(fixture.Error is null ? "" : ": " + fixture.Error)}",
+        fixture.Error is null);
+foreach (string badCase in new[]
+{
+    """{"expected": {"reason": "x", "outcome": "rejected"}}""",
+    """{"expected": {"battery_percent": "83", "reason": "x", "outcome": "trusted"}}""",
+    """{"expected": {"battery_percent": 101, "reason": "x", "outcome": "trusted"}}""",
+    """{"expected": {"battery_percent": null, "reason": "x", "outcome": "trusted"}}""",
+    """{"expected": {"battery_percent": 50, "reason": "", "outcome": "trusted"}}""",
+})
+{
+    using var badJson = System.Text.Json.JsonDocument.Parse(badCase);
+    Check($"Protocol fixture harness refuses {badCase}",
+        AjazzBatteryTray.Tests.ProtocolFixtureReplay.ReadExpected(
+            badJson.RootElement, out _, out _) is not null);
+}
+
 // Diagnostic paths expose descriptors only, never the private instance suffix.
 Check("AJ159 alternate receiver metadata", DiagnosticHidIdentity.FromPath(
     "hid#vid_3151&pid_4026&mi_03&col01#private-instance") ==

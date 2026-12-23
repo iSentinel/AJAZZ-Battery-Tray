@@ -8,3 +8,6 @@ dist/
 # Python diagnostic tool caches
 __pycache__/
 *.py[cod]
+
+# Experimental Rust workspace build output
+rust/target/

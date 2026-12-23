@@ -1,0 +1,239 @@
+{
+  "schema": "ajazz-apex-feature-report-fixtures",
+  "version": 2,
+  "description": "Replies to the AJAZZ APEX receiver battery request (VID 3151 / PID 5007). Byte 0 is the report ID: 05 when read back on Windows, 00 when the dock's unnumbered report is read on Linux. Expected results follow the Windows parser in src/AjazzBatteryTray/BatteryReportParser.cs at main e3138e6 (PR 402/403), the accepted reference for this corpus version. Real dock captures live next to this file in dock_battery_replies.json and are replayed too.",
+  "changes_from_version_1": "PR 402 made report ID 00 valid, dropped the F7 ready-flag gate after a real AJ159 reply carried a fresh charge with it at zero, and reports the remembered charge of a sleeping mouse in the reason. Cases 010, 013, 014 and 022 changed; 025 to 027 added.",
+  "reference_parser": "src/AjazzBatteryTray/BatteryReportParser.cs",
+  "provenance_values": {
+    "synthetic": "Bytes written by hand to exercise one rule. Not observed on hardware.",
+    "sanitized-owner-capture": "Prefix of a real reply captured by the owner; nothing that identifies a device instance is kept."
+  },
+  "outcome_values": {
+    "trusted": "Every check for the reply layout passed. The value may be shown.",
+    "baseline-only": "The Windows parser accepts this value today, but the reply has F7 length and failed the F7 checks. It must not be shown, stored or used for alerts. Open PROTO-01 parser policy blocker.",
+    "rejected": "No battery value. battery_percent must be null."
+  },
+  "cases": [
+    {
+      "id": "apex-v1-001",
+      "title": "Legacy reply reports 100 percent",
+      "bytes": "05 00 00 64 01 01 01 02",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: 100 percent",
+      "expected": {"battery_percent": 100, "reason": "accepted by existing parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-002",
+      "title": "Legacy reply reports 34 percent",
+      "bytes": "05 00 00 22 01 01 01 02",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: 34 percent",
+      "expected": {"battery_percent": 34, "reason": "accepted by existing parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-003",
+      "title": "All-zero reply means the mouse link is missing",
+      "bytes": "05 00 00 00 00 00 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: missing link",
+      "expected": {"battery_percent": null, "reason": "zero battery field; link/format unknown", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-004",
+      "title": "Battery byte above 100 is rejected",
+      "bytes": "05 00 00 FF",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: reject out of range",
+      "expected": {"battery_percent": null, "reason": "battery field out of range", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-005",
+      "title": "Unexpected status prefix is rejected",
+      "bytes": "05 01 00 5A",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: reject malformed status",
+      "expected": {"battery_percent": null, "reason": "unexpected status prefix", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-006",
+      "title": "Wrong report ID is rejected",
+      "bytes": "04 00 00 32",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: reject wrong report id",
+      "expected": {"battery_percent": null, "reason": "unexpected report ID", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-007",
+      "title": "Three-byte reply is too short",
+      "bytes": "05 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: reject short report",
+      "expected": {"battery_percent": null, "reason": "short buffer", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-008",
+      "title": "Empty reply is too short",
+      "bytes": "",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: Protocol reason: empty",
+      "expected": {"battery_percent": null, "reason": "short buffer", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-009",
+      "title": "Shortest accepted legacy reply",
+      "bytes": "05 00 00 64",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: Protocol reason: accepted",
+      "expected": {"battery_percent": 100, "reason": "accepted by existing parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-010",
+      "title": "AJ159 F7 reply with zero battery byte shows no false zero",
+      "bytes": "05 00 00 00 01 00 01 02 00 00",
+      "provenance": "sanitized-owner-capture",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AJ159 observed F7 no false zero battery",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: zero battery field; link/format unknown", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-011",
+      "title": "F7 reply readable but battery byte is zero",
+      "bytes": "05 01 00 00 01 00 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: AJ159 readable flag but zero field remains unknown",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: zero battery field; link/format unknown", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-012",
+      "title": "F7 reply with every gate passed reports 83 percent",
+      "bytes": "05 01 00 53 01 00 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: Gated F7 can decode synthetic 83 percent",
+      "expected": {"battery_percent": 83, "reason": "accepted by gated F7 mouse parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-013",
+      "title": "F7 reply with ready flag off still reports 83 percent",
+      "bytes": "05 00 00 53 01 00 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 unreadable status rejects stale 83 percent",
+      "expected": {"battery_percent": 83, "reason": "accepted by gated F7 mouse parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-014",
+      "title": "F7 reply with mouse asleep keeps 83 percent only as last known",
+      "bytes": "05 01 00 53 01 01 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 mouse offline rejects 83 percent",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: asleep or offline; last known 83%", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-015",
+      "title": "F7 reply where the receiver cannot send",
+      "bytes": "05 01 00 53 01 00 00 02 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 mouse cannot-send rejects percent",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: cannot send; battery unverified", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-016",
+      "title": "F7 reply during RF boot",
+      "bytes": "05 01 00 53 01 00 01 02 00 01",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 RF boot rejects percent",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: RF boot active; battery unverified", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-017",
+      "title": "F7 reply with battery byte above 100",
+      "bytes": "05 01 00 65 01 00 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 rejects above-100 battery field",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: battery field out of range", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-018",
+      "title": "F7 reply in the shared mouse and keyboard slot",
+      "bytes": "05 01 00 53 01 00 01 03 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 mouse in dual slot can parse verified percent",
+      "expected": {"battery_percent": 83, "reason": "accepted by gated F7 mouse parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-019",
+      "title": "Keyboard-only slot is not read as a mouse battery",
+      "bytes": "05 01 00 53 01 00 01 01 00 00",
+      "provenance": "synthetic",
+      "origin": "tests/AjazzBatteryTray.Tests/Program.cs: F7 keyboard-only reply cannot be mistaken for mouse battery",
+      "expected": {"battery_percent": null, "reason": "unexpected status prefix", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-020",
+      "title": "Legacy reply reports 73 percent",
+      "bytes": "05 00 00 49",
+      "provenance": "synthetic",
+      "origin": "macos/main.swift: ApexBattery.parse([5, 0, 0, 73])",
+      "expected": {"battery_percent": 73, "reason": "accepted by existing parser", "outcome": "trusted"}
+    },
+    {
+      "id": "apex-v1-021",
+      "title": "Reply with the report ID stripped (three bytes)",
+      "bytes": "00 00 49",
+      "provenance": "synthetic",
+      "origin": "macos/main.swift: ApexBattery.parse([0, 0, 73])",
+      "expected": {"battery_percent": null, "reason": "short buffer", "outcome": "rejected"},
+      "known_drift": "The macOS Swift and High Sierra Objective-C parsers accept this 3-byte stripped body and return 73. Windows needs at least 4 bytes."
+    },
+    {
+      "id": "apex-v1-022",
+      "title": "Reply with the report ID stripped (four bytes)",
+      "bytes": "00 00 49 00",
+      "provenance": "synthetic",
+      "origin": "macos/high-sierra/main.m: ParseBattery stripped branch",
+      "expected": {"battery_percent": null, "reason": "unexpected status prefix", "outcome": "rejected"},
+      "known_drift": "Windows reads byte 0 as report ID 00, so the battery would be byte 3. The macOS Swift and High Sierra Objective-C parsers read the same bytes as a stripped body and return 73. Which framing each transport produces must be confirmed before this is unified."
+    },
+    {
+      "id": "apex-v1-023",
+      "title": "Keyboard-only F7 slot with clear prefix is read by the legacy rule",
+      "bytes": "05 00 00 53 01 00 01 01 00 00",
+      "provenance": "synthetic",
+      "origin": "PR 408 review: F7 shape check fails, legacy rule reads byte 3",
+      "expected": {"battery_percent": 83, "reason": "accepted by existing parser", "outcome": "baseline-only"},
+      "known_drift": "Baseline weakness shared with the Windows parser (also noted in PR 99). A trusted decoder must reject it; changing that is a separate reviewed parser-policy change."
+    },
+    {
+      "id": "apex-v1-024",
+      "title": "F7 mouse slot with an invalid offline flag is read by the legacy rule",
+      "bytes": "05 00 00 53 01 02 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "PR 408 review: byte 5 = 02 fails the F7 shape check",
+      "expected": {"battery_percent": 83, "reason": "accepted by existing parser", "outcome": "baseline-only"},
+      "known_drift": "Same baseline weakness as apex-v1-023."
+    },
+    {
+      "id": "apex-v1-025",
+      "title": "Shared receiver reply with report ID 00 and keyboard-only slot",
+      "bytes": "00 00 00 53 01 00 01 01 00 00",
+      "provenance": "synthetic",
+      "origin": "Report ID 00 (PR 402) combined with case apex-v1-023",
+      "expected": {"battery_percent": 83, "reason": "accepted by existing parser", "outcome": "baseline-only"},
+      "known_drift": "Same baseline weakness as apex-v1-023, now also reachable with report ID 00."
+    },
+    {
+      "id": "apex-v1-026",
+      "title": "F7 reply asleep with battery byte 0 has no last known value",
+      "bytes": "05 01 00 00 01 01 01 02 00 00",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/BatteryReportParser.cs: asleep branch without a valid value",
+      "expected": {"battery_percent": null, "reason": "F7 mouse: asleep or offline; battery unverified", "outcome": "rejected"}
+    },
+    {
+      "id": "apex-v1-027",
+      "title": "Report ID 01 is rejected",
+      "bytes": "01 00 00 32",
+      "provenance": "synthetic",
+      "origin": "src/AjazzBatteryTray/BatteryReportParser.cs: only 05 and 00 are reply IDs",
+      "expected": {"battery_percent": null, "reason": "unexpected report ID", "outcome": "rejected"}
+    }
+  ]
+}

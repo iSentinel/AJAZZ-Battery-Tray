@@ -1,3 +1,44 @@
+# Resume — Rust corpus follows main after PR 402/403
+
+- main e3138e6 changed BatteryReportParser.cs: report ID 00 valid, F7
+  ready flag no longer a gate, sleeping mouse keeps "last known N%" in
+  the reason. The merge tree failed 4 C# fixture cases, as designed.
+- Corpus bumped to apex_feature_reports.v2.json (cases 010/013/014/022
+  updated, 025-027 added); Rust decoder follows the new rules.
+- Corpora moved to protocol/fixtures/ next to dock_battery_replies.json
+  (no second fixture folder); Rust also replays the real dock captures.
+
+# Resume — PROTO-01 slice 2: AULA L99 fixtures and decoder
+
+- New `protocol/fixtures/aula_l99_battery_replies.v1.json`: 12 synthetic
+  battery replies plus the single approved 33-byte battery query.
+- Rust module `ajazz_protocol::aula_l99` follows AulaL99Protocol.cs:
+  32-byte body or 33 bytes with report ID 00, command 20 01 00, value
+  1..100; byte 0 means no reading. Only the exact query is approved.
+- Shared strict replay helpers in Rust (tests/common) and C#
+  (ProtocolFixtureReplay.RunApex/RunAula). C# compares percent only.
+- Physical L99 behaviour (sleep, wake, shared receiver IDs) stays a
+  hardware gate under KEY-01; this is offline replay only.
+
+# Resume — PROTO-01 slice 1: shared fixtures and read-only Rust decoder
+
+- New `fixtures/protocol/apex_feature_reports.v1.json` (now
+  `protocol/fixtures/apex_feature_reports.v2.json`): 24 versioned
+  feature-report 05 cases taken from existing C#/Swift/ObjC tests,
+  each tagged synthetic or sanitized owner capture.
+- New isolated `rust/` workspace with `ajazz-protocol`: no I/O, no
+  unsafe, no runtime dependencies; follows BatteryReportParser.cs.
+  Rust and C# tests both replay the same corpus.
+- Drift recorded, not fixed: macOS parsers accept stripped `00 00 NN`
+  replies and reject valid F7 replies. Needs hardware evidence first.
+- Review fix: F7-length replies that fail F7 checks but pass the
+  legacy `05 00 00 NN` rule are `baseline-only` (cases 023/024), never
+  trusted. Open blocker: reject them in a reviewed parser-policy change.
+  Both replay harnesses now fail on empty or malformed expectations.
+- New offline workflow test-rust.yml (fmt, clippy, tests, pinned 1.97.0)
+  for rust/** and fixtures/**; build.yml push paths include fixtures/**.
+- No production code, release or HID command changes.
+
 # Resume — beta.60 released; AJ159 physical battery acceptance open
 
 - PR #97 merged e9c1f21acee64e51b7b064a97492e434ad41b52f.
