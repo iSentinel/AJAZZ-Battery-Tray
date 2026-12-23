@@ -51,6 +51,7 @@ dependencies = [
 name = "ajazz-tray"
 version = "0.0.1"
 dependencies = [
+ "ajazz-cli",
  "ajazz-core",
  "ajazz-hid",
  "ajazz-service",
