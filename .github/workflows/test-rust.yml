@@ -83,6 +83,15 @@ jobs:
         run: |
           cargo clippy -p ajazz-tray --all-targets --locked -- -D warnings
           cargo build -p ajazz-tray --release --locked
+      # Read the list of resources inside the built file: the icon group,
+      # every picture it names and the description text must be there.
+      - name: Check the Windows tray file carries its icon and description
+        if: runner.os == 'Windows'
+        run: |
+          python -m pip install --quiet loguru
+          (cd tools && python -m unittest test_check_windows_icon.py)
+          python tools/check_windows_icon.py target/release/ajazz-tray.exe \
+            --description "AJAZZ Battery Tray (Rust experiment)"
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |

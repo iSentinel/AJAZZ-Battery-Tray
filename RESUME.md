@@ -1,3 +1,12 @@
+# Resume — Rust tray: program icon
+
+- Owner result (Windows, 2026-12-23, build of PR 416): saved settings
+  survive a restart and the "Receiver disconnected" notification
+  arrives after the dock is unplugged. Low battery toasts: not seen yet.
+- ajazz-tray.exe now carries an icon and a description (build.rs +
+  winresource; icon drawn by assets/make_icon.py). CI checks that the
+  resource is in the Windows file. macOS has no bundle, so no icon there.
+
 # Resume — Rust tray builds for macOS (menu bar), aimed at High Sierra
 
 - ajazz-tray shell now compiles for Windows and macOS. System-specific

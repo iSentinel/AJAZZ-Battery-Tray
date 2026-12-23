@@ -22,3 +22,7 @@ tray-icon = { version = "0.29", default-features = false }
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"
 winreg = "0.56"
+
+# Used only by build.rs, to put the program icon into the Windows file.
+[build-dependencies]
+winresource = "0.1"
