@@ -6,10 +6,14 @@
 //!
 //! The vendor and product ID are shared with other AULA keyboards, so
 //! callers must ask the user before using this module (opt-in), as the
-//! Windows tray app does. Only the battery status query can be sent.
+//! Windows tray app does. Only the battery status query can be sent:
+//! the real backend opens nothing but this interface ([`check_endpoint`])
+//! and wraps the device in [`ApprovedReportsOnly`].
 
 use crate::{HidError, InterfaceInfo};
-use ajazz_protocol::aula_l99::{battery_request, decode_battery_reply, Rejection};
+use ajazz_protocol::aula_l99::{
+    battery_request, decode_battery_reply, is_approved_request, Rejection,
+};
 use std::time::Duration;
 
 /// USB vendor ID the dongle reports.
@@ -46,6 +50,41 @@ pub trait ReportDevice {
     /// Wait up to `timeout` for one input report. `None` means nothing
     /// arrived in time.
     fn read_input(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, HidError>;
+}
+
+/// Allow opening only the dongle's battery interface. The real backend
+/// calls this before it opens anything for input and output reports.
+pub fn check_endpoint(info: &InterfaceInfo) -> Result<(), HidError> {
+    if is_battery_endpoint(info) {
+        Ok(())
+    } else {
+        Err(HidError::UnsupportedEndpoint)
+    }
+}
+
+/// A device wrapper that lets only the approved L99 battery query
+/// through. It sits directly in front of the operating system calls, so
+/// the rule holds for every caller, not only for [`query_battery`].
+pub struct ApprovedReportsOnly<D>(D);
+
+impl<D> ApprovedReportsOnly<D> {
+    /// Wrap a device.
+    pub fn new(device: D) -> Self {
+        Self(device)
+    }
+}
+
+impl<D: ReportDevice> ReportDevice for ApprovedReportsOnly<D> {
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError> {
+        if !is_approved_request(report) {
+            return Err(HidError::NotApproved);
+        }
+        self.0.write_output(report)
+    }
+
+    fn read_input(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        self.0.read_input(timeout)
+    }
 }
 
 /// One input report read after the query, with its decoded meaning.
