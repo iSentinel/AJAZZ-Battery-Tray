@@ -101,6 +101,12 @@ pub enum Text {
     SyncClockNow,
     /// Menu switch for keeping the dock clock set.
     AutoClock,
+    /// Menu command to save the diagnostic report.
+    SaveReport,
+    /// Report result: saved; the file path is added after it.
+    ReportSaved,
+    /// Report result: the file could not be written.
+    ReportFailed,
     /// Title of the menu for the charge on the dock screen.
     ScreenMenu,
     /// Dock screen choice: never.
@@ -189,6 +195,29 @@ fn clock_texts(text: Text) -> Translations {
             "Док не знайдено, час не надіслано.",
         ),
         Text::ClockNote => ("Dock clock", "Часы дока", "Годинник дока"),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts about the diagnostic report. Other texts give empty strings
+/// here.
+fn report_texts(text: Text) -> Translations {
+    match text {
+        Text::SaveReport => (
+            "Save diagnostic report",
+            "Сохранить отчёт диагностики",
+            "Зберегти звіт діагностики",
+        ),
+        Text::ReportSaved => (
+            "Diagnostic report saved:",
+            "Отчёт диагностики сохранён:",
+            "Звіт діагностики збережено:",
+        ),
+        Text::ReportFailed => (
+            "The diagnostic report could not be saved.",
+            "Не удалось сохранить отчёт диагностики.",
+            "Не вдалося зберегти звіт діагностики.",
+        ),
         _ => ("", "", ""),
     }
 }
@@ -333,6 +362,7 @@ pub fn text(language: Language, text: Text) -> &'static str {
         Text::ScreenMenu | Text::ScreenOff | Text::ScreenLow | Text::ScreenAlways => {
             screen_texts(text)
         }
+        Text::SaveReport | Text::ReportSaved | Text::ReportFailed => report_texts(text),
         Text::ReadEvery
         | Text::StartWithWindows
         | Text::LanguageMenu

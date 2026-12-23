@@ -1,6 +1,7 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{language_of, Message};
+use super::{language_of, report_path, system, Message};
+use ajazz_cli::diagnose::write_report;
 use ajazz_core::history::Reading;
 use ajazz_core::schedule::ClockSchedule;
 use ajazz_hid::system::SystemHid;
@@ -9,11 +10,13 @@ use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::history::History;
-use ajazz_tray::notice::{clock_result, notice_for, Notice};
+use ajazz_tray::notice::{clock_result, notice_for, report_result, Notice};
+use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{build_view, View};
+use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::event_loop::EventLoopProxy;
@@ -76,6 +79,8 @@ struct Worker {
     /// Result of the latest "set the dock clock now", shown as a menu
     /// line so it is visible where the system has no notifications.
     clock_note: Option<String>,
+    /// Result of the latest "save diagnostic report", shown the same way.
+    report_note: Option<String>,
 }
 
 impl Worker {
@@ -141,6 +146,33 @@ impl Worker {
         all_written
     }
 
+    /// Make the diagnostic report and save it. Returns the path, or
+    /// `None` when the HID system is not open, the devices cannot be
+    /// listed or the file cannot be written. The report is made in
+    /// memory first, so a failure leaves an earlier report untouched.
+    fn write_report_file(&self) -> Option<PathBuf> {
+        let backend = self.hid.as_ref()?;
+        let path = report_path()?;
+        let mut report = Vec::new();
+        write_report(backend, false, &std::thread::sleep, &mut report).ok()?;
+        replace_report(&path, &report).ok()?;
+        Some(path)
+    }
+
+    /// Save the diagnostic report, open it for the user and say where it
+    /// is: with a pop-up and a menu line. Runs on the worker thread
+    /// between two readings, so nothing else talks to the dock meanwhile.
+    fn save_report(&mut self, settings: Settings) -> Notice {
+        let saved = self.write_report_file();
+        if let Some(path) = &saved {
+            system::open_text_file(path);
+        }
+        let shown = saved.as_ref().map(|path| path.display().to_string());
+        let notice = report_result(shown.as_deref(), language_of(settings));
+        self.report_note = Some(notice.body.clone());
+        notice
+    }
+
     /// One round: read the battery, write the history, update the dock screens, set
     /// the dock clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
@@ -151,7 +183,11 @@ impl Worker {
             view.lines.push(failed.to_owned());
         }
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
+        if wake.save_report {
+            notices.push(self.save_report(wake.settings));
+        }
         view.lines.extend(self.clock_note.clone());
+        view.lines.extend(self.report_note.clone());
         let mut messages = vec![Message::Update(view)];
         messages.extend(notices.into_iter().map(Message::Notify));
         messages
@@ -185,10 +221,12 @@ pub(crate) fn poll_forever(
         started: Instant::now(),
         clock_note: None,
         history,
+        report_note: None,
     };
     let mut wake = Wake {
         settings: start,
         sync_clock: false,
+        save_report: false,
     };
     loop {
         for message in worker.round(wake) {
