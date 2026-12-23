@@ -96,8 +96,8 @@ impl FeatureDevice for SystemDevice {
 }
 
 impl ReportDevice for SystemDevice {
-    fn write_output(&mut self, report: &[u8]) -> Result<(), HidError> {
-        self.0.write(report).map(|_| ()).map_err(system_error)
+    fn write_output(&mut self, report: &[u8]) -> Result<usize, HidError> {
+        self.0.write(report).map_err(system_error)
     }
 
     fn read_input(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {

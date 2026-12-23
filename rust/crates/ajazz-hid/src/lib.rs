@@ -89,6 +89,13 @@ impl InterfaceInfo {
 pub enum HidError {
     /// The report is not the approved battery request; nothing was sent.
     NotApproved,
+    /// The system accepted only a part of a report, so no reply is read.
+    ShortWrite {
+        /// Bytes the system accepted.
+        sent: usize,
+        /// Bytes that had to be sent.
+        expected: usize,
+    },
     /// The operating system or the device reported an error.
     System(String),
 }
@@ -97,6 +104,12 @@ impl fmt::Display for HidError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotApproved => f.write_str("request is not approved; nothing was sent"),
+            Self::ShortWrite { sent, expected } => {
+                write!(
+                    f,
+                    "only {sent} of {expected} bytes were sent; no reply read"
+                )
+            }
             Self::System(message) => write!(f, "HID error: {message}"),
         }
     }
