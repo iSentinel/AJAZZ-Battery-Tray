@@ -6,12 +6,14 @@ use crate::alerts::{DisconnectAlert, LowBatteryAlert, Thresholds};
 /// What one poll of one receiver found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PollResult {
-    /// A trusted battery value, 1..=100.
+    /// A trusted battery value, 1..=100. A value outside that range is
+    /// not believed: the monitor treats the poll as [`PollResult::NoValue`].
     Fresh(u8),
     /// The mouse is asleep or offline. The receiver may still report the
     /// charge the mouse had before it went to sleep.
     Asleep {
-        /// Remembered charge from the receiver, if it gave one.
+        /// Remembered charge from the receiver, if it gave one. A value
+        /// outside 1..=100 is ignored, as if none was given.
         last_known: Option<u8>,
     },
     /// The receiver is plugged in but gave no usable value.
@@ -19,7 +21,10 @@ pub enum PollResult {
     /// The receiver is not in the device list.
     ReceiverMissing,
     /// The device list itself could not be read. This says nothing about
-    /// the receiver, so it never counts as a disconnect.
+    /// the receiver, so it never counts as a disconnect. It also does not
+    /// reset the count of missing polls: "missing, unknown, missing"
+    /// confirms a disconnect just like two missing polls in a row. The
+    /// Windows app behaves the same way (it skips such a poll).
     PresenceUnknown,
 }
 
@@ -57,6 +62,29 @@ pub enum Event {
     ReceiverDisconnected,
 }
 
+/// Lowest and highest battery level that can be shown.
+const VALID_PERCENT: std::ops::RangeInclusive<u8> = 1..=100;
+
+/// The value, if it is a possible battery level (1..=100).
+fn valid_percent(percent: u8) -> Option<u8> {
+    VALID_PERCENT.contains(&percent).then_some(percent)
+}
+
+/// Replace values that cannot be battery levels, so that nothing outside
+/// 1..=100 can ever reach the shown state or raise an alert, whatever a
+/// caller passes in.
+fn checked(result: PollResult) -> PollResult {
+    match result {
+        PollResult::Fresh(percent) => {
+            valid_percent(percent).map_or(PollResult::NoValue, PollResult::Fresh)
+        }
+        PollResult::Asleep { last_known } => PollResult::Asleep {
+            last_known: last_known.and_then(valid_percent),
+        },
+        other => other,
+    }
+}
+
 /// Tracks one receiver across polls.
 #[derive(Debug, Clone, Default)]
 pub struct Monitor {
@@ -90,12 +118,14 @@ impl Monitor {
 
     /// Feed one poll result and get the events it caused.
     ///
+    /// Values outside 1..=100 are never shown and never alert: such a
+    /// fresh value counts as no value, such a remembered value is dropped.
     /// Only [`PollResult::Fresh`] can raise a low-battery alert. A missing
     /// receiver keeps the previous state until two polls in a row confirm
     /// it; then the remembered value is dropped.
     pub fn apply(&mut self, result: PollResult, thresholds: Thresholds) -> Vec<Event> {
         let mut events = Vec::new();
-        let next = match result {
+        let next = match checked(result) {
             PollResult::Fresh(percent) => {
                 self.disconnect.evaluate(true, true);
                 if let Some(below) = self.low_battery.evaluate(percent, thresholds) {

@@ -181,3 +181,81 @@ fn schedule_forgets_absent_receivers_and_fixes_bad_intervals() {
     assert!(!schedule.is_due("b", 29_999, 7, false));
     assert!(schedule.is_due("b", 30_000, 7, false));
 }
+
+#[test]
+fn impossible_fresh_values_are_never_shown_and_never_alert() {
+    for impossible in [0, 101, 255] {
+        // With nothing known before, the state stays unknown.
+        let mut monitor = Monitor::default();
+        let events = monitor.apply(PollResult::Fresh(impossible), Thresholds::default());
+        assert!(events.is_empty(), "{impossible}: {events:?}");
+        assert_eq!(monitor.state(), BatteryState::Unknown);
+
+        // A good value seen before is kept, as "last known".
+        let mut monitor = Monitor::default();
+        monitor.apply(PollResult::Fresh(80), Thresholds::default());
+        let events = monitor.apply(PollResult::Fresh(impossible), Thresholds::default());
+        let cached = BatteryState::Cached { percent: 80 };
+        assert_eq!(events, vec![Event::StateChanged(cached)], "{impossible}");
+    }
+}
+
+#[test]
+fn impossible_remembered_values_are_dropped() {
+    for impossible in [0, 101, 255] {
+        let asleep = PollResult::Asleep {
+            last_known: Some(impossible),
+        };
+        let mut monitor = Monitor::default();
+        assert!(monitor.apply(asleep, Thresholds::default()).is_empty());
+        assert_eq!(monitor.state(), BatteryState::Unknown);
+
+        // The earlier good value wins over the impossible one.
+        let mut monitor = Monitor::default();
+        monitor.apply(PollResult::Fresh(42), Thresholds::default());
+        monitor.apply(asleep, Thresholds::default());
+        assert_eq!(monitor.state(), BatteryState::Cached { percent: 42 });
+    }
+}
+
+#[test]
+fn the_edges_of_the_valid_range_are_accepted() {
+    for (percent, alerts) in [(1, true), (100, false)] {
+        let mut monitor = Monitor::default();
+        let events = monitor.apply(PollResult::Fresh(percent), Thresholds::default());
+        assert_eq!(
+            events[0],
+            Event::StateChanged(BatteryState::Fresh { percent })
+        );
+        assert_eq!(events.len() > 1, alerts, "{percent}");
+    }
+}
+
+#[test]
+fn unknown_presence_between_two_missing_polls_does_not_restart_the_count() {
+    let thresholds = Thresholds::default();
+    let mut monitor = Monitor::default();
+    monitor.apply(PollResult::Fresh(70), thresholds);
+    assert!(monitor
+        .apply(PollResult::ReceiverMissing, thresholds)
+        .is_empty());
+    assert!(monitor
+        .apply(PollResult::PresenceUnknown, thresholds)
+        .is_empty());
+    assert_eq!(monitor.state(), BatteryState::Fresh { percent: 70 });
+    let events = monitor.apply(PollResult::ReceiverMissing, thresholds);
+    assert!(events.contains(&Event::ReceiverDisconnected));
+    assert_eq!(monitor.state(), BatteryState::Disconnected);
+}
+
+#[test]
+fn a_present_receiver_between_two_missing_polls_restarts_the_count() {
+    let thresholds = Thresholds::default();
+    let mut monitor = Monitor::default();
+    monitor.apply(PollResult::Fresh(70), thresholds);
+    monitor.apply(PollResult::ReceiverMissing, thresholds);
+    monitor.apply(PollResult::NoValue, thresholds);
+    let events = monitor.apply(PollResult::ReceiverMissing, thresholds);
+    assert!(!events.contains(&Event::ReceiverDisconnected));
+    assert_ne!(monitor.state(), BatteryState::Disconnected);
+}
