@@ -9,12 +9,23 @@ fn no_hid() -> Result<Box<dyn ajazz_hid::HidBackend>, ajazz_hid::HidError> {
     panic!("an offline command tried to open the HID system");
 }
 
+/// Offline commands must not wait either.
+fn no_sleep(_: std::time::Duration) {
+    panic!("an offline command tried to wait");
+}
+
+/// The outside world for offline commands: nothing may be used.
+const OFFLINE: ajazz_cli::System = ajazz_cli::System {
+    hid: &no_hid,
+    sleep: &no_sleep,
+};
+
 /// Run the tool with text arguments and optional standard input.
 /// Returns (exit code, standard output, standard error).
 fn ajazz(args: &str, stdin: &str) -> (i32, String, String) {
     let args: Vec<String> = args.split_whitespace().map(String::from).collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&args, stdin.as_bytes(), &mut out, &mut err, &no_hid);
+    let code = run(&args, stdin.as_bytes(), &mut out, &mut err, &OFFLINE);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -140,7 +151,7 @@ fn output_failures_give_their_own_exit_code() {
             let args: Vec<String> = args.split_whitespace().map(String::from).collect();
             let mut out = BrokenOutput { fail_on_write };
             let mut err = Vec::new();
-            let code = run(&args, "".as_bytes(), &mut out, &mut err, &no_hid);
+            let code = run(&args, "".as_bytes(), &mut out, &mut err, &OFFLINE);
             assert_eq!(code, EXIT_OUTPUT_FAILED, "{args:?}");
             assert!(String::from_utf8(err).unwrap().contains("cannot write"));
         }
@@ -152,7 +163,7 @@ fn output_failures_give_their_own_exit_code() {
             "-".into(),
         ];
         let input = "05 00 00 64\n".as_bytes();
-        let code = run(&args, input, &mut out, &mut Vec::new(), &no_hid);
+        let code = run(&args, input, &mut out, &mut Vec::new(), &OFFLINE);
         assert_eq!(code, EXIT_OUTPUT_FAILED);
     }
 }

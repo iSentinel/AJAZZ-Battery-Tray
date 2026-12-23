@@ -6,9 +6,14 @@ version = 4
 name = "ajazz-cli"
 version = "0.0.1"
 dependencies = [
+ "ajazz-core",
  "ajazz-hid",
  "ajazz-protocol",
 ]
+
+[[package]]
+name = "ajazz-core"
+version = "0.0.1"
 
 [[package]]
 name = "ajazz-hid"

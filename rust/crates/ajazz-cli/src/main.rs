@@ -13,6 +13,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let stdin = std::io::stdin().lock();
     let (mut out, mut err) = (std::io::stdout(), std::io::stderr());
-    let code = ajazz_cli::run(&args, stdin, &mut out, &mut err, &open_hid);
+    let system = ajazz_cli::System {
+        hid: &open_hid,
+        sleep: &std::thread::sleep,
+    };
+    let code = ajazz_cli::run(&args, stdin, &mut out, &mut err, &system);
     std::process::exit(code);
 }

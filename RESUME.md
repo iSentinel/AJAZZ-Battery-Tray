@@ -1,3 +1,17 @@
+# Resume — shared rules in Rust: ajazz-core + ajazz watch
+
+- New crate rust/crates/ajazz-core (no device access, no clock):
+  alerts (port of AlertPolicy.cs / ConnectionAlertPolicy.cs), monitor
+  (Fresh / Cached / Disconnected state and events), schedule (15, 30,
+  60, 120 s poll intervals). 11 tests mirror the C# alert checks.
+- `ajazz watch [--interval S] [--count N]` polls every battery
+  interface and prints only changes and alerts. A failed device listing
+  is never taken for an unplugged receiver. Tests use a scripted fake
+  HID system and a fake sleep, so they do not wait.
+- The device commands now get HID and sleep through `ajazz_cli::System`.
+- NOT_RUN on hardware. The tray apps do not use ajazz-core yet; C# and
+  Rust rules are kept equal only by mirrored tests so far.
+
 # Resume — Rust reads the real dock: ajazz list / battery
 
 - New crate rust/crates/ajazz-hid (hidapi): lists HID interfaces and

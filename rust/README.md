@@ -12,8 +12,9 @@ work once PR 406 is merged.
 | Crate | What it does |
 | --- | --- |
 | [`ajazz-protocol`](crates/ajazz-protocol) | Turns the receiver's battery reply (feature report `05`) into a percentage or a clear rejection reason. Module `aula_l99` does the same for the AULA L99 dongle and builds its single approved battery query. Read-only: it never opens a device and never sends a command. |
+| [`ajazz-core`](crates/ajazz-core) | The rules every app shares, with no device access and no clock: what to show after each reading (fresh, last known, unplugged), low battery alerts with their 5-point reset margin, the two-reading unplug confirmation and the allowed poll intervals. Ported from the Windows `AlertPolicy` and `ConnectionAlertPolicy`. |
 | [`ajazz-hid`](crates/ajazz-hid) | The only crate that touches hardware. Lists HID interfaces and sends the one approved battery status request through `hidapi` (Windows HID, macOS IOKit, Linux hidraw). Every outgoing report is checked first; paths and serial numbers stay inside. |
-| [`ajazz-cli`](crates/ajazz-cli) | `ajazz` tool: `list` and `battery` for real devices, `decode` and `replay` for saved replies, with `--help` and stable exit codes. See its [README](crates/ajazz-cli/README.md) for download and test steps. |
+| [`ajazz-cli`](crates/ajazz-cli) | `ajazz` tool: `list`, `battery` and `watch` for real devices, `decode` and `replay` for saved replies, with `--help` and stable exit codes. See its [README](crates/ajazz-cli/README.md) for download and test steps. |
 
 The decoder follows the Windows parser
 (`src/AjazzBatteryTray/BatteryReportParser.cs`) exactly, including the
