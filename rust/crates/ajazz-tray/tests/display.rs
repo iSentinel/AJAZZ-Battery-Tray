@@ -1,7 +1,9 @@
 //! Tests for the tray display rules: texts, badge choice and the icon.
 
-use ajazz_core::monitor::BatteryState;
+use ajazz_core::monitor::{BatteryState, Event};
 use ajazz_tray::icon::{badge_style, render, SIZE};
+use ajazz_tray::notice::notice_for;
+use ajazz_tray::settings::Settings;
 use ajazz_tray::view::{build_view, Badge};
 
 /// A named device state.
@@ -97,4 +99,49 @@ fn every_badge_draws_a_full_opaque_icon_with_a_number() {
 fn different_numbers_give_different_pictures() {
     assert_ne!(render(Badge::Fresh(68)), render(Badge::Fresh(88)));
     assert_ne!(render(Badge::Fresh(100)), render(Badge::Fresh(10)));
+}
+
+#[test]
+fn only_alerts_raise_a_notification() {
+    let low = notice_for("dock #1", Event::LowBattery { below: 25 }).unwrap();
+    assert_eq!(low.title, "dock #1");
+    assert!(low.body.contains("below 25%"));
+
+    let gone = notice_for("dock #1", Event::ReceiverDisconnected).unwrap();
+    assert!(gone.body.contains("disconnected"));
+
+    let change = Event::StateChanged(BatteryState::Fresh { percent: 80 });
+    assert_eq!(notice_for("dock #1", change), None);
+}
+
+#[test]
+fn settings_survive_saving_and_loading() {
+    let chosen = Settings {
+        aula_l99: true,
+        interval: 120,
+    };
+    assert_eq!(Settings::parse(&chosen.to_text()), chosen);
+    assert_eq!(
+        Settings::parse(&Settings::default().to_text()),
+        Settings::default()
+    );
+}
+
+#[test]
+fn damaged_settings_fall_back_to_safe_defaults() {
+    let defaults = Settings::default();
+    assert_eq!((defaults.aula_l99, defaults.interval), (false, 30));
+    for text in [
+        "",
+        "garbage",
+        "interval=7",
+        "interval=soon",
+        "aula_l99=yes",
+        "=",
+        "x=1",
+    ] {
+        assert_eq!(Settings::parse(text), defaults, "{text:?}");
+    }
+    let mixed = Settings::parse("junk\n interval = 60 \r\naula_l99=true\n");
+    assert_eq!((mixed.aula_l99, mixed.interval), (true, 60));
 }
