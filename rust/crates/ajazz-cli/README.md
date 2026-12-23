@@ -1,60 +1,119 @@
-# ajazz (offline command line tool)
+# ajazz (experimental command line tool)
 
-Status: EXPERIMENT. The tool decodes battery replies that were saved
-earlier, for example from a diagnostics log. It **never opens a device and
-never sends anything**, so it is safe to run on any computer.
-Commands that talk to a device (`list`, `battery`) are planned for a later,
-separately reviewed step.
+Status: EXPERIMENT, for testing on real hardware. It does not replace the
+tray apps and is not a release.
 
-## Build and run
+What it can do:
 
-From the `rust/` folder:
+- `ajazz list`: show connected AJAZZ HID interfaces. Sends nothing.
+- `ajazz battery`: read the battery level through a 2.4 GHz dock
+  (`3151:5007`) or from a mouse on a cable (`3151:4026`).
+- `ajazz decode` / `ajazz replay`: explain saved reply bytes. These never
+  open a device.
+
+Safety: `battery` sends only the battery status request (`00 F7 00 ...`),
+the same one the Windows, macOS and Linux tray apps send. It changes no
+setting. No other command can be sent by this tool. Serial numbers and
+device paths are never printed.
+
+## Get the program
+
+Ready-made test builds are attached to each run of the
+"Test experimental Rust core" workflow on GitHub (Actions tab, open the
+latest run, section "Artifacts"):
+
+| Artifact | For |
+| --- | --- |
+| `ajazz-cli-windows-x64-experimental` | Windows 10/11, 64-bit: `ajazz.exe` |
+| `ajazz-cli-macos-intel-10.13-experimental` | Intel Mac, macOS 10.13 High Sierra or newer: `ajazz` |
+
+Or build it yourself from the `rust/` folder (Rust from <https://rustup.rs>;
+on Linux also `sudo apt install libudev-dev`):
 
 ```sh
-cargo run -p ajazz-cli -- --help
-cargo run -p ajazz-cli -- decode --device apex 05 00 00 49
+cargo build -p ajazz-cli --release
+# result: target/release/ajazz (ajazz.exe on Windows)
 ```
 
-To get a stand-alone program: `cargo build -p ajazz-cli --release`, then
-use `target/release/ajazz` (`ajazz.exe` on Windows).
+## Testing a real mouse
+
+1. Quit the AJAZZ Battery Tray app and the vendor software, so only one
+   program talks to the dock.
+2. Wake the mouse (move it), then run in a terminal:
+
+   Windows (PowerShell, in the folder with `ajazz.exe`):
+
+   ```powershell
+   .\ajazz.exe list
+   .\ajazz.exe battery --verbose
+   ```
+
+   macOS (Terminal, in the folder with `ajazz`):
+
+   ```sh
+   chmod +x ajazz
+   xattr -d com.apple.quarantine ajazz   # only if macOS blocks the download
+   ./ajazz list
+   ./ajazz battery --verbose
+   ```
+
+3. If `list` shows no battery interface, run `ajazz list --all` and send
+   the whole output. It shows the vendor and product ID of every HID
+   device, which is what is needed to add a new mouse model or colour.
+
+Linux needs read/write access to the dock's `hidraw` node (the udev rule
+from `linux/README.md`, or run with `sudo` for a one-off test).
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `ajazz decode --device <DEVICE> <HEX BYTES...>` | Decode one reply, e.g. `05 00 00 49`. Spaces between bytes are optional. |
+| `ajazz list [--all]` | Show AJAZZ HID interfaces (vendor `3151`) and mark the battery interface. `--all` shows every HID device. |
+| `ajazz battery [--verbose]` | Ask every supported dock or cabled mouse for the battery level. `--verbose` also prints each reply (first 12 bytes) and how it was decoded. |
+| `ajazz decode --device <DEVICE> <HEX BYTES...>` | Decode one saved reply, e.g. `05 00 00 49`. Spaces between bytes are optional. |
 | `ajazz replay --device <DEVICE> <FILE \| ->` | Decode one reply per line from a file, or from standard input with `-`. Empty lines and lines starting with `#` are skipped. |
 | `ajazz --help`, `ajazz --version` | Show help or version. |
 
-Devices: `apex` (AJAZZ APEX receiver, feature report 05) and `aula-l99`
-(AULA L99 2.4 GHz dongle).
+Devices for `decode` and `replay`: `apex` (AJAZZ APEX receiver) and
+`aula-l99` (AULA L99 2.4 GHz dongle).
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Every reply gave a trusted battery value. |
+| 0 | Every reply gave a trusted battery value (`list`: a battery interface was found). |
 | 1 | Wrong arguments, unreadable file, bad hex text, or no replies in the input. |
-| 2 | At least one reply gave no trusted battery value. |
+| 2 | At least one reply gave no trusted battery value (for example the mouse is asleep). |
 | 3 | The result could not be written (closed pipe, full disk). The report may be missing or incomplete. |
+| 4 | No supported receiver was found, or the HID system could not be used. |
 
 Errors go to standard error; results go to standard output. Reply bytes
 must be ASCII hex digits only: signs such as `+9` or prefixes such as
 `0x` are refused with exit code 1.
 
-## Example
+## Example output
 
 ```text
-$ cat saved.txt
-# replies copied from a log
-05 00 00 64
-05 00 00 53 01 00 01 01 00 00
-$ ajazz replay --device apex saved.txt
-line 2: battery 100% (legacy reply)
-line 3: not trusted: old rules read 83%, but the reply failed the F7 checks
-$ echo $?
-2
+$ ajazz list
+3151:5007  usage 0001:0006  interface  0  AJAZZ 2.4G 8K
+3151:5007  usage FFFF:0002  interface  2  AJAZZ 2.4G 8K  <- battery interface (2.4 GHz dock)
+2 interface(s) shown
+
+$ ajazz battery --verbose
+2.4 GHz dock (3151:5007): battery 90%
+  request 65 bytes, read as report 05: 05 00 00 5A 01 00 01 02 00 00 00 00 -> battery 90% (F7 mouse status)
 ```
+
+A sleeping mouse gives exit code 2 and a line such as
+`F7 mouse: asleep or offline; last known 99%`: the old value is shown only
+as a remembered one, never as a fresh reading.
 
 The output is plain text for people and may change between versions;
 a stable machine-readable (JSON) form is not part of this step.
+
+## Not tested yet
+
+The device commands are checked with a fake device in the automatic
+tests. They have not been run on a real dock by the author. Reading on
+Windows, on macOS 10.13 and on newer macOS each needs a run on real
+hardware before anything is built on top of them.

@@ -1,0 +1,6 @@
+# Build settings shared by local builds and CI.
+
+# Link the C runtime into ajazz.exe so it runs on a clean Windows
+# install without the Visual C++ redistributable.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

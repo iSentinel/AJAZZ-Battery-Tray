@@ -1,6 +1,6 @@
 [package]
 name = "ajazz-cli"
-description = "Offline command line tool: decode saved AJAZZ / AULA battery replies. No device I/O."
+description = "Command line tool: read the AJAZZ APEX battery and decode saved replies."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,5 @@ name = "ajazz"
 path = "src/main.rs"
 
 [dependencies]
+ajazz-hid = { path = "../ajazz-hid" }
 ajazz-protocol = { path = "../ajazz-protocol" }

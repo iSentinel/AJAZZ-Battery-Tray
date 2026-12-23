@@ -1,7 +1,10 @@
 name: Test experimental Rust core
 
 # Offline checks for the isolated rust/ workspace and the shared protocol
-# fixtures. This workflow builds nothing that ships and is not a release gate.
+# fixtures, plus test builds of the experimental `ajazz` command line tool
+# for Windows and Intel macOS 10.13+. The builds are run artifacts for
+# hardware testing only: nothing here is released and this is not a
+# release gate.
 on:
   push:
     branches: [main]
@@ -35,9 +38,71 @@ jobs:
       # rustup reads rust/rust-toolchain.toml and installs the pinned version.
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      # hidapi reads device details through udev on Linux.
+      - name: Install Linux HID build dependency
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Lints
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests (unit, fixture replay, robustness, doc examples)
         run: cargo test --workspace --locked
+
+  build:
+    name: build ${{ matrix.name }}
+    needs: rust
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            binary: ajazz.exe
+          # Intel build that must also start on macOS 10.13 High Sierra.
+          - name: macos-intel-10.13
+            os: macos-15-intel
+            binary: ajazz
+    env:
+      # Used on macOS only: oldest system the binary may run on.
+      MACOSX_DEPLOYMENT_TARGET: '10.13'
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Build release binary
+        run: cargo build -p ajazz-cli --release --locked
+      - name: Check the macOS minimum version is 10.13
+        if: runner.os == 'macOS'
+        run: |
+          minimum=$(otool -l target/release/ajazz | awk '
+            /LC_VERSION_MIN_MACOSX/ { old = 1 }
+            old && $1 == "version" { print $2; exit }
+            /LC_BUILD_VERSION/ { new = 1 }
+            new && $1 == "minos" { print $2; exit }')
+          echo "minimum macOS version in the binary: $minimum"
+          case "$minimum" in
+            10.13|10.13.0) ;;
+            *) echo "expected 10.13"; exit 1 ;;
+          esac
+      - name: Smoke test (no device on the runner)
+        run: |
+          bin=target/release/${{ matrix.binary }}
+          "$bin" --help
+          "$bin" decode --device apex 05 00 00 49
+          # Exit code 4 means the HID system works and no dock is attached.
+          "$bin" list --all || [ $? -eq 4 ]
+      - name: Collect files for download
+        run: |
+          mkdir -p ../dist-ajazz
+          cp target/release/${{ matrix.binary }} crates/ajazz-cli/README.md ../LICENSE ../dist-ajazz/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ajazz-cli-${{ matrix.name }}-experimental
+          path: dist-ajazz/
+          if-no-files-found: error

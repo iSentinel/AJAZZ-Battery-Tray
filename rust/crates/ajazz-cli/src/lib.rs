@@ -1,8 +1,13 @@
-//! Offline command line logic for the `ajazz` tool.
+//! Command line logic for the `ajazz` tool.
 //!
-//! The tool only reads bytes typed on the command line or saved in a text
-//! file and explains what the decoders make of them. It never opens a
-//! device, so it is safe to run anywhere, including CI.
+//! Offline commands (`decode`, `replay`) only read bytes typed on the
+//! command line or saved in a text file. They never open a device, so
+//! they are safe to run anywhere, including CI.
+//!
+//! Device commands (`list`, `battery`) are in [`device`]. `list` only
+//! reads what the operating system knows about connected HID devices.
+//! `battery` sends the one approved battery status request, the same
+//! request the tray apps send; it changes no setting.
 //!
 //! Everything lives in this library so tests can call it directly;
 //! `main.rs` only passes the real arguments and streams in.
@@ -10,6 +15,9 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod device;
+
+use ajazz_hid::{HidBackend, HidError};
 use ajazz_protocol::{aula_l99, decode_feature_report, ReplyLayout, Trust};
 use std::io::{BufRead, Write};
 
@@ -22,35 +30,56 @@ pub const EXIT_NO_TRUSTED_BATTERY: i32 = 2;
 /// Exit code: the result could not be written (for example a closed pipe
 /// or a full disk), so the report may be missing or incomplete.
 pub const EXIT_OUTPUT_FAILED: i32 = 3;
+/// Exit code: no supported receiver was found, or it could not be opened.
+pub const EXIT_NO_DEVICE: i32 = 4;
+
+/// Opens the HID system on demand. Offline commands never call it.
+pub type HidOpener<'a> = dyn Fn() -> Result<Box<dyn HidBackend>, HidError> + 'a;
 
 /// Help text shown by `ajazz --help`.
 pub const HELP: &str = "\
-ajazz - offline decoder for saved AJAZZ / AULA battery replies
-
-It never opens a device and never sends anything.
+ajazz - battery reader and reply decoder for AJAZZ APEX / AULA devices
 
 USAGE:
+    ajazz list [--all]
+    ajazz battery [--verbose]
     ajazz decode --device <DEVICE> <HEX BYTES...>
     ajazz replay --device <DEVICE> <FILE | ->
     ajazz --help | --version
 
-DEVICES:
-    apex       AJAZZ APEX receiver (3151:5007), feature report 05
-    aula-l99   AULA L99 2.4 GHz dongle, battery query 0x20
+DEVICE COMMANDS (need a connected dock or mouse):
+    list       Show AJAZZ HID interfaces (vendor 3151) and mark the one
+               that answers the battery request. Reads descriptions only;
+               sends nothing. With --all, show every HID device.
+    battery    Ask each supported dock (3151:5007) or cabled mouse
+               (3151:4026) for the battery level. Sends only the battery
+               status request that the tray apps send; changes no setting.
+               With --verbose, also show each reply (first 12 bytes).
+               Close the tray app first so two programs do not talk to
+               the dock at once.
 
-COMMANDS:
+OFFLINE COMMANDS (never open a device):
     decode     Decode one reply given as hex bytes, e.g. 05 00 00 49
     replay     Decode one reply per line from a text file, or from
                standard input when the file is '-'. Empty lines and
                lines starting with '#' are skipped.
 
+DEVICES for decode and replay:
+    apex       AJAZZ APEX receiver, battery status reply
+    aula-l99   AULA L99 2.4 GHz dongle, battery query 0x20
+
 EXIT CODES:
-    0   every reply gave a trusted battery value
+    0   every reply gave a trusted battery value (list: receiver found)
     1   wrong arguments, unreadable file, bad hex text or no replies
     2   at least one reply gave no trusted battery value
     3   the result could not be written (closed pipe, full disk)
+    4   no supported receiver found, or it could not be opened
+
+Serial numbers and device paths are never printed.
 
 EXAMPLES:
+    ajazz list
+    ajazz battery --verbose
     ajazz decode --device apex 05 00 00 49
     ajazz replay --device aula-l99 saved-replies.txt
 ";
@@ -113,7 +142,7 @@ pub fn decode(device: Device, bytes: &[u8]) -> Verdict {
 }
 
 /// Explain an APEX reply, including untrusted baseline-only values.
-fn decode_apex(bytes: &[u8]) -> Verdict {
+pub(crate) fn decode_apex(bytes: &[u8]) -> Verdict {
     match decode_feature_report(bytes) {
         Ok(reading) if reading.trust == Trust::Trusted => {
             let layout = match reading.layout {
@@ -147,9 +176,11 @@ fn verdict(trusted: bool, text: String) -> Verdict {
 
 /// Why a command stopped early.
 #[derive(Debug)]
-enum Failure {
+pub(crate) enum Failure {
     /// Wrong arguments, unreadable input, bad hex or no replies.
     Usage(String),
+    /// No supported receiver, or the HID system could not be used.
+    Device(String),
     /// Writing the result failed.
     Output(std::io::Error),
 }
@@ -161,7 +192,7 @@ impl From<std::io::Error> for Failure {
 }
 
 /// Exit code for a finished run: 0 when every reply was trusted, else 2.
-fn trusted_code(all_trusted: bool) -> i32 {
+pub(crate) fn trusted_code(all_trusted: bool) -> i32 {
     if all_trusted {
         EXIT_OK
     } else {
@@ -240,7 +271,12 @@ fn run_replay(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Res
 }
 
 /// Pick and run the command named by the first argument.
-fn dispatch(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Result<i32, Failure> {
+fn dispatch(
+    args: &[String],
+    stdin: impl BufRead,
+    out: &mut impl Write,
+    hid: &HidOpener,
+) -> Result<i32, Failure> {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h" | "help") => write!(out, "{HELP}")?,
         Some("--version" | "-V") => {
@@ -248,6 +284,8 @@ fn dispatch(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Resul
         }
         Some("decode") => return run_decode(&args[1..], out),
         Some("replay") => return run_replay(&args[1..], stdin, out),
+        Some("list") => return device::run_list(&args[1..], out, hid),
+        Some("battery") => return device::run_battery(&args[1..], out, hid),
         Some(other) => return Err(Failure::Usage(format!("unknown command '{other}'"))),
     }
     Ok(EXIT_OK)
@@ -255,22 +293,28 @@ fn dispatch(args: &[String], stdin: impl BufRead, out: &mut impl Write) -> Resul
 
 /// Entry point used by `main.rs` and the tests.
 ///
-/// `args` are the arguments after the program name. The result is flushed
-/// before returning; any write or flush failure gives [`EXIT_OUTPUT_FAILED`].
-/// Usage errors are written to `err` together with a hint to use `--help`.
+/// `args` are the arguments after the program name. `hid` opens the HID
+/// system and is called only by the device commands. The result is
+/// flushed before returning; any write or flush failure gives
+/// [`EXIT_OUTPUT_FAILED`]. Errors are written to `err`.
 pub fn run(
     args: &[String],
     stdin: impl BufRead,
     out: &mut impl Write,
     err: &mut impl Write,
+    hid: &HidOpener,
 ) -> i32 {
-    let result = dispatch(args, stdin, out).and_then(|code| Ok(out.flush().map(|_| code)?));
+    let result = dispatch(args, stdin, out, hid).and_then(|code| Ok(out.flush().map(|_| code)?));
+    // Nothing more can be done if an error text itself cannot be written.
     match result {
         Ok(code) => code,
         Err(Failure::Usage(message)) => {
-            // Nothing more can be done if the error text itself cannot be written.
             let _ = writeln!(err, "error: {message}\nRun 'ajazz --help' for usage.");
             EXIT_USAGE
+        }
+        Err(Failure::Device(message)) => {
+            let _ = writeln!(err, "{message}");
+            EXIT_NO_DEVICE
         }
         Err(Failure::Output(error)) => {
             let _ = writeln!(err, "error: cannot write the result: {error}");

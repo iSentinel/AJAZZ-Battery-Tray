@@ -1,14 +1,20 @@
-//! Tests for the offline `ajazz` command line tool.
+//! Tests for the offline commands of the `ajazz` tool (`decode`, `replay`).
 
 use ajazz_cli::{parse_hex, run, EXIT_NO_TRUSTED_BATTERY, EXIT_OK, EXIT_OUTPUT_FAILED, EXIT_USAGE};
 use std::io::{self, Write};
+
+/// HID opener for offline commands: they must never open a device, so
+/// calling it fails the test.
+fn no_hid() -> Result<Box<dyn ajazz_hid::HidBackend>, ajazz_hid::HidError> {
+    panic!("an offline command tried to open the HID system");
+}
 
 /// Run the tool with text arguments and optional standard input.
 /// Returns (exit code, standard output, standard error).
 fn ajazz(args: &str, stdin: &str) -> (i32, String, String) {
     let args: Vec<String> = args.split_whitespace().map(String::from).collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(&args, stdin.as_bytes(), &mut out, &mut err);
+    let code = run(&args, stdin.as_bytes(), &mut out, &mut err, &no_hid);
     (
         code,
         String::from_utf8(out).unwrap(),
@@ -134,7 +140,7 @@ fn output_failures_give_their_own_exit_code() {
             let args: Vec<String> = args.split_whitespace().map(String::from).collect();
             let mut out = BrokenOutput { fail_on_write };
             let mut err = Vec::new();
-            let code = run(&args, "".as_bytes(), &mut out, &mut err);
+            let code = run(&args, "".as_bytes(), &mut out, &mut err, &no_hid);
             assert_eq!(code, EXIT_OUTPUT_FAILED, "{args:?}");
             assert!(String::from_utf8(err).unwrap().contains("cannot write"));
         }
@@ -145,7 +151,8 @@ fn output_failures_give_their_own_exit_code() {
             "apex".into(),
             "-".into(),
         ];
-        let code = run(&args, "05 00 00 64\n".as_bytes(), &mut out, &mut Vec::new());
+        let input = "05 00 00 64\n".as_bytes();
+        let code = run(&args, input, &mut out, &mut Vec::new(), &no_hid);
         assert_eq!(code, EXIT_OUTPUT_FAILED);
     }
 }
