@@ -21,7 +21,18 @@ pub struct DockLevel {
 /// Remembers what this program put on each dock screen.
 #[derive(Debug, Default)]
 pub struct ScreenKeeper {
-    shown: BTreeMap<DeviceId, u8>,
+    /// The number and the width of the picture on each dock screen.
+    shown: BTreeMap<DeviceId, (u8, Width)>,
+}
+
+/// The picture width that goes with a choice of the user.
+fn width_for(mode: ScreenMode) -> Width {
+    // The low charge picture is the narrow one of the Linux app; the
+    // permanent one is wider so that "100%" fits.
+    match mode {
+        ScreenMode::Always => Width::Wide,
+        _ => Width::Narrow,
+    }
 }
 
 /// Put `percent` on the screen of the dock at `position`.
@@ -32,13 +43,7 @@ fn send_charge(
     mode: ScreenMode,
     wait: &dyn Fn(Duration),
 ) -> Result<(), HidError> {
-    // The low charge picture is the narrow one of the Linux app; the
-    // permanent one is wider so that "100%" fits.
-    let width = match mode {
-        ScreenMode::Always => Width::Wide,
-        _ => Width::Narrow,
-    };
-    let messages = charge_picture(percent, width).ok_or(HidError::NotApproved)?;
+    let messages = charge_picture(percent, width_for(mode)).ok_or(HidError::NotApproved)?;
     let mut device = backend.open_screen(position)?;
     show_picture(device.as_mut(), &messages, wait)
 }
@@ -46,15 +51,30 @@ fn send_charge(
 impl ScreenKeeper {
     /// The number this program put on the screen of a dock, if any.
     pub fn shown(&self, identity: DeviceId) -> Option<u8> {
-        self.shown.get(&identity).copied()
+        self.shown.get(&identity).map(|(percent, _)| *percent)
+    }
+
+    /// What to do with the screen of `dock` now.
+    ///
+    /// A picture of the other width (left from the other way of
+    /// showing) is first replaced by the clock, because a narrower
+    /// picture would not cover it. The new picture follows after the
+    /// next reading.
+    fn action(&self, dock: &DockLevel, mode: ScreenMode) -> ScreenAction {
+        let shown = self.shown.get(&dock.identity);
+        let other_width = shown.is_some_and(|(_, width)| *width != width_for(mode));
+        if other_width && mode != ScreenMode::Off {
+            return ScreenAction::ShowClock;
+        }
+        screen_action(mode, dock.fresh, self.shown(dock.identity))
     }
 
     /// Bring every dock screen in line with `mode` after one reading.
     ///
     /// A dock that is no longer plugged in is forgotten (it shows its
-    /// clock again by itself after power-on). A message that fails
-    /// changes nothing here, so it is tried again after the next
-    /// reading.
+    /// clock again by itself after power-on). A message that fails,
+    /// also in the middle of a picture, changes nothing here, so the
+    /// whole picture is sent again after the next reading.
     pub fn update(
         &mut self,
         backend: &dyn HidBackend,
@@ -65,11 +85,11 @@ impl ScreenKeeper {
         let present = |identity: &DeviceId| docks.iter().any(|dock| dock.identity == *identity);
         self.shown.retain(|identity, _| present(identity));
         for dock in docks {
-            match screen_action(mode, dock.fresh, self.shown(dock.identity)) {
+            match self.action(dock, mode) {
                 ScreenAction::Nothing => {}
                 ScreenAction::Show(percent) => {
                     if send_charge(backend, dock.position, percent, mode, wait).is_ok() {
-                        self.shown.insert(dock.identity, percent);
+                        self.shown.insert(dock.identity, (percent, width_for(mode)));
                     }
                 }
                 ScreenAction::ShowClock => {

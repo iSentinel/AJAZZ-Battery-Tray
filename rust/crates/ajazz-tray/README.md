@@ -53,7 +53,8 @@ and not tried on a real desktop yet. Please report what you see.
   value just read from an awake mouse is shown. A new number is sent
   only when it changes, because the dock shows a short progress bar
   each time; going back to the clock takes the dock about nine
-  seconds. Choose "Off" before closing the program if you want the
+  seconds. Changing between the two ways of showing brings the clock
+  back first; the new number follows after the next reading. Choose "Off" before closing the program if you want the
   clock back: closing alone leaves the last number on the dock. If
   the settings cannot be saved after "Off" was chosen, a warning says
   that the charge is shown again after a restart.

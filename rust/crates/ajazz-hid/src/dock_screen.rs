@@ -12,7 +12,7 @@
 use crate::{FeatureDevice, HidError};
 use ajazz_protocol::apex_request::{frame_reply, MIN_REQUEST_LEN};
 use ajazz_protocol::dock_screen::{
-    clock_confirmed, header_accepted, is_approved_message, show_clock_request,
+    clock_confirmed, header_accepted, is_approved_message, is_whole_picture, show_clock_request,
 };
 use std::time::Duration;
 
@@ -46,7 +46,12 @@ impl<D: FeatureDevice> FeatureDevice for ScreenOnly<D> {
         self.0.send_feature(report)
     }
 
+    /// Only the dock's answer may be read: report `05` or `00`, in a
+    /// buffer of exactly 65 bytes.
     fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
+        if !REPLY_REPORT_IDS.contains(&report_id) || length != MIN_REQUEST_LEN {
+            return Err(HidError::NotApproved);
+        }
         self.0.get_feature(report_id, length)
     }
 }
@@ -74,18 +79,18 @@ fn send_and_confirm(
 }
 
 /// Send one picture (header first, then its data frames) to an open
-/// dock. The data is sent only after the dock accepted the header.
+/// dock. The whole list is checked before anything is sent: it must be
+/// exactly one complete picture (see [`is_whole_picture`]). The data is
+/// sent only after the dock accepted the header.
 pub fn show_picture(
     device: &mut dyn FeatureDevice,
     messages: &[Vec<u8>],
     wait: &dyn Fn(Duration),
 ) -> Result<(), HidError> {
-    let Some((header, frames)) = messages.split_first() else {
+    let (Some((header, frames)), true) = (messages.split_first(), is_whole_picture(messages))
+    else {
         return Err(HidError::NotApproved);
     };
-    if !frames.iter().all(|frame| is_approved_message(frame)) {
-        return Err(HidError::NotApproved);
-    }
     send_and_confirm(device, header, wait, header_accepted)?;
     wait(FIRST_FRAME_DELAY);
     for frame in frames {

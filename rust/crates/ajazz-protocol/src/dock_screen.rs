@@ -241,9 +241,65 @@ pub fn is_approved_message(report: &[u8]) -> bool {
     }
 }
 
+/// True when `frame` is the data frame number `number` and carries
+/// exactly `length` bytes.
+fn is_frame_number(frame: &[u8], number: usize, length: usize) -> bool {
+    is_approved_message(frame)
+        && frame[1] == DATA_COMMAND
+        && usize::from(u16::from_le_bytes([frame[5], frame[6]])) == number
+        && usize::from(frame[7]) == length
+}
+
+/// True only for one whole picture: a header first, then exactly the
+/// data frames it announces, numbered 0, 1, 2, ... without a gap or a
+/// repeat, each full except the last, and together as many bytes as the
+/// header says. Anything else (a second header, "show your clock again"
+/// in the middle, a missing or extra frame) is refused.
+pub fn is_whole_picture(messages: &[Vec<u8>]) -> bool {
+    let Some((header, frames)) = messages.split_first() else {
+        return false;
+    };
+    if !is_approved_message(header) || header[1] != HEADER_COMMAND {
+        return false;
+    }
+    let size = usize::from(u16::from_le_bytes([header[5], header[6]]));
+    if frames.len() != size.div_ceil(CHUNK) {
+        return false;
+    }
+    frames.iter().enumerate().all(|(number, frame)| {
+        let length = (size - number * CHUNK).min(CHUNK);
+        is_frame_number(frame, number, length)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_whole_picture_in_the_right_order_is_accepted() {
+        let picture = charge_picture(9, Width::Narrow).unwrap();
+        assert!(is_whole_picture(&picture));
+        assert!(is_whole_picture(&charge_picture(100, Width::Wide).unwrap()));
+        let changed = |change: fn(&mut Vec<Vec<u8>>)| {
+            let mut messages = charge_picture(9, Width::Narrow).unwrap();
+            change(&mut messages);
+            is_whole_picture(&messages)
+        };
+        assert!(!is_whole_picture(&[]));
+        // No header, a header alone, two headers.
+        assert!(!changed(|messages| drop(messages.remove(0))));
+        assert!(!changed(|messages| messages.truncate(1)));
+        assert!(!changed(|messages| messages[1] = messages[0].clone()));
+        // "Show your clock again" in place of a frame.
+        assert!(!changed(|messages| messages[2] = show_clock_request()));
+        // A missing, repeated, swapped or extra frame.
+        assert!(!changed(|messages| drop(messages.remove(3))));
+        assert!(!changed(|messages| drop(messages.pop())));
+        assert!(!changed(|messages| messages[4] = messages[3].clone()));
+        assert!(!changed(|messages| messages.swap(2, 3)));
+        assert!(!changed(|messages| messages.push(messages[1].clone())));
+    }
 
     /// A short fingerprint of all bytes (FNV-1a, 64 bits), to compare a
     /// whole upload with the one the Linux app builds.

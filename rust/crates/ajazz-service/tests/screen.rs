@@ -16,6 +16,8 @@ struct Wire {
     sent: RefCell<Vec<Vec<u8>>>,
     /// When true, the dock does not confirm anything.
     silent: Cell<bool>,
+    /// When set, sending fails once this many reports arrived.
+    breaks_after: Cell<Option<usize>>,
 }
 
 /// A fake dock that confirms the last message like the real one.
@@ -23,6 +25,10 @@ struct FakeDock(Rc<Wire>);
 
 impl FeatureDevice for FakeDock {
     fn send_feature(&mut self, report: &[u8]) -> Result<(), HidError> {
+        let broken = |limit| self.0.sent.borrow().len() >= limit;
+        if self.0.breaks_after.get().is_some_and(broken) {
+            return Err(HidError::System("unplugged".into()));
+        }
         self.0.sent.borrow_mut().push(report.to_vec());
         Ok(())
     }
@@ -130,4 +136,38 @@ fn an_unplugged_dock_is_forgotten() {
         reading(&mut keeper, &wire, Some(9), ScreenMode::Low).len(),
         69
     );
+}
+
+#[test]
+fn a_picture_that_breaks_off_in_the_middle_is_sent_again_in_full() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    wire.breaks_after.set(Some(5));
+    let sent = reading(&mut keeper, &wire, Some(9), ScreenMode::Low);
+    assert_eq!(sent.len(), 5);
+    // The number does not count as shown.
+    assert_eq!(keeper.shown(dock(None).identity), None);
+    wire.breaks_after.set(None);
+    let sent = reading(&mut keeper, &wire, Some(9), ScreenMode::Low);
+    assert_eq!(sent, charge_picture(9, Width::Narrow).unwrap());
+    assert_eq!(keeper.shown(dock(None).identity), Some(9));
+}
+
+#[test]
+fn changing_the_way_of_showing_replaces_the_picture_of_the_other_width() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    let (low, always) = (ScreenMode::Low, ScreenMode::Always);
+    let sent = reading(&mut keeper, &wire, Some(20), always);
+    assert_eq!(sent, charge_picture(20, Width::Wide).unwrap());
+    // Same number, other choice: the wide picture is cleared first ...
+    let sent = reading(&mut keeper, &wire, Some(20), low);
+    assert_eq!(sent, vec![show_clock_request()]);
+    // ... and the narrow one follows after the next reading.
+    let sent = reading(&mut keeper, &wire, Some(20), low);
+    assert_eq!(sent, charge_picture(20, Width::Narrow).unwrap());
+    assert!(reading(&mut keeper, &wire, Some(20), low).is_empty());
+    // And back again.
+    let sent = reading(&mut keeper, &wire, Some(20), always);
+    assert_eq!(sent, vec![show_clock_request()]);
+    let sent = reading(&mut keeper, &wire, Some(20), always);
+    assert_eq!(sent, charge_picture(20, Width::Wide).unwrap());
 }
