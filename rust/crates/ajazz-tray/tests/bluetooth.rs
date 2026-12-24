@@ -164,3 +164,36 @@ fn two_devices_with_the_same_name_both_stay() {
         ]
     );
 }
+
+#[test]
+fn one_device_under_two_names_is_still_one_device() {
+    let at = |address: &str, name: &str, percent| {
+        (address.to_owned(), known_device(name, true, percent))
+    };
+    // The same address appears as "AJ159" and as "Zeta mouse", with
+    // another device between them in the order of names.
+    let listed = vec![
+        at("11", "AJ159", None),
+        at("22", "Middle AJAZZ", Some(40)),
+        at("11", "Zeta mouse", Some(63)),
+    ];
+    assert_eq!(
+        merged(listed),
+        vec![
+            known_device("Middle AJAZZ", true, Some(40)),
+            known_device("Zeta mouse", true, Some(63)),
+        ]
+    );
+    // A later entry without a charge never takes a charge away.
+    let listed = vec![at("11", "AJ159", Some(63)), at("11", "Zeta mouse", None)];
+    assert_eq!(merged(listed), vec![known_device("AJ159", true, Some(63))]);
+}
+
+#[test]
+fn entries_without_an_address_are_never_put_together() {
+    let unknown = |percent| (String::new(), known_device("AJ159", true, percent));
+    let kept = merged(vec![unknown(Some(80)), unknown(None), unknown(Some(12))]);
+    assert_eq!(kept.len(), 3);
+    assert_eq!(states(&kept).len(), 3);
+    assert_eq!(states(&kept)[2].0, "Bluetooth AJ159 #3");
+}

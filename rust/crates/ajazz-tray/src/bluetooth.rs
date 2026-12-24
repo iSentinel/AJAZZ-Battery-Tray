@@ -153,20 +153,25 @@ pub fn known_device(name: &str, connected: bool, level: Option<u8>) -> Bluetooth
 /// One entry per piece of hardware, sorted by name. Each device comes
 /// with the address the system knows it by; the address is only used
 /// here and never shown or stored. A system can list one device twice
-/// (once for each kind of Bluetooth): entries with the same address
-/// become one, and the one with a charge stays. Two devices with the
-/// same name but different addresses both stay.
-pub fn merged(mut devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
-    let order = |(address, device): &(String, BluetoothDevice)| {
-        (
-            device.name.clone(),
-            address.clone(),
-            device.percent.is_none(),
-        )
-    };
-    devices.sort_by_key(order);
-    devices.dedup_by(|later, kept| later.0 == kept.0);
-    devices.into_iter().map(|(_, device)| device).collect()
+/// (once for each kind of Bluetooth, even under two names): entries
+/// with the same address become one, and the one with a charge stays.
+/// Two devices with the same name but different addresses both stay,
+/// and so does every entry without an address.
+pub fn merged(devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
+    let mut kept: Vec<(String, BluetoothDevice)> = Vec::new();
+    for (address, device) in devices {
+        let same = |entry: &&mut (String, BluetoothDevice)| entry.0 == address;
+        match kept.iter_mut().find(same).filter(|_| !address.is_empty()) {
+            // The same hardware again: only a charge can add something.
+            Some(earlier) if earlier.1.percent.is_none() => earlier.1 = device,
+            Some(_) => {}
+            None => kept.push((address, device)),
+        }
+    }
+    let mut devices: Vec<BluetoothDevice> = kept.into_iter().map(|(_, device)| device).collect();
+    // A steady order; devices with the same name keep the order given.
+    devices.sort_by(|a, b| a.name.cmp(&b.name));
+    devices
 }
 
 /// The lines for the menu: one per device that looks like an AJAZZ
