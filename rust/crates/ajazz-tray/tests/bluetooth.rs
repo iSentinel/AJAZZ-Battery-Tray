@@ -3,7 +3,8 @@
 
 use ajazz_core::monitor::BatteryState;
 use ajazz_tray::bluetooth::{
-    device_from, device_paths, is_candidate_name, properties, states, BluetoothDevice, Property,
+    device_from, device_paths, identity, is_candidate_name, properties, states, BluetoothDevice,
+    Property, MAX_DEVICES,
 };
 
 #[test]
@@ -32,25 +33,59 @@ fn printed_values_are_read_line_by_line() {
     assert!(properties("s no quotes\n").is_empty());
 }
 
+/// The answer of BlueZ about a device: name, paired, connected.
+fn answer(name: &str, paired: bool, connected: bool) -> String {
+    format!("s \"{name}\"\nb {paired}\nb {connected}\n")
+}
+
 #[test]
 fn a_connected_device_with_a_level_gets_its_charge() {
-    let device = device_from("s \"AJ159 APEX\"\nb true\n", Some("y 87\n")).unwrap();
+    let known = identity(&answer("AJ159 APEX", true, true)).unwrap();
+    let device = device_from(known, Some("y 87\n"));
     assert_eq!(device.name, "AJ159 APEX");
     assert_eq!(device.percent, Some(87));
 }
 
 #[test]
+fn devices_only_seen_nearby_and_other_brands_are_left_out() {
+    // Not paired: BlueZ lists it only because it was seen nearby.
+    assert_eq!(identity(&answer("AJ159 APEX", false, true)), None);
+    // Paired, but not an AJAZZ name: its battery is never asked for.
+    assert_eq!(identity(&answer("Headphones", true, true)), None);
+    // Answers that are not understood give no device.
+    for wrong in ["", "b true\nb true\n", "s \"AJ159\"\nb true\n", "y 1\n"] {
+        assert_eq!(identity(wrong), None, "{wrong:?}");
+    }
+}
+
+#[test]
 fn no_charge_without_a_connection_or_a_sensible_level() {
-    let identity = "s \"AJ159 APEX\"\nb true\n";
-    let percent = |identity: &str, battery| device_from(identity, battery).unwrap().percent;
-    assert_eq!(percent("s \"AJ159 APEX\"\nb false\n", Some("y 87\n")), None);
-    assert_eq!(percent(identity, None), None);
-    assert_eq!(percent(identity, Some("y 101\n")), None);
-    assert_eq!(percent(identity, Some("")), None);
-    assert_eq!(percent(identity, Some("y 0\n")), Some(0));
-    // Without a readable name there is no device at all.
-    assert_eq!(device_from("b true\n", Some("y 87\n")), None);
-    assert_eq!(device_from("", None), None);
+    let percent = |connected, battery| {
+        let known = identity(&answer("AJ159 APEX", true, connected)).unwrap();
+        device_from(known, battery).percent
+    };
+    assert_eq!(percent(false, Some("y 87\n")), None);
+    assert_eq!(percent(true, None), None);
+    assert_eq!(percent(true, Some("y 101\n")), None);
+    assert_eq!(percent(true, Some("y 0\n")), None);
+    assert_eq!(percent(true, Some("")), None);
+    assert_eq!(percent(true, Some("y 1\n")), Some(1));
+    assert_eq!(percent(true, Some("y 100\n")), Some(100));
+}
+
+#[test]
+fn a_long_list_of_devices_is_cut_short() {
+    let line = |number: usize| {
+        format!(
+            "/org/bluez/hci0/dev_00_00_00_00_{:02X}_{:02X}\n",
+            number / 256,
+            number % 256
+        )
+    };
+    let tree: String = (0..500).map(line).collect();
+    let paths = device_paths(&tree);
+    assert_eq!(paths.len(), MAX_DEVICES);
+    assert_eq!(paths[0], "/org/bluez/hci0/dev_00_00_00_00_00_00");
 }
 
 #[test]
@@ -75,7 +110,7 @@ fn only_names_that_look_like_ajazz_are_shown() {
         vec![
             (
                 "Bluetooth AJ159 APEX".to_owned(),
-                BatteryState::Fresh { percent: 64 }
+                BatteryState::Cached { percent: 64 }
             ),
             ("Bluetooth AJAZZ AJ179".to_owned(), BatteryState::Unknown),
         ]

@@ -33,10 +33,17 @@ fn is_device_path(line: &str) -> bool {
     number && !device.is_empty() && device.chars().all(hex)
 }
 
-/// The device addresses in what `busctl --list tree org.bluez` prints.
+/// The most devices that are looked at in one reading. BlueZ also
+/// lists devices it only saw nearby, which can be many; the limit
+/// keeps one reading short.
+pub const MAX_DEVICES: usize = 32;
+
+/// The device addresses in what `busctl --list tree org.bluez` prints,
+/// at most [`MAX_DEVICES`] of them.
 pub fn device_paths(tree: &str) -> Vec<&str> {
     let lines = tree.lines().map(str::trim);
-    lines.filter(|line| is_device_path(line)).collect()
+    let devices = lines.filter(|line| is_device_path(line));
+    devices.take(MAX_DEVICES).collect()
 }
 
 /// One value as `busctl get-property` prints it.
@@ -87,40 +94,64 @@ pub fn properties(output: &str) -> Vec<Property> {
 pub struct BluetoothDevice {
     /// The name the system shows, such as `AJ159 APEX`.
     pub name: String,
-    /// The charge from 0 to 100; `None` when the device is not
-    /// connected now or tells no charge.
+    /// The charge from 1 to 100 that the system keeps; `None` when
+    /// the device is not connected now or tells no charge.
     pub percent: Option<u8>,
 }
 
-/// Put together a device from the answers about its name and
-/// connection (`identity`: `s "name"` and `b true`) and about its
-/// battery (`battery`: `y 100`, or nothing when it is not connected or
-/// has no battery level). `None` when the name is missing.
-pub fn device_from(identity: &str, battery: Option<&str>) -> Option<BluetoothDevice> {
-    let answers = properties(identity);
-    let [Property::Text(name), Property::Flag(connected)] = answers.as_slice() else {
+/// What BlueZ tells about one device before its battery is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// The name the system shows.
+    pub name: String,
+    /// True when the device is connected now.
+    pub connected: bool,
+}
+
+/// Read the answer about a device's name, pairing and connection
+/// (`s "name"`, `b true`, `b true`). `None` when the answer is not
+/// understood, when the device is not paired (BlueZ also lists devices
+/// it only saw nearby) or when its name does not look like AJAZZ, so
+/// no further question is asked about such a device.
+pub fn identity(answer: &str) -> Option<Identity> {
+    let answers = properties(answer);
+    let [Property::Text(name), Property::Flag(paired), Property::Flag(connected)] =
+        answers.as_slice()
+    else {
         return None;
     };
-    let level = battery.map(properties).unwrap_or_default();
-    let percent = match level.as_slice() {
-        [Property::Number(percent)] if *connected && *percent <= 100 => Some(*percent),
-        _ => None,
-    };
-    Some(BluetoothDevice {
+    let wanted = *paired && is_candidate_name(name);
+    wanted.then(|| Identity {
         name: name.clone(),
-        percent,
+        connected: *connected,
     })
 }
 
+/// Put together a device from its [`Identity`] and the answer about
+/// its battery (`y 100`, or nothing when it has no battery level).
+/// The charge counts only for a connected device and from 1 to 100.
+pub fn device_from(identity: Identity, battery: Option<&str>) -> BluetoothDevice {
+    let level = battery.map(properties).unwrap_or_default();
+    let percent = match level.as_slice() {
+        [Property::Number(percent)] if identity.connected => Some(*percent),
+        _ => None,
+    };
+    BluetoothDevice {
+        name: identity.name,
+        percent: percent.filter(|percent| (1..=100).contains(percent)),
+    }
+}
+
 /// The lines for the menu: one per device that looks like an AJAZZ
-/// device, named `Bluetooth <name>`. A connected device with a charge
-/// counts as just measured; any other one has no value.
+/// device, named `Bluetooth <name>`. The charge is the value the
+/// system keeps, not one this program measured, so it is shown as
+/// "last known"; a device without one has no value.
 pub fn states(devices: &[BluetoothDevice]) -> Vec<(String, BatteryState)> {
     let candidates = devices
         .iter()
         .filter(|device| is_candidate_name(&device.name));
     let state = |device: &BluetoothDevice| match device.percent {
-        Some(percent) => BatteryState::Fresh { percent },
+        Some(percent) => BatteryState::Cached { percent },
         None => BatteryState::Unknown,
     };
     candidates

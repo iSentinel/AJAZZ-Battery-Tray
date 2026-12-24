@@ -210,11 +210,15 @@ Differences from Windows:
   you tick it) adds one line per paired Bluetooth device whose name
   contains AJAZZ, AJ159 or AJ179. The program sends nothing to the
   device: it reads the charge the system already keeps, through the
-  system tool `/usr/bin/busctl` and BlueZ. A device that is not
-  connected, or tells no charge, has a line without a number. These
-  lines count for the icon and the menu only; they raise no
-  notifications and are not in the history or the local API. Not
-  tried with a real Bluetooth device yet.
+  system tool `/usr/bin/busctl` and BlueZ. Devices that are not
+  paired are left out. The number is shown as "last known", because
+  it is the value the system keeps and not one this program
+  measured. A device that is not connected, or tells no charge, has
+  a line without a number. These lines count for the icon and the
+  menu only; they raise no notifications and are not in the history
+  or the local API. One look at Bluetooth takes at most about five
+  seconds and 32 devices; what does not fit is left out that time.
+  Not tried with a real Bluetooth device yet.
 - The settings file is `~/.config/ajazz-tray/settings.txt` (or under
   `$XDG_CONFIG_HOME`). Files and folders open through
   `/usr/bin/xdg-open`.
