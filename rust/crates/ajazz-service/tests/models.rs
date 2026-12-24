@@ -110,6 +110,9 @@ fn the_model_is_asked_once_and_the_device_name_stays() {
     assert_eq!(poll(&mut service, &fake), [KNOWN]);
     assert_eq!(fake.asked.get(), 1);
     assert_eq!(service.states()[0].0, "2.4 GHz dock 3151:5007 #1");
+    let model = service.model_of(DeviceId::of(b"dock"));
+    assert_eq!(model, Some("AJAZZ AJ159 APEX"));
+    assert_eq!(service.model_of(DeviceId::of(b"other")), None);
 }
 
 #[test]

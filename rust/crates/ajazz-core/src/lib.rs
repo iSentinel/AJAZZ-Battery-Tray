@@ -23,5 +23,6 @@
 pub mod alerts;
 pub mod history;
 pub mod monitor;
+pub mod panel;
 pub mod schedule;
 pub mod screen;

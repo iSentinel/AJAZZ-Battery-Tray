@@ -183,11 +183,12 @@ pub fn parse_alerts(value: &str) -> Thresholds {
     alerts
 }
 
-/// The three dock screen choices with their names in the file.
-pub const SCREEN_MODES: [(ScreenMode, &str); 3] = [
+/// The dock screen choices with their names in the file.
+pub const SCREEN_MODES: [(ScreenMode, &str); 4] = [
     (ScreenMode::Off, "off"),
     (ScreenMode::Low, "low"),
     (ScreenMode::Always, "always"),
+    (ScreenMode::Panel, "panel"),
 ];
 
 /// The name of a dock screen choice in the settings file.

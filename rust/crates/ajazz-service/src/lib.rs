@@ -17,6 +17,7 @@
 #![warn(missing_docs)]
 
 pub mod clock;
+pub mod load;
 mod model;
 pub mod screen;
 
@@ -219,6 +220,11 @@ impl Service {
     pub fn models(&self) -> BTreeMap<String, String> {
         let known = |device: &Tracked| Some((device.name(), device.model.name()?.to_owned()));
         self.devices.values().filter_map(known).collect()
+    }
+
+    /// The model of the mouse behind one dock, if the mouse has told it.
+    pub fn model_of(&self, dock: DeviceId) -> Option<&str> {
+        self.devices.get(&dock)?.model.name()
     }
 
     /// Let the reading `result` of a dock decide whether its mouse is

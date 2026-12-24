@@ -1,13 +1,15 @@
 //! Tests for keeping the dock screen in step with the charge, with a
 //! fake dock that records what it is sent.
 
+use ajazz_core::panel::{Panel, AREA};
 use ajazz_core::screen::ScreenMode;
 use ajazz_hid::dock_screen::ScreenOnly;
 use ajazz_hid::{DeviceId, FeatureDevice, HidBackend, HidError, InterfaceInfo};
-use ajazz_protocol::dock_screen::{charge_picture, show_clock_request, Width};
+use ajazz_protocol::dock_screen::{charge_picture, picture, show_clock_request, Width};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 /// What the fake dock shares with the test.
 #[derive(Default)]
@@ -210,5 +212,82 @@ fn a_clock_that_cannot_be_brought_back_is_not_counted_as_clear() {
     // It works at the next try.
     wire.silent.set(false);
     reading(&mut keeper, &wire, Some(9), ScreenMode::Off);
+    assert!(keeper.is_clear());
+}
+
+/// One reading with the panel chosen, `seconds` after the start.
+fn panel_reading(
+    keeper: &mut ScreenKeeper,
+    wire: &Rc<Wire>,
+    fresh: Option<u8>,
+    seconds: u64,
+) -> Vec<Vec<u8>> {
+    let hid = FakeHid(wire.clone());
+    let now = Duration::from_secs(seconds);
+    keeper.update_panels(
+        &hid,
+        &[dock(fresh)],
+        now,
+        &mut |_, charge| panel(charge),
+        &|_| {},
+    );
+    wire.sent.borrow_mut().drain(..).collect()
+}
+
+/// The panel for a charge, always with the same date and load.
+fn panel(charge: u8) -> Panel {
+    Panel {
+        date: "TH 24.12".into(),
+        label: "Mouse".into(),
+        charge,
+        load: Some((7, 41)),
+    }
+}
+
+/// The messages that put the panel for a charge on the screen.
+fn panel_messages(charge: u8) -> Vec<Vec<u8>> {
+    picture(AREA, &panel(charge).draw()).unwrap()
+}
+
+#[test]
+fn the_panel_is_sent_for_a_new_charge_and_otherwise_every_ten_minutes() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    // Asleep: a picture would not be visible.
+    assert!(panel_reading(&mut keeper, &wire, None, 0).is_empty());
+    let sent = panel_reading(&mut keeper, &wire, Some(87), 30);
+    assert_eq!(sent, panel_messages(87));
+    assert!(panel_reading(&mut keeper, &wire, Some(87), 629).is_empty());
+    let sent = panel_reading(&mut keeper, &wire, Some(86), 60);
+    assert_eq!(sent, panel_messages(86));
+    let sent = panel_reading(&mut keeper, &wire, Some(86), 660);
+    assert_eq!(sent, panel_messages(86));
+}
+
+#[test]
+fn a_panel_that_breaks_off_is_sent_again_in_full() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    wire.breaks_after.set(Some(5));
+    assert_eq!(panel_reading(&mut keeper, &wire, Some(87), 0).len(), 5);
+    assert!(!keeper.is_clear());
+    wire.breaks_after.set(None);
+    let sent = panel_reading(&mut keeper, &wire, Some(87), 30);
+    assert_eq!(sent, panel_messages(87));
+}
+
+#[test]
+fn leaving_the_panel_brings_the_number_or_the_clock() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    panel_reading(&mut keeper, &wire, Some(87), 0);
+    let sent = reading(&mut keeper, &wire, Some(87), ScreenMode::Always);
+    assert_eq!(sent, charge_picture(87, Width::Wide).unwrap());
+    // From the number to the panel, then to "low": the clock is back.
+    let sent = panel_reading(&mut keeper, &wire, Some(87), 60);
+    assert_eq!(sent, panel_messages(87));
+    let sent = reading(&mut keeper, &wire, Some(87), ScreenMode::Low);
+    assert_eq!(sent, vec![show_clock_request()]);
+    // Off works while the mouse is asleep, too.
+    panel_reading(&mut keeper, &wire, Some(87), 90);
+    let sent = reading(&mut keeper, &wire, None, ScreenMode::Off);
+    assert_eq!(sent, vec![show_clock_request()]);
     assert!(keeper.is_clear());
 }

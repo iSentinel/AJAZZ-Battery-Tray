@@ -56,7 +56,13 @@ and not tried on a real desktop yet. Please report what you see.
   screen" in the menu): "At 25% and below" puts the number (red below
   10 %, yellow otherwise) in place of the dock's clock while the charge
   is low and brings the clock back after charging; "Always" keeps the
-  number there all the time (white above 25 %). Off by default. Only a
+  number there all the time (white above 25 %). "Always, with date, CPU
+  and RAM" shows a panel instead: the charge in large digits with a
+  bar, the date, the mouse model once the mouse has told it, and how busy the processor and the memory are. The
+  panel is sent when the charge changes and otherwise at most every ten
+  minutes, while the mouse is awake. Sending it takes the dock about
+  eight seconds, and the dock cannot replace only a part of a picture,
+  so the panel shows no running time. Off by default. Only a
   value just read from an awake mouse is shown. A new number is sent
   only when it changes, because the dock shows a short progress bar
   each time; going back to the clock takes the dock about nine

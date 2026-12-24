@@ -133,6 +133,13 @@ its date and time (checked by the owner, 2026-12-14). A clock
 sync (`0x28`) or unplugging the dock does not remove a picture.
 Our `ajazz-linux screen` command builds the same messages.
 
+A part of a picture cannot be replaced (checked by the owner on a white
+AJ159 APEX dock, USB revision 0300, 2026-12-24). After a full-screen
+picture the dock accepted two smaller rectangles, but then showed only
+the last one, with black everywhere else. So every update must be one
+upload with everything that should be visible. Measured upload times:
+586 frames 8.9 s, 150 frames 2.4 s, 67 frames 1.2 s.
+
 Behaviour seen on the dock (2026-12-14, picture sent from Linux with
 `ajazz-linux screen --fill`): the uploaded picture is shown only while
 the mouse is active over 2.4 GHz. While the mouse sleeps the dock shows
