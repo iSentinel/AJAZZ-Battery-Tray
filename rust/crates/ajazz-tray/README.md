@@ -68,6 +68,21 @@ and not tried on a real desktop yet. Please report what you see.
   battery is fine: green, blue, purple, teal, pink and slate. Orange
   (25 % and below), red (10 % and below) and gray (old or no value)
   stay as they are, so a warning always looks the same.
+- "Local API for other programs (this computer only)" in the menu
+  lets another program on this computer read the battery values, for
+  example the Home Assistant bridge in `integrations/home-assistant`.
+  It is off at every start and stays on only until it is turned off
+  or the program closes. While it is on, the program answers one kind
+  of request, `GET http://127.0.0.1:18789/v1/batteries`, and only
+  when the request carries the secret token. The address and a new
+  token are written to `local-api.txt` next to the settings file
+  (readable by you only on macOS and Linux) and opened in the text
+  editor; the file is removed when the API is turned off. Other
+  computers cannot reach the address, and web pages are refused. The
+  answer has the same format as the one of the Windows app: per
+  device a kind, a number that is valid until the program closes, a
+  status, the value and when it was measured. It never holds device
+  names, paths or serial numbers. Nothing is sent to a device for it.
 - Lets you give devices your own names: "Edit device names" in the
   menu opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.

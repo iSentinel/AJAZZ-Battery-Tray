@@ -23,7 +23,12 @@ mod worker;
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, IconColor, SIZE};
-use ajazz_tray::notice::{save_failed, screen_not_restored, start_failed, ComesBack, Notice};
+use ajazz_tray::local_api::{access_text, hex, PORT};
+use ajazz_tray::local_server::{ApiServer, Store};
+use ajazz_tray::notice::{
+    api_result, save_failed, screen_not_restored, start_failed, ComesBack, Notice,
+};
+use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
@@ -94,6 +99,20 @@ pub(crate) fn names_path() -> Option<PathBuf> {
     Some(settings_path()?.with_file_name("device-names.txt"))
 }
 
+/// `count` random bytes from the system as hexadecimal letters, or
+/// `None` when the system gives none.
+pub(crate) fn random_hex(count: usize) -> Option<String> {
+    let mut bytes = vec![0u8; count];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(hex(&bytes))
+}
+
+/// Where the address and the token of the local API are written while
+/// it is on: next to the settings file.
+fn api_access_path() -> Option<PathBuf> {
+    Some(settings_path()?.with_file_name("local-api.txt"))
+}
+
 /// Where the diagnostic report is saved: next to the settings file.
 pub(crate) fn report_path() -> Option<PathBuf> {
     Some(
@@ -121,12 +140,12 @@ fn build_icon(view: &View, color: IconColor) -> Option<Icon> {
 
 /// Put a new view on the tray icon. Parts that fail are left as they
 /// were; the next update tries again.
-fn show(tray: &TrayIcon, view: &View, settings: Settings) {
+fn show(tray: &TrayIcon, view: &View, settings: Settings, api_on: bool) {
     if let Some(icon) = build_icon(view, settings.icon_color) {
         let _ = tray.set_icon(Some(icon));
     }
     let _ = tray.set_tooltip(Some(&view.tooltip));
-    if let Some(menu) = build_menu(view, settings, system::starts_at_sign_in()) {
+    if let Some(menu) = build_menu(view, settings, system::starts_at_sign_in(), api_on) {
         tray.set_menu(Some(Box::new(menu)));
     }
 }
@@ -135,7 +154,7 @@ fn show(tray: &TrayIcon, view: &View, settings: Settings) {
 fn create_tray(settings: Settings) -> Option<TrayIcon> {
     let language = language_of(settings);
     let first = build_view(&[], Some(text(language, Text::Reading)), language);
-    let menu = build_menu(&first, settings, system::starts_at_sign_in())?;
+    let menu = build_menu(&first, settings, system::starts_at_sign_in(), false)?;
     let tray = TrayIconBuilder::new()
         .with_icon(build_icon(&first, settings.icon_color)?)
         .with_menu(Box::new(menu))
@@ -160,6 +179,11 @@ struct Shell {
     /// Set after "Exit": the moment the program closes at the latest,
     /// even if the worker has not answered by then.
     closing: Closing,
+    /// The latest battery values for the local API.
+    store: Store,
+    /// The local API listener while it is turned on. It is never
+    /// started by itself: only by the menu, and only until "Exit".
+    api: Option<ApiServer>,
 }
 
 impl Shell {
@@ -169,7 +193,7 @@ impl Shell {
             return;
         }
         if let Some(tray) = &self.tray {
-            show(tray, &view, self.settings);
+            show(tray, &view, self.settings, self.api.is_some());
         }
         self.shown = Some(view);
     }
@@ -183,6 +207,7 @@ impl Shell {
         }
         // Dropping the icon removes it from the tray at once.
         self.tray = None;
+        self.stop_api();
         // Close only after the worker gave the dock screens their
         // clock back; at once when the worker is gone.
         self.ask_worker.send(Request::Quit).is_err()
@@ -235,6 +260,46 @@ impl Shell {
         close_now.then_some(0)
     }
 
+    /// Turn the local API off and remove the file with its token.
+    fn stop_api(&mut self) {
+        if self.api.take().is_some() {
+            if let Some(file) = api_access_path() {
+                let _ = std::fs::remove_file(file);
+            }
+        }
+    }
+
+    /// Start the local API and write the file with its address and
+    /// token. Returns the path of that file, or `None` (with the API
+    /// off again) when either step failed.
+    fn start_api(&mut self) -> Option<PathBuf> {
+        let token = random_hex(32)?;
+        let file = api_access_path()?;
+        let server = ApiServer::start(Arc::clone(&self.store), token.clone(), PORT).ok()?;
+        replace_private(&file, access_text(&token).as_bytes()).ok()?;
+        self.api = Some(server);
+        Some(file)
+    }
+
+    /// The menu switch of the local API: turn it off, or turn it on,
+    /// open the file with the address and the token, and say where it
+    /// is. Returns false: the program goes on.
+    fn toggle_api(&mut self) -> bool {
+        if self.api.is_some() {
+            self.stop_api();
+        } else {
+            let file = self.start_api();
+            if let Some(file) = &file {
+                system::open_text_file(file);
+            }
+            let shown = file.as_ref().map(|file| file.display().to_string());
+            system::notify(&api_result(shown.as_deref(), language_of(self.settings)));
+        }
+        // Draw the menu again with the new mark.
+        self.shown = None;
+        self.ask(Request::Refresh)
+    }
+
     /// Pass a request on to the worker. Returns false, the answer of
     /// [`Shell::on_menu`] for "the program goes on".
     fn ask(&self, request: Request) -> bool {
@@ -255,6 +320,7 @@ impl Shell {
             Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::EditNames) => return self.ask(Request::EditNames),
+            Some(Choice::ToggleApi) => return self.toggle_api(),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
@@ -307,7 +373,9 @@ pub fn run() {
     let worker_proxy = event_loop.create_proxy();
     let settings = load_settings();
     let history = history_folder().map(History::new);
-    std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings, history));
+    let store = Store::default();
+    let files = (history, Arc::clone(&store));
+    std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings, files));
 
     let mut shell = Shell {
         tray: None,
@@ -316,6 +384,8 @@ pub fn run() {
         ask_worker,
         saved: settings,
         closing: Closing::default(),
+        store,
+        api: None,
     };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = match (shell.on_event(event), shell.closing.deadline()) {

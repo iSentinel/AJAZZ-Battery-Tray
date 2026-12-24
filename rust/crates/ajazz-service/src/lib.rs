@@ -73,8 +73,9 @@ pub struct Service {
     docks: Vec<DockLevel>,
 }
 
-/// Kind of every AULA L99 dongle.
-const AULA_KIND: &str = "AULA L99 dongle 05AC:024F";
+/// Kind of every AULA L99 dongle; the names of these devices start
+/// with it.
+pub const AULA_KIND: &str = "AULA L99 dongle 05AC:024F";
 
 /// Kind of a dock or cabled mouse, such as `2.4 GHz dock 3151:5007`.
 fn apex_kind(info: &InterfaceInfo) -> String {

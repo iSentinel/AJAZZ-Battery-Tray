@@ -25,10 +25,22 @@ pub fn draft_path(path: &Path, attempt: u32) -> PathBuf {
 /// already has that name, including a link to another file. So an
 /// existing file is never opened, emptied or followed. A taken name is
 /// skipped and the next one is tried.
-fn create_draft(path: &Path) -> std::io::Result<(File, PathBuf)> {
+///
+/// With `private`, only the current user may read the file (Unix
+/// systems; on Windows the user's own folders are private already).
+/// This is set while the draft is still empty.
+fn create_draft(path: &Path, private: bool) -> std::io::Result<(File, PathBuf)> {
+    let mut how = OpenOptions::new();
+    how.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut how, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
     for attempt in 0..DRAFT_TRIES {
         let draft = draft_path(path, attempt);
-        match OpenOptions::new().write(true).create_new(true).open(&draft) {
+        match how.open(&draft) {
             Ok(file) => return Ok((file, draft)),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -48,10 +60,21 @@ fn create_draft(path: &Path) -> std::io::Result<(File, PathBuf)> {
 /// draft made by this call is removed; files that were there before are
 /// left alone.
 pub fn replace_report(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    replace(path, text, false)
+}
+
+/// Like [`replace_report`], for a file with a secret: on Unix systems
+/// only the current user may read it.
+pub fn replace_private(path: &Path, text: &[u8]) -> std::io::Result<()> {
+    replace(path, text, true)
+}
+
+/// Put `text` at `path` through a new draft file, in one step.
+fn replace(path: &Path, text: &[u8], private: bool) -> std::io::Result<()> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let (mut file, draft) = create_draft(path)?;
+    let (mut file, draft) = create_draft(path, private)?;
     let written = file.write_all(text).and_then(|()| file.sync_all());
     drop(file);
     let moved = written.and_then(|()| std::fs::rename(&draft, path));
