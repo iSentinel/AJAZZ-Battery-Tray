@@ -13,6 +13,8 @@ pub enum Request {
     Apply(Settings),
     /// Set the clock on the dock screen now, then read.
     SyncClock,
+    /// The program is closing: tidy up and stop.
+    Quit,
     /// Save the diagnostic report now, then read.
     SaveReport,
 }
@@ -24,6 +26,8 @@ pub struct Wake {
     pub settings: Settings,
     /// True when the user asked to set the dock clock now.
     pub sync_clock: bool,
+    /// True when the program is closing. Nothing is read any more.
+    pub quit: bool,
     /// True when the user asked for the diagnostic report.
     pub save_report: bool,
 }
@@ -37,7 +41,8 @@ pub struct Wake {
 /// again while a slow reading is still running, the next reading uses
 /// "off" and the outdated "on" never causes a keyboard query. Several
 /// "set the clock now" clicks give one clock message, and several
-/// "save the report" clicks give one report.
+/// "save the report" clicks give one report. A request to close wins
+/// over everything else that is waiting.
 pub fn wait_for_settings(
     requests: &Receiver<Request>,
     interval: Duration,
@@ -46,6 +51,7 @@ pub fn wait_for_settings(
     let mut wake = Wake {
         settings: current,
         sync_clock: false,
+        quit: false,
         save_report: false,
     };
     let first = match requests.recv_timeout(interval) {
@@ -57,6 +63,7 @@ pub fn wait_for_settings(
         match request {
             Request::Apply(chosen) => wake.settings = chosen,
             Request::SyncClock => wake.sync_clock = true,
+            Request::Quit => wake.quit = true,
             Request::SaveReport => wake.save_report = true,
             Request::Refresh => {}
         }

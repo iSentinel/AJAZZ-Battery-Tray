@@ -82,6 +82,8 @@ pub enum Text {
     ClockMissed,
     /// Clock result: no dock is plugged in.
     ClockNoDock,
+    /// Notification on exit: a dock screen may still show the charge.
+    ScreenNotRestored,
     /// Start of the clock result line in the menu.
     ClockNote,
     /// Added when the dock clock would be set again after a restart.
@@ -192,6 +194,11 @@ fn clock_texts(text: Text) -> Translations {
             "Docks that did not take the time: {count}.",
             "Доков, не принявших время: {count}.",
             "Доків, що не прийняли час: {count}.",
+        ),
+        Text::ScreenNotRestored => (
+            "The clock of a dock screen could not be brought back before closing. The dock may still show the charge.",
+            "Не удалось вернуть часы на экран дока перед выходом. На доке мог остаться заряд.",
+            "Не вдалося повернути годинник на екран дока перед виходом. На доку міг залишитися заряд.",
         ),
         Text::ClockNoDock => (
             "No dock found; the time was not sent.",
@@ -352,7 +359,7 @@ fn menu_texts(text: Text) -> Translations {
 /// The text in the given language.
 pub fn text(language: Language, text: Text) -> &'static str {
     // Every text is named here, so a new one cannot be forgotten.
-    let (english, russian, ukrainian) = match text {
+    let translations = match text {
         Text::Title
         | Text::NothingFound
         | Text::Problem
@@ -360,9 +367,11 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::LastKnown
         | Text::NoValueYet
         | Text::Unplugged => state_texts(text),
-        Text::ClockSent | Text::ClockMissed | Text::ClockNoDock | Text::ClockNote => {
-            clock_texts(text)
-        }
+        Text::ClockSent
+        | Text::ClockMissed
+        | Text::ClockNoDock
+        | Text::ClockNote
+        | Text::ScreenNotRestored => clock_texts(text),
         Text::LowBattery
         | Text::ReceiverDisconnected
         | Text::ClockReturns
@@ -389,6 +398,12 @@ pub fn text(language: Language, text: Text) -> &'static str {
         | Text::Quit
         | Text::Experiment => menu_texts(text),
     };
+    in_language(language, translations)
+}
+
+/// Pick the wording for one language out of the three.
+fn in_language(language: Language, translations: Translations) -> &'static str {
+    let (english, russian, ukrainian) = translations;
     match language {
         Language::English => english,
         Language::Russian => russian,

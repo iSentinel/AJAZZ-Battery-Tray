@@ -87,6 +87,15 @@ pub fn report_result(saved: Option<&str>, language: Language) -> Notice {
     }
 }
 
+/// The notification for a dock screen that did not get its clock back
+/// before the program closed.
+pub fn screen_not_restored(language: Language) -> Notice {
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body: text(language, Text::ScreenNotRestored).to_owned(),
+    }
+}
+
 /// The result of "set the dock clock now": how many of the `docks`
 /// plugged in took the time (`sent`). Docks that did not take it are
 /// named with their own count, so a partial failure is not hidden.

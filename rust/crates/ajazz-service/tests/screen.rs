@@ -195,3 +195,20 @@ fn a_first_picture_that_broke_off_is_cleared_when_no_number_is_wanted() {
     assert_eq!(sent, vec![show_clock_request()]);
     assert!(reading(&mut keeper, &wire, Some(60), low).is_empty());
 }
+
+#[test]
+fn a_clock_that_cannot_be_brought_back_is_not_counted_as_clear() {
+    let (wire, mut keeper) = (Rc::new(Wire::default()), ScreenKeeper::default());
+    assert!(keeper.is_clear());
+    reading(&mut keeper, &wire, Some(9), ScreenMode::Low);
+    assert!(!keeper.is_clear());
+    // The dock does not confirm "show your clock again".
+    wire.silent.set(true);
+    let sent = reading(&mut keeper, &wire, Some(9), ScreenMode::Off);
+    assert_eq!(sent, vec![show_clock_request()]);
+    assert!(!keeper.is_clear());
+    // It works at the next try.
+    wire.silent.set(false);
+    reading(&mut keeper, &wire, Some(9), ScreenMode::Off);
+    assert!(keeper.is_clear());
+}
