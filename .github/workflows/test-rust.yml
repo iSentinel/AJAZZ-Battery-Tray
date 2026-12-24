@@ -11,11 +11,13 @@ on:
     paths:
       - 'rust/**'
       - 'protocol/fixtures/**'
+      - 'tools/Measure-TrayResources.ps1'
       - '.github/workflows/test-rust.yml'
   pull_request:
     paths:
       - 'rust/**'
       - 'protocol/fixtures/**'
+      - 'tools/Measure-TrayResources.ps1'
       - '.github/workflows/test-rust.yml'
   workflow_dispatch:
   workflow_call:
@@ -107,6 +109,35 @@ jobs:
       - name: Test the lock file on Windows
         if: runner.os == 'Windows'
         run: cargo test -p ajazz-tray --release --locked --test single
+      # Fails when the program ends by itself. The numbers are only kept
+      # with the run: a shared build machine is no place for a limit.
+      - name: Measure the resource use of the tray on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $settings = New-Item -ItemType Directory -Force "$env:APPDATA\ajazz-tray"
+          Set-Content "$settings\settings.txt" 'interval=15'
+          $tray = Start-Process target\release\ajazz-tray.exe -PassThru
+          try {
+            Start-Sleep -Seconds 30
+            ..\tools\Measure-TrayResources.ps1 -ProcessId $tray.Id -DurationSeconds 240 `
+              -IntervalSeconds 15 -IncludeGuiResources -OutputPath tray-resources.csv
+            Import-Csv tray-resources.csv | Format-Table elapsed_seconds, cpu_seconds,
+              working_set_bytes, private_bytes, handles, threads, gdi_objects, user_objects
+          }
+          finally {
+            Stop-Process $tray -Force -ErrorAction SilentlyContinue
+            $tray.WaitForExit()
+            Remove-Item -Recurse -Force $settings
+          }
+      # Right away, so the numbers are kept when a later step fails.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ajazz-tray-resources-windows-x64
+          path: rust/tray-resources.csv
+          if-no-files-found: error
       - name: Build the Windows setup program
         if: runner.os == 'Windows'
         shell: pwsh
