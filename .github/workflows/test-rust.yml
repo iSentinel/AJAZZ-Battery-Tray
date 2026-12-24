@@ -133,6 +133,8 @@ jobs:
           if [ -f "$tray.exe" ]; then tray="$tray.exe"; fi
           cp "$tray" ../dist-ajazz/
           cp crates/ajazz-tray/README.md ../dist-ajazz/README-tray.md
+          # Licence of the font used for the panel on the dock screen.
+          cp crates/ajazz-core/fonts/OFL.txt ../dist-ajazz/LICENSE-Inter-font.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ajazz-cli-${{ matrix.name }}-experimental

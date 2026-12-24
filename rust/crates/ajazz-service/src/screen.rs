@@ -1,9 +1,10 @@
 //! Keeps the dock screens in step with the mouse charge.
 
-use ajazz_core::screen::{screen_action, ScreenAction, ScreenMode};
+use ajazz_core::panel::{Panel, AREA};
+use ajazz_core::screen::{panel_is_due, screen_action, ScreenAction, ScreenMode};
 use ajazz_hid::dock_screen::{show_clock, show_picture};
 use ajazz_hid::{DeviceId, HidBackend, HidError};
-use ajazz_protocol::dock_screen::{charge_picture, Width};
+use ajazz_protocol::dock_screen::{charge_picture, picture, Width};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -29,6 +30,8 @@ pub struct ScreenKeeper {
 enum Screen {
     /// This number is on the screen, in a picture of this width.
     Number(u8, Width),
+    /// The panel with this charge is on the screen, sent at this time.
+    Panel(u8, Duration),
     /// A picture was started but did not go through, so part of it may
     /// be on the screen.
     Unknown,
@@ -39,7 +42,7 @@ fn width_for(mode: ScreenMode) -> Width {
     // The low charge picture is the narrow one of the Linux app; the
     // permanent one is wider so that "100%" fits.
     match mode {
-        ScreenMode::Always => Width::Wide,
+        ScreenMode::Always | ScreenMode::Panel => Width::Wide,
         _ => Width::Narrow,
     }
 }
@@ -53,6 +56,18 @@ fn send_charge(
     wait: &dyn Fn(Duration),
 ) -> Result<(), HidError> {
     let messages = charge_picture(percent, width_for(mode)).ok_or(HidError::NotApproved)?;
+    let mut device = backend.open_screen(position)?;
+    show_picture(device.as_mut(), &messages, wait)
+}
+
+/// Put `panel` on the screen of the dock at `position`.
+fn send_panel(
+    backend: &dyn HidBackend,
+    position: usize,
+    panel: &Panel,
+    wait: &dyn Fn(Duration),
+) -> Result<(), HidError> {
+    let messages = picture(AREA, &panel.draw()).ok_or(HidError::NotApproved)?;
     let mut device = backend.open_screen(position)?;
     show_picture(device.as_mut(), &messages, wait)
 }
@@ -90,9 +105,9 @@ impl ScreenKeeper {
                     ScreenAction::ShowClock
                 }
             }
-            // A picture that did not go through is cleared as soon as
-            // it is known that no number is wanted.
-            Some(Screen::Unknown) if wanted == ScreenAction::Nothing => {
+            // A panel, or a picture that did not go through, is cleared
+            // as soon as it is known that no number is wanted.
+            Some(Screen::Unknown | Screen::Panel(..)) if wanted == ScreenAction::Nothing => {
                 if mode == ScreenMode::Off || dock.fresh.is_some() {
                     ScreenAction::ShowClock
                 } else {
@@ -103,7 +118,52 @@ impl ScreenKeeper {
         }
     }
 
+    /// Forget the docks that are no longer plugged in.
+    fn forget_unplugged(&mut self, docks: &[DockLevel]) {
+        let present = |identity: &DeviceId| docks.iter().any(|dock| dock.identity == *identity);
+        self.shown.retain(|identity, _| present(identity));
+    }
+
+    /// Put the panel on every dock screen that needs a new one.
+    ///
+    /// `now` is a steady time that only grows. `panel_for` makes the
+    /// panel for a dock and its charge; it is called only when a panel is sent. A dock
+    /// without a fresh charge is left alone, because it shows a picture
+    /// only while its mouse is awake.
+    pub fn update_panels(
+        &mut self,
+        backend: &dyn HidBackend,
+        docks: &[DockLevel],
+        now: Duration,
+        panel_for: &mut dyn FnMut(DeviceId, u8) -> Panel,
+        wait: &dyn Fn(Duration),
+    ) {
+        self.forget_unplugged(docks);
+        for dock in docks {
+            let shown = match self.shown.get(&dock.identity) {
+                Some(Screen::Panel(charge, sent)) => Some((*charge, now.saturating_sub(*sent))),
+                _ => None,
+            };
+            let Some(charge) = dock.fresh.filter(|charge| panel_is_due(*charge, shown)) else {
+                continue;
+            };
+            let sent = send_panel(
+                backend,
+                dock.position,
+                &panel_for(dock.identity, charge),
+                wait,
+            );
+            let screen = match sent {
+                Ok(()) => Screen::Panel(charge, now),
+                Err(_) => Screen::Unknown,
+            };
+            self.shown.insert(dock.identity, screen);
+        }
+    }
+
     /// Bring every dock screen in line with `mode` after one reading.
+    /// [`ScreenMode::Panel`] is the task of [`Self::update_panels`]; here
+    /// it is taken as [`ScreenMode::Always`].
     ///
     /// A dock that is no longer plugged in is forgotten (it shows its
     /// clock again by itself after power-on). A picture that fails,
@@ -117,8 +177,7 @@ impl ScreenKeeper {
         mode: ScreenMode,
         wait: &dyn Fn(Duration),
     ) {
-        let present = |identity: &DeviceId| docks.iter().any(|dock| dock.identity == *identity);
-        self.shown.retain(|identity, _| present(identity));
+        self.forget_unplugged(docks);
         for dock in docks {
             match self.action(dock, mode) {
                 ScreenAction::Nothing => {}

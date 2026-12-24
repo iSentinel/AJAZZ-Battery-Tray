@@ -176,6 +176,8 @@ pub enum Text {
     ScreenLow,
     /// Dock screen choice: all the time.
     ScreenAlways,
+    /// Dock screen choice: the panel with charge, date and load.
+    ScreenPanel,
     /// Menu switch of one notification level; has `{percent}`.
     NotifyBelow,
     /// Menu switch: notification when a receiver is unplugged.
@@ -315,6 +317,7 @@ impl Text {
         Text::ScreenOff,
         Text::ScreenLow,
         Text::ScreenAlways,
+        Text::ScreenPanel,
         Text::NotifyBelow,
         Text::NotifyUnplugged,
         Text::KeepHistory,
@@ -512,6 +515,11 @@ fn screen_texts(text: Text) -> Translations {
         Text::ScreenOff => ("Off", "Выключено", "Вимкнено"),
         Text::ScreenLow => ("At 25% and below", "При 25% и ниже", "При 25% і нижче"),
         Text::ScreenAlways => ("Always", "Всегда", "Завжди"),
+        Text::ScreenPanel => (
+            "Always, with date, CPU and RAM",
+            "Всегда, с датой, CPU и RAM",
+            "Завжди, з датою, CPU та RAM",
+        ),
         Text::ReadBluetooth => (
             "Also show AJAZZ Bluetooth devices",
             "Показывать также устройства AJAZZ по Bluetooth",
@@ -736,7 +744,12 @@ pub fn with_number(language: Language, key: Text, number: u32) -> String {
 
 /// The texts of the dock screen choices, in the order of
 /// `settings::SCREEN_MODES`.
-pub const SCREEN_TEXTS: [Text; 3] = [Text::ScreenOff, Text::ScreenLow, Text::ScreenAlways];
+pub const SCREEN_TEXTS: [Text; 4] = [
+    Text::ScreenOff,
+    Text::ScreenLow,
+    Text::ScreenAlways,
+    Text::ScreenPanel,
+];
 
 /// The texts of the icon colors, in the order of `IconColor::ALL`.
 pub const COLOR_TEXTS: [Text; 6] = [

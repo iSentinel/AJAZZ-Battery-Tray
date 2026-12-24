@@ -12,3 +12,5 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ajazz-core = { path = "../ajazz-core" }
 ajazz-hid = { path = "../ajazz-hid" }
 ajazz-protocol = { path = "../ajazz-protocol" }
+# Processor and memory use for the panel on the dock screen.
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }

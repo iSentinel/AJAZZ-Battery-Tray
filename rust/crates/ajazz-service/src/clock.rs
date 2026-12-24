@@ -31,6 +31,14 @@ pub fn local_now() -> Option<ClockTime> {
     })
 }
 
+/// The local date of this computer: the day of the week (Monday is 0)
+/// and the day and month, such as `24.12`.
+pub fn local_date() -> (usize, String) {
+    let now = Local::now();
+    let weekday = now.weekday().num_days_from_monday() as usize;
+    (weekday, now.format("%d.%m").to_string())
+}
+
 /// The local day and time of the moment `time` (seconds since 1970,
 /// UTC), such as `24.12 09:30`. Empty for a time that does not exist.
 pub fn local_text(time: u64) -> String {
