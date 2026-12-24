@@ -3,13 +3,19 @@
 use ajazz_tray::updates::{compare, fetch, Outcome};
 use std::process::Command;
 
-/// A list as GitHub sends it, with these tags.
-fn listing(tags: &[&str]) -> Vec<u8> {
-    let entry = |tag: &&str| {
-        format!(r#"{{"ref":"refs/tags/{tag}","node_id":"x","object":{{"type":"commit"}}}}"#)
+/// A list as GitHub sends it: tag and "is a draft" of each release.
+fn listing_with_drafts(releases: &[(&str, bool)]) -> Vec<u8> {
+    let entry = |(tag, draft): &(&str, bool)| {
+        format!(r#"{{"tag_name":"{tag}","draft":{draft},"prerelease":true,"body":"text"}}"#)
     };
-    let entries: Vec<String> = tags.iter().map(entry).collect();
+    let entries: Vec<String> = releases.iter().map(entry).collect();
     format!("[{}]", entries.join(",")).into_bytes()
+}
+
+/// A list of published releases with these tags.
+fn listing(tags: &[&str]) -> Vec<u8> {
+    let releases: Vec<(&str, bool)> = tags.iter().map(|tag| (*tag, false)).collect();
+    listing_with_drafts(&releases)
 }
 
 /// The newer version found among `tags` by a program of version 0.2.0.
@@ -40,10 +46,25 @@ fn other_apps_odd_tags_and_older_versions_are_not_offered() {
         "rust-v0.3",
         "rust-v0.3.0-beta.1",
         "rust-v+1.0.0",
+        "rust-v0.03.0",
+        "rust-v01.0.0",
+        "rust-v1.0.00",
         "rust-v0.3.0/../x",
         "rust-v99999999999.0.0",
     ];
     assert_eq!(newer(&tags), None);
+}
+
+#[test]
+fn a_version_counts_only_when_its_release_is_published() {
+    let releases = [("rust-v0.4.0", true), ("rust-v0.3.0", false)];
+    let outcome = compare("0.2.0", Some(&listing_with_drafts(&releases)));
+    assert!(matches!(outcome, Outcome::Newer { version, .. } if version == "0.3.0"));
+    let only_draft = listing_with_drafts(&releases[..1]);
+    assert_eq!(compare("0.2.0", Some(&only_draft)), Outcome::NoNewer);
+    // An entry of a list of tags says nothing about a release.
+    let tag = br#"[{"ref":"refs/tags/rust-v0.4.0"},{"tag_name":"rust-v0.4.0"}]"#;
+    assert_eq!(compare("0.2.0", Some(tag)), Outcome::NoNewer);
 }
 
 #[test]

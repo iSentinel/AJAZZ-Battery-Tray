@@ -1,6 +1,6 @@
 //! Looks for a newer version of this program when the user asks for it.
 //!
-//! The list of published versions is read from GitHub, once per click
+//! The list of published releases is read from GitHub, once per click
 //! in the menu and never by itself. The program only says what it
 //! found and opens the page of the new version; it downloads and
 //! installs nothing.
@@ -14,12 +14,11 @@ use serde_json::Value;
 use std::io::Read;
 use std::process::{Command, Stdio};
 
-/// Where GitHub lists the tags of this program. A tag is the mark that
-/// each published version gets. This short list is used instead of the
-/// list of releases, which holds all apps with all their files and
-/// texts and is more than a megabyte long.
-const TAGS_API: &str =
-    "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/git/matching-refs/tags/rust-v";
+/// Where GitHub lists the newest releases of the project, of all its
+/// apps. A list of tags would be shorter, but a tag can exist without a
+/// published release.
+const RELEASES_API: &str =
+    "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/releases?per_page=100";
 
 /// Start of the address of a release page; the tag follows.
 const RELEASE_PAGE: &str = "https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/tag/";
@@ -28,11 +27,9 @@ const RELEASE_PAGE: &str = "https://github.com/iSentinel/AJAZZ-Battery-Tray/rele
 /// the project use tags like `v0.4.0`, which are left out here.
 const TAG_START: &str = "rust-v";
 
-/// What GitHub writes before the tag in its list.
-const TAG_FOLDER: &str = "refs/tags/";
-
-/// The longest answer that is read, in bytes.
-const MAX_ANSWER: u64 = 1024 * 1024;
+/// The longest answer that is read, in bytes. The list held 1.5 million
+/// bytes for 72 releases in December 2026.
+const MAX_ANSWER: u64 = 8 * 1024 * 1024;
 
 /// A version such as `1.2.3`.
 type Version = [u32; 3];
@@ -53,22 +50,27 @@ pub enum Outcome {
     Failed,
 }
 
-/// Read a version: exactly three numbers with dots between them.
+/// Read a version: exactly three numbers with dots between them, each
+/// written the usual way (not `+1` or `01`), so that the text made from
+/// the numbers is always the same as the text that was read.
 fn version_of(text: &str) -> Option<Version> {
-    let digits = |part: &str| part.bytes().all(|sign| sign.is_ascii_digit());
-    let number = |part: &str| part.parse().ok().filter(|_| digits(part));
+    let number = |part: &str| {
+        let value: u32 = part.parse().ok()?;
+        (value.to_string() == part).then_some(value)
+    };
     let numbers: Option<Vec<u32>> = text.split('.').map(number).collect();
     numbers?.try_into().ok()
 }
 
-/// The version of one entry of the list; `None` when its tag does not
-/// belong to this program.
+/// The version of one entry of the list; `None` for a release of
+/// another app and for a draft.
 fn published(entry: &Value) -> Option<Version> {
-    let tag = entry.get("ref")?.as_str()?.strip_prefix(TAG_FOLDER)?;
-    version_of(tag.strip_prefix(TAG_START)?)
+    let is_public = entry.get("draft")?.as_bool() == Some(false);
+    let tag = entry.get("tag_name")?.as_str()?;
+    version_of(tag.strip_prefix(TAG_START)?).filter(|_| is_public)
 }
 
-/// Compare the `installed` version with the list of tags as GitHub
+/// Compare the `installed` version with the list of releases as GitHub
 /// sends it (`listing`; `None` when it could not be fetched).
 pub fn compare(installed: &str, listing: Option<&[u8]>) -> Outcome {
     let entries = listing.and_then(|text| serde_json::from_slice::<Vec<Value>>(text).ok());
@@ -85,16 +87,16 @@ pub fn compare(installed: &str, listing: Option<&[u8]>) -> Outcome {
     }
 }
 
-/// Fetch the list of tags with `curl`, the ready to start tool of
-/// this system. Takes at most 15 seconds. `None` when anything failed
+/// Fetch the list of releases with `curl`, the ready to start tool of
+/// this system. Takes at most 30 seconds. `None` when anything failed
 /// or the answer was too long.
 pub fn fetch(mut curl: Command) -> Option<Vec<u8>> {
     // "--disable" must come first: it leaves out the user's own curl
     // settings. Only a secure connection is allowed.
     curl.args(["--disable", "--silent", "--fail", "--proto", "=https"])
-        .args(["--max-time", "15"])
+        .args(["--max-time", "30"])
         .args(["--header", "Accept: application/vnd.github+json"])
-        .arg(TAGS_API)
+        .arg(RELEASES_API)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
