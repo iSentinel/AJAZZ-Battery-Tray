@@ -12,9 +12,8 @@
 //!
 //! A word without `=` means: like the other devices.
 
-use crate::names::{
-    change_file, cleaned, own_alerts, own_interval, turns_icon_off, with_changed_line,
-};
+use crate::icon::IconColor;
+use crate::names::{change_file, cleaned, own_alerts, own_color, own_interval, with_changed_line};
 use crate::settings::alerts_text;
 use ajazz_core::alerts::Thresholds;
 use std::path::Path;
@@ -33,6 +32,10 @@ pub enum OwnChoice {
     Interval(Option<u32>),
     /// Whether the tray icon shows the device.
     OnIcon(bool),
+    /// The own icon color; `None` for that of the program.
+    Color(Option<IconColor>),
+    /// Whether unplugging the device raises a notification.
+    UnplugAlert(bool),
 }
 
 impl OwnChoice {
@@ -46,6 +49,10 @@ impl OwnChoice {
             Self::Interval(None) => "interval".to_owned(),
             Self::OnIcon(true) => "icon".to_owned(),
             Self::OnIcon(false) => "icon=off".to_owned(),
+            Self::Color(Some(color)) => format!("color={}", color.code()),
+            Self::Color(None) => "color".to_owned(),
+            Self::UnplugAlert(true) => "unplug".to_owned(),
+            Self::UnplugAlert(false) => "unplug=off".to_owned(),
         }
     }
 
@@ -55,6 +62,10 @@ impl OwnChoice {
             "alerts" => return Some(Self::Alerts(None)),
             "interval" => return Some(Self::Interval(None)),
             "icon" => return Some(Self::OnIcon(true)),
+            "icon=off" => return Some(Self::OnIcon(false)),
+            "color" => return Some(Self::Color(None)),
+            "unplug" => return Some(Self::UnplugAlert(true)),
+            "unplug=off" => return Some(Self::UnplugAlert(false)),
             _ => {}
         }
         if let Some(name) = text.strip_prefix("name=") {
@@ -62,8 +73,8 @@ impl OwnChoice {
         }
         let alerts = own_alerts(text).map(|levels| Self::Alerts(Some(levels)));
         let interval = || own_interval(text).map(|seconds| Self::Interval(Some(seconds)));
-        let icon = || turns_icon_off(text).then_some(Self::OnIcon(false));
-        alerts.or_else(interval).or_else(icon)
+        let color = || own_color(text).map(|color| Self::Color(Some(color)));
+        alerts.or_else(interval).or_else(color)
     }
 
     /// The line that asks the tray to use this choice for `device`.

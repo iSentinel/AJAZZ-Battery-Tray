@@ -1,7 +1,9 @@
 //! Turns battery states into the texts and the badge the tray shows.
 
+use crate::icon::IconColor;
 use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::BatteryState;
+use std::collections::BTreeMap;
 
 /// Longest tooltip Windows shows for a tray icon, in characters.
 const TOOLTIP_LIMIT: usize = 127;
@@ -25,6 +27,36 @@ pub struct IconFace {
     pub badge: Badge,
     /// Text shown when the pointer rests on the icon.
     pub tooltip: String,
+    /// The color while the battery is fine, if the device has its own.
+    pub color: Option<IconColor>,
+}
+
+/// What the user chose about the icons. Devices are named as in
+/// [`View::devices`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct IconChoices {
+    /// Devices that are on no icon.
+    pub left_out: Vec<String>,
+    /// The own colors of devices.
+    pub colors: BTreeMap<String, IconColor>,
+    /// True when every plugged-in device gets an icon of its own.
+    pub separate: bool,
+}
+
+impl IconChoices {
+    /// The badge for `states`, with the own color of the device whose
+    /// charge it shows.
+    fn face(&self, states: &[(String, BatteryState)], tooltip: String) -> IconFace {
+        let badge = pick_badge(states);
+        let mut each = states.iter().map(std::slice::from_ref);
+        let shown = each.find(|one| pick_badge(one) == badge);
+        let color = shown.and_then(|one| self.colors.get(&one[0].0).copied());
+        IconFace {
+            badge,
+            tooltip,
+            color,
+        }
+    }
 }
 
 /// Everything the tray shows at one moment.
@@ -43,6 +75,8 @@ pub struct View {
     pub tooltip: String,
     /// The further icons when every device has its own.
     pub more_icons: Vec<IconFace>,
+    /// The own color of the device the badge belongs to.
+    pub color: Option<IconColor>,
 }
 
 impl View {
@@ -51,34 +85,34 @@ impl View {
         self.lines.get(self.devices.len()..).unwrap_or_default()
     }
 
-    /// Decide what the icons show. The devices `left_out`, named as in
-    /// `devices`, are on no icon; they stay in the lines.
+    /// Decide what the icons show. Devices that are left out stay in the
+    /// lines.
     ///
-    /// With `separate` every plugged-in device gets an icon of its own:
+    /// With separate icons every plugged-in device gets an icon of its own:
     /// the first one is the icon that is always there.
-    pub fn arrange_icons(&mut self, left_out: &[String], separate: bool, language: Language) {
+    pub fn arrange_icons(&mut self, choices: &IconChoices, language: Language) {
         let all = self.devices.iter().zip(&self.lines);
         let mut kept: Vec<_> = all
-            .filter(|((name, _), _)| !left_out.contains(name))
+            .filter(|((name, _), _)| !choices.left_out.contains(name))
             .collect();
         let mut others = Vec::new();
         let plugged_in = |((_, state), _): &(&(String, BatteryState), &String)| {
             *state != BatteryState::Disconnected
         };
-        if separate && kept.iter().any(plugged_in) {
+        if choices.separate && kept.iter().any(plugged_in) {
             kept.retain(plugged_in);
             others = kept.split_off(1);
         }
         let states: Vec<_> = kept.iter().map(|(device, _)| (*device).clone()).collect();
         let lines = kept.iter().map(|(_, line)| *line).chain(self.notes());
         let tooltip = tooltip(lines.map(String::as_str), language);
-        let more_icons = others.into_iter().map(|(device, line)| IconFace {
-            badge: pick_badge(std::slice::from_ref(device)),
-            tooltip: self::tooltip(std::iter::once(line.as_str()), language),
+        let first = choices.face(&states, tooltip);
+        let more_icons = others.into_iter().map(|(device, line)| {
+            let tooltip = self::tooltip(std::iter::once(line.as_str()), language);
+            choices.face(std::slice::from_ref(device), tooltip)
         });
         self.more_icons = more_icons.collect();
-        self.badge = pick_badge(&states);
-        self.tooltip = tooltip;
+        (self.badge, self.tooltip, self.color) = (first.badge, first.tooltip, first.color);
     }
 
     /// What each icon shows; the first is the one that is always there.
@@ -86,6 +120,7 @@ impl View {
         let first = IconFace {
             badge: self.badge,
             tooltip: self.tooltip.clone(),
+            color: self.color,
         };
         let more = self.more_icons.iter().cloned();
         std::iter::once(first).chain(more).collect()
@@ -156,6 +191,7 @@ pub fn build_view(
         lines,
         tooltip,
         more_icons: Vec::new(),
+        color: None,
     }
 }
 

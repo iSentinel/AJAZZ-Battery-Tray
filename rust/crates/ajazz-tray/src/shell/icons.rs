@@ -72,13 +72,13 @@ impl Icons {
     /// leaves an unused entry behind, and devices come and go often.
     fn draw(&mut self, view: &View, now: &Snapshot, all_settings: bool) {
         let faces = view.icons();
-        let color = now.settings.icon_color;
         // First, because Windows changes only icons that are visible.
         self.show_first(faces.len());
         for (place, face) in faces.iter().enumerate() {
             let Some(menu) = build_menu(&view.lines, now, all_settings) else {
                 continue;
             };
+            let color = face.color.unwrap_or(now.settings.icon_color);
             match self.all.get(place) {
                 Some(tray) => change(tray, face, color, menu),
                 None => {

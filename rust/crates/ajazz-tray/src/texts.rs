@@ -248,6 +248,8 @@ pub enum Text {
     OnIcon,
     /// Whether the device has its own notification levels.
     OwnLevels,
+    /// The icon of the device has the color of the program.
+    UsualColor,
     /// The device is read as often as the others.
     UsualInterval,
     /// Shown in an empty field for a device name.
@@ -365,6 +367,7 @@ impl Text {
         Text::DeviceIcons,
         Text::OnIcon,
         Text::OwnLevels,
+        Text::UsualColor,
         Text::UsualInterval,
         Text::NameHint,
         Text::GeneralTitle,
@@ -902,6 +905,7 @@ fn own_choice_texts(text: Text) -> Translations {
             "Свои уровни уведомлений",
             "Власні рівні сповіщень",
         ),
+        Text::UsualColor => ("as in the program", "как у программы", "як у програми"),
         Text::UsualInterval => (
             "Read as often as the others",
             "Опрашивать как остальные",

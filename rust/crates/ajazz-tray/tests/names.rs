@@ -169,7 +169,9 @@ fn a_model_is_not_taken_for_an_own_name() {
 
 #[test]
 fn a_line_holds_everything_chosen_for_a_device() {
-    let line = format!("{DOCK}=Desk mouse | alerts=25,10 | interval=300 | icon=off");
+    let line = format!(
+        "{DOCK}=Desk mouse | alerts=25,10 | interval=300 | icon=off | color=teal | unplug=off"
+    );
     let names = Names::parse(&line);
     assert_eq!(names.line(DOCK), Some(line));
     assert_eq!(names.line("other"), Some("other=".to_owned()));

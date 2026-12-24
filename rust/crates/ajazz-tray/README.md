@@ -123,8 +123,8 @@ and not tried on a real desktop yet. Please report what you see.
 - Lets you give devices your own names: type one under "Each device" on
   the page "Battery" of the window and press Enter; an empty field
   brings the usual name back. The same place has the device's own
-  notification levels, its reading interval and whether the icon shows
-  it. "Edit names, levels and intervals as a text file" opens
+  notifications, its reading interval, its icon color and whether the
+  icon shows it. "Edit names, levels and intervals as a text file" opens
   `device-names.txt` (next to the settings file) in the text editor, with one line per device seen so far.
   Write a name after `=`, for example
   `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next
@@ -144,7 +144,11 @@ and not tried on a real desktop yet. Please report what you see.
   local API reports the value as last known. `| icon=off`, or the
   switch "Show on the tray icon" under "Each device", leaves a device
   out of the number on the icon and its tooltip; it is still read,
-  listed and watched for a low battery. A name itself cannot
+  listed and watched for a low battery. `| color=teal` (green, blue,
+  purple, teal, pink or slate) gives a device its own icon color while
+  the battery is fine; one icon for all devices has the color of the
+  device whose charge it shows. With `| unplug=off` unplugging this
+  device raises no notification. A name itself cannot
   contain the sign `|`. A name
   belongs to a place in the list (`#1`, `#2`), not to one piece of
   hardware: with two receivers of the same kind the names, and the
