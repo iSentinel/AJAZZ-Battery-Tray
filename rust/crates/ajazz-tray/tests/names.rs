@@ -149,3 +149,13 @@ fn a_mistyped_list_of_levels_does_not_silence_a_device() {
     let mixed = Names::parse("A=x | alerts=99\nB=y | alerts= 10 \n");
     assert_eq!(mixed.alerts().keys().collect::<Vec<_>>(), ["B"]);
 }
+
+#[test]
+fn a_known_model_is_shown_only_where_there_is_no_own_name() {
+    let mut names = Names::parse("dock #1=Desk mouse\n");
+    let model = |device: &str| (device.to_owned(), "AJAZZ AJ159 APEX".to_owned());
+    names.add_models([model("dock #1"), model("dock #2")].into());
+    assert_eq!(names.shown("dock #1"), "Desk mouse (dock #1)");
+    assert_eq!(names.shown("dock #2"), "AJAZZ AJ159 APEX (dock #2)");
+    assert_eq!(names.shown("dock #3"), "dock #3");
+}

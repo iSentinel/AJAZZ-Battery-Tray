@@ -70,6 +70,7 @@ fn bluetooth_lines(settings: Settings) -> Vec<Line> {
 /// Read the battery once. Returns what to show and the pop-ups to raise.
 /// Devices are named with the user's own `names` where there are any;
 /// the `bluetooth` lines are shown after the USB devices.
+/// The mouse models found by this reading are added to `names`.
 /// `now` is the time since the program started; it makes the devices'
 /// own reading intervals work.
 ///
@@ -78,11 +79,11 @@ fn bluetooth_lines(settings: Settings) -> Vec<Line> {
 fn read_view(
     service: &mut Service,
     hid: &mut Option<SystemHid>,
-    (names, bluetooth): (&Names, &[Line]),
+    (names, bluetooth): (&mut Names, &[Line]),
     (settings, now): (Settings, Duration),
 ) -> (View, Vec<Notice>) {
     let language = language_of(settings);
-    let problem = |service: &Service, detail: &str| {
+    let problem = |service: &Service, names: &Names, detail: &str| {
         let view = build_view(
             &named_states(service, names, bluetooth),
             Some(detail),
@@ -93,18 +94,20 @@ fn read_view(
     if hid.is_none() {
         match SystemHid::new() {
             Ok(opened) => *hid = Some(opened),
-            Err(error) => return problem(service, &error.to_string()),
+            Err(error) => return problem(service, names, &error.to_string()),
         }
     }
     let Some(backend) = hid.as_ref() else {
-        return problem(service, "HID system is not available");
+        return problem(service, names, "HID system is not available");
     };
-    match service.poll_at(backend, &std::thread::sleep, now) {
+    let polled = service.poll_at(backend, &std::thread::sleep, now);
+    names.add_models(service.models());
+    match polled {
         Ok(updates) => {
             let view = build_view(&named_states(service, names, bluetooth), None, language);
             (view, notices(&updates, names, settings))
         }
-        Err(error) => problem(service, &error.to_string()),
+        Err(error) => problem(service, names, &error.to_string()),
     }
 }
 
@@ -154,6 +157,7 @@ impl Worker {
     /// Read the battery once. Returns what to show and the pop-ups.
     fn read(&mut self, settings: Settings) -> (View, Vec<Notice>) {
         self.service.set_aula_l99(settings.aula_l99);
+        self.service.set_ask_models(true);
         self.service.set_thresholds(settings.alerts);
         self.names = names_path().map_or_else(Names::default, |path| Names::load(&path));
         let own_levels = self.names.alerts().clone();
@@ -165,7 +169,7 @@ impl Worker {
         self.service.set_device_intervals(own_intervals);
         let moment = (settings, self.started.elapsed());
         let bluetooth = bluetooth_lines(settings);
-        let shown = (&self.names, bluetooth.as_slice());
+        let shown = (&mut self.names, bluetooth.as_slice());
         read_view(&mut self.service, &mut self.hid, shown, moment)
     }
 

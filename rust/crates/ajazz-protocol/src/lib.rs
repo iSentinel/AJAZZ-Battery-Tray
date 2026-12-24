@@ -35,6 +35,7 @@ pub mod apex_request;
 pub mod aula_l99;
 pub mod dock_clock;
 pub mod dock_screen;
+pub mod mouse_model;
 
 use std::fmt;
 
