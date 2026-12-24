@@ -117,6 +117,8 @@ pub enum Text {
     EditNames,
     /// Notification: the names file could not be made ready.
     NamesFailed,
+    /// Notification: another copy of the program runs already.
+    AlreadyRunning,
     /// Notification: starting with the system could not be changed.
     StartFailed,
     /// Menu switch: the local API for other programs.
@@ -260,6 +262,7 @@ impl Text {
         Text::ReportFailed,
         Text::EditNames,
         Text::NamesFailed,
+        Text::AlreadyRunning,
         Text::StartFailed,
         Text::LocalApi,
         Text::ApiStarted,
@@ -400,6 +403,11 @@ fn report_texts(text: Text) -> Translations {
             "Diagnostic report saved:",
             "Отчёт диагностики сохранён:",
             "Звіт діагностики збережено:",
+        ),
+        Text::AlreadyRunning => (
+            "The program is already running. Look for its icon in the tray.",
+            "Программа уже запущена. Её значок находится в трее.",
+            "Програма вже запущена. Її значок знаходиться в треї.",
         ),
         Text::StartFailed => (
             "Starting together with the system could not be changed.",
