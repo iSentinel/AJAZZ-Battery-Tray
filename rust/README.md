@@ -59,7 +59,9 @@ started by hand on the Actions page of GitHub.
    packs one archive per system and lists the checksums. The files are in
    the run's artifact `rust-release`; nothing is published.
 3. Start it again on `main` with the mark. It publishes a pre-release with
-   the tag `rust-v<version>`. An existing tag is never overwritten.
+   the tag `rust-v<version>`. An existing tag is never used again. If the
+   run stops after it made the tag, remove the tag and any unfinished
+   draft on the Releases page by hand before the next try.
 
 The Windows and macOS apps accept only tags like `v0.4.0`, so they do not
 offer a Rust release as an update. The files are not signed.

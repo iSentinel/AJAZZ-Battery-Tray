@@ -1,7 +1,8 @@
 name: Release experimental Rust apps
 
-# Started by hand only. Without the "publish" mark it is a rehearsal: the
-# files are built and packed, and nothing is published.
+# A release is started by hand only. Without the "publish" mark it is a
+# rehearsal: the files are built and packed, and nothing is published.
+# A pull request that changes this file runs the same rehearsal.
 #
 # The tag is "rust-v<version>", with the version from rust/Cargo.toml. The
 # Windows and macOS apps accept only tags like "v0.4.0", so they never
@@ -13,12 +14,15 @@ on:
         description: Publish the release (without the mark - rehearsal only)
         type: boolean
         default: false
+  pull_request:
+    paths:
+      - '.github/workflows/release-rust.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ajazz-rust-release
+  group: ajazz-rust-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -40,7 +44,10 @@ jobs:
             echo "::error::No version like 1.2.3 in rust/Cargo.toml: '$version'"
             exit 1
           fi
-          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+          echo "tag=rust-v$version" >> "$GITHUB_OUTPUT"
+          # A rehearsal may repeat a version that is already published.
+          if [ "$PUBLISH" != true ]; then exit 0; fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::A release is published only from the main branch."
             exit 1
           fi
@@ -51,7 +58,6 @@ jobs:
             echo "::error::Tag rust-v$version exists; raise the version in rust/Cargo.toml."
             exit 1
           fi
-          echo "tag=rust-v$version" >> "$GITHUB_OUTPUT"
 
   # The same checks and builds as for every change of the Rust code.
   build:
@@ -110,6 +116,11 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           set -euo pipefail
+          (cd release && sha256sum --check --strict ajazz-rust-SHA256SUMS)
+          # GitHub refuses this request when the tag exists, so the files
+          # can never be attached to a tag of another commit.
+          gh api "repos/$GH_REPO/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
           cat > notes.md <<'NOTES'
           Experimental Rust version of the tray app and the `ajazz` command
           line tool, for trying out next to the supported apps.
@@ -119,6 +130,6 @@ jobs:
           is in `README-tray.md` and `README.md` inside each archive.
           Checksums of all archives: `ajazz-rust-SHA256SUMS`.
           NOTES
-          gh release create "$TAG" release/* --target "$GITHUB_SHA" \
+          gh release create "$TAG" release/* --verify-tag \
             --title "AJAZZ Rust experiment ${TAG#rust-v}" \
             --notes-file notes.md --prerelease --latest=false
