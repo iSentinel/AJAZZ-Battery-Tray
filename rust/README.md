@@ -68,29 +68,31 @@ offer a Rust release as an update. The files are not signed.
 
 ## Resource use of the tray
 
-Measured on 24 December 2026 with the release build of `7f8539f`, without
-any device, in a test session on an x64 Linux build machine: three runs of
-seven minutes, two with a reading every 60 s and one every 30 s.
+Measured on 24 December 2026 with release builds, without any device and
+with the window closed, on x64 build machines.
 
-| What | Linux x64 | Goal of the plan |
-| --- | --- | --- |
-| From start to the icon | 0.14 to 0.37 s | under 0.5 s |
-| Processor while idle | at most 0.002 % of one core | under 0.1 % |
-| Memory of its own | 15 MiB | 10 to 30 MiB |
-| Memory with shared GTK libraries | 79 MiB | above 30 MiB |
-| Program file | 8.4 MiB | 5 to 15 MiB for the Windows package |
+| What | Windows | Linux | Goal of the plan |
+| --- | --- | --- | --- |
+| From start to the icon | not measured | 0.14 to 0.37 s | under 0.5 s |
+| Processor, share of one core | 0.013 % | at most 0.002 % | under 0.1 % |
+| Memory of its own | 2.2 MiB | 15 MiB | 10 to 30 MiB |
+| Memory with shared libraries | 12 MiB | 79 MiB | 10 to 30 MiB |
+| Download | 3.9 MiB setup | 4.2 MiB archive | 5 to 15 MiB for Windows |
+
+- Windows: one run of four minutes with a reading every 15 s. Memory,
+  handles, threads and window objects did not grow. Every build repeats
+  this; the numbers are in the run artifact
+  `ajazz-tray-resources-windows-x64`.
+- Linux: three runs of seven minutes with a reading every 30 or 60 s. In
+  one more run with a reading every 15 s the program's own memory went from
+  15,028 to 15,060 KiB between minute 5 and minute 18. That is too short to
+  tell whether it keeps growing.
 
 The goals come from
 [the qualification plan](../docs/RUST_QUALIFICATION_PLAN.md), which leaves
-open how memory is counted. Libraries that other programs use too are in
-the second memory line; the first one is what this program adds.
-
-In a further run with a reading every 15 s the program's own memory stayed
-the same from minute 9 to minute 14, after small steps at the start. A reading
-with devices attached, the open window and a run of 168 hours are not
-measured yet. On Windows every build measures the program for four
-minutes; the numbers are in the run artifact
-`ajazz-tray-resources-windows-x64`.
+open how memory is counted. The libraries, on Linux mostly GTK, are shared
+with other programs. Not measured yet: devices attached, the open window,
+macOS, and a run of 168 hours.
 
 ## Using the decoder
 
