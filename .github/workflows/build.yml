@@ -61,10 +61,12 @@ jobs:
             -p:PublishSingleFile=true -p:PublishTrimmed=false `
             -p:DebugType=None -o dist/app
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
-      - name: Test updating from an older build, with rollback
+      # The update test is split into steps. When a build machine stops
+      # answering, its log is lost, and only the name of the running step
+      # shows where that happened.
+      - name: Build the two versions for the update test
         shell: pwsh
-        # A hang must end as a normal failure with its log, not hold the runner.
-        timeout-minutes: 25
+        timeout-minutes: 10
         run: |
           # Two test builds that contain the update test commands
           # (-p:UpdateSelfTest=true): an older copy to upgrade from and a
@@ -83,6 +85,11 @@ jobs:
           # The release EXE must not contain the test commands.
           ./tools/Assert-NoTestHooks.ps1 dist/test-new/AJAZZBatteryTray.exe -Expected
           ./tools/Assert-NoTestHooks.ps1 dist/app/AJAZZBatteryTray.exe
+      - name: Build the two setups for the update test
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
                     "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
             Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -96,7 +103,19 @@ jobs:
           $oldDir = (Resolve-Path 'dist/old').Path
           & $iscc "/DAppVersion=0.0.1-beta.1" "/DAppSourceDir=$oldDir" '/Fold-setup' 'installer\AJAZZBatteryTray.iss'
           if ($LASTEXITCODE -ne 0) { throw 'Old setup compilation failed' }
+      - name: Test updating the portable app, with rollback
+        shell: pwsh
+        # A hang must end as a normal failure with its log, not hold the runner.
+        timeout-minutes: 15
+        run: |
           ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
+            -NewExe dist/test-new/AJAZZBatteryTray.exe
+      - name: Test updating the installed app
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          ./tools/Test-WindowsUpdate.ps1 -SetupOnly `
+            -OldExe dist/old/AJAZZBatteryTray.exe `
             -NewExe dist/test-new/AJAZZBatteryTray.exe `
             -OldSetup dist/installer/old-setup.exe `
             -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
