@@ -158,11 +158,16 @@ fn append_colors(menu: &Menu, settings: Settings) -> Option<()> {
     menu.append(&colors).ok()
 }
 
-/// Add the "charge on the dock screen" menu with its three choices.
+/// Add the "charge on the dock screen" menu with its choices.
 fn append_screen_modes(menu: &Menu, settings: Settings) -> Option<()> {
     let language = language_of(settings);
     let modes = Submenu::new(text(language, Text::ScreenMenu), true);
-    let labels = [Text::ScreenOff, Text::ScreenLow, Text::ScreenAlways];
+    let labels = [
+        Text::ScreenOff,
+        Text::ScreenLow,
+        Text::ScreenAlways,
+        Text::ScreenPanel,
+    ];
     for ((mode, code), label) in SCREEN_MODES.into_iter().zip(labels) {
         let id = format!("{SCREEN_ID_PREFIX}{code}");
         let chosen = settings.dock_screen == mode;

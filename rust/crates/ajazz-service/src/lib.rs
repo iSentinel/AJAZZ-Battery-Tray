@@ -16,6 +16,7 @@
 #![warn(missing_docs)]
 
 pub mod clock;
+pub mod load;
 pub mod screen;
 
 use ajazz_core::alerts::Thresholds;

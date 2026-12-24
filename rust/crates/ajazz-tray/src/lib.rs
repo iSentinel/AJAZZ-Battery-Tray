@@ -12,6 +12,7 @@ pub mod backup;
 pub mod bluetooth;
 pub mod chart;
 pub mod closing;
+pub mod dock_panel;
 pub mod history;
 pub mod icon;
 pub mod local_api;

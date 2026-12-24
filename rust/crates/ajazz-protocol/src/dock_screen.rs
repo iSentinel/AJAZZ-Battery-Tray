@@ -14,8 +14,9 @@
 //! per pixel (RGB565, high byte first). "Show your clock again" is the
 //! official program's "Clear Screen" message (`AC`).
 //!
-//! Nothing else can be built here: only a number of up to three digits
-//! with a percent sign, in the middle of the screen.
+//! Two kinds of pictures can be built here: a number of up to three
+//! digits with a percent sign in the middle of the screen, and a picture
+//! the caller has drawn ([`picture`]).
 //!
 //! ```
 //! use ajazz_protocol::dock_screen::{charge_picture, is_approved_message, Width};
@@ -130,14 +131,27 @@ fn picture_message(command: u8) -> Vec<u8> {
     report
 }
 
-/// Build the header and the data frames for a picture in the middle of
-/// the screen.
-fn upload(width: usize, height: usize, pixels: &[u8]) -> Vec<Vec<u8>> {
-    let (left, top) = ((EDGE - width) / 2, (EDGE - height) / 2);
+/// The messages that show a drawn picture: the header first, then the
+/// data frames.
+///
+/// `rectangle` is left, top, right, bottom (right and bottom are not
+/// included). `pixels` holds 2 bytes per pixel, column by column.
+/// Returns `None` when the rectangle does not lie on the screen or the
+/// number of pixels does not match it.
+///
+/// The dock paints everything outside the rectangle black (seen on a
+/// dock on 2026-12-24), so a part of a picture cannot be replaced alone.
+pub fn picture(rectangle: [usize; 4], pixels: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let edges = rectangle.map(|edge| u8::try_from(edge).unwrap_or(u8::MAX));
+    let size = rectangle_size(&edges);
+    (size != 0 && size == pixels.len()).then(|| upload(edges, pixels))
+}
+
+/// Build the header and the data frames for a picture in `rectangle`.
+fn upload(rectangle: [u8; 4], pixels: &[u8]) -> Vec<Vec<u8>> {
     let mut header = picture_message(HEADER_COMMAND);
     header[5..7].copy_from_slice(&(pixels.len() as u16).to_le_bytes());
-    let rectangle = [left, top, left + width, top + height];
-    header[9..13].copy_from_slice(&rectangle.map(|edge| edge as u8));
+    header[9..13].copy_from_slice(&rectangle);
     header[CHECK_INDEX] = check_byte(&header);
     let mut messages = vec![header];
     for (number, chunk) in pixels.chunks(CHUNK).enumerate() {
@@ -175,7 +189,8 @@ pub fn charge_picture(percent: u8, width: Width) -> Option<Vec<Vec<u8>>> {
         _ => WHITE,
     };
     let (width, height, pixels) = draw(text.as_bytes(), color);
-    Some(upload(width, height, &pixels))
+    let (left, top) = ((EDGE - width) / 2, (EDGE - height) / 2);
+    picture([left, top, left + width, top + height], &pixels)
 }
 
 /// The message that makes the dock drop the picture and show its own
@@ -340,6 +355,16 @@ mod tests {
             (full.len(), fingerprint(&full)),
             (93, 0x429c_48d8_1f37_6bd0)
         );
+    }
+
+    #[test]
+    fn a_drawn_picture_must_match_its_rectangle() {
+        let whole = picture([0, 0, 128, 128], &[0; 32_768]).unwrap();
+        assert_eq!(whole.len(), 587);
+        assert!(is_whole_picture(&whole));
+        assert!(picture([0, 0, 128, 128], &[0; 32_766]).is_none());
+        assert!(picture([0, 0, 129, 128], &[0; 33_024]).is_none());
+        assert!(picture([5, 5, 5, 9], &[]).is_none());
     }
 
     #[test]

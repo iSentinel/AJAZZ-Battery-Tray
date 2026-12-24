@@ -8,7 +8,7 @@ use ajazz_tray::notice::{
 };
 use ajazz_tray::report_file::{draft_path, replace_report};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
-use ajazz_tray::settings::Settings;
+use ajazz_tray::settings::{Settings, SCREEN_MODES};
 use ajazz_tray::texts::Language;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
@@ -185,7 +185,7 @@ fn the_dock_screen_choice_is_off_by_default_and_saved() {
     for wrong in ["dock_screen=on\n", "dock_screen=ALWAYS\n", "dock_screen=\n"] {
         assert_eq!(Settings::parse(wrong).dock_screen, ScreenMode::Off);
     }
-    for mode in [ScreenMode::Off, ScreenMode::Low, ScreenMode::Always] {
+    for (mode, _) in SCREEN_MODES {
         let chosen = Settings {
             dock_screen: mode,
             ..Settings::default()

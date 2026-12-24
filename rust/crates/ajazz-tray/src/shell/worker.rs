@@ -8,11 +8,13 @@ use ajazz_core::schedule::ClockSchedule;
 use ajazz_core::screen::ScreenMode;
 use ajazz_hid::system::SystemHid;
 use ajazz_hid::DeviceId;
-use ajazz_service::clock::{local_now, local_text, sync_dock_clock, ClockTime};
+use ajazz_service::clock::{local_date, local_now, local_text, sync_dock_clock, ClockTime};
+use ajazz_service::load::computer_load;
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service, AULA_KIND};
 use ajazz_tray::bluetooth::states;
 use ajazz_tray::chart::{page, Series};
+use ajazz_tray::dock_panel::panel;
 use ajazz_tray::history::{file_name, read_samples, History};
 use ajazz_tray::local_api::{Publisher, Source};
 use ajazz_tray::local_server::Store;
@@ -380,15 +382,27 @@ impl Worker {
         messages
     }
 
-    /// Show the charge on the dock screens, or bring their clock back,
-    /// as chosen in the menu.
+    /// Show the charge or the panel on the dock screens, or bring their
+    /// clock back, as chosen in the menu.
     fn update_screens(&mut self, settings: Settings) {
-        if let Some(backend) = self.hid.as_ref() {
-            let docks = self.service.dock_levels();
-            let wait = &std::thread::sleep;
+        let Some(backend) = self.hid.as_ref() else {
+            return;
+        };
+        let docks = self.service.dock_levels();
+        let wait = &std::thread::sleep;
+        if settings.dock_screen != ScreenMode::Panel {
             self.screens
                 .update(backend, docks, settings.dock_screen, wait);
+            return;
         }
+        let mut panel_for = |charge| {
+            let (weekday, day_month) = local_date();
+            let load = computer_load(wait);
+            panel(language_of(settings), (weekday, &day_month), charge, load)
+        };
+        let now = self.started.elapsed();
+        self.screens
+            .update_panels(backend, docks, now, &mut panel_for, wait);
     }
 }
 
