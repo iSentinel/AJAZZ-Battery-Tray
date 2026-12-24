@@ -27,7 +27,7 @@ use ajazz_hid::{
 };
 use ajazz_protocol::Rejection;
 use screen::DockLevel;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 /// What one poll changed for one device.
@@ -49,6 +49,8 @@ struct Tracked {
     number: usize,
     /// Battery state and alert history of this device only.
     monitor: Monitor,
+    /// When the device was last read, on the clock of `Service::now`.
+    last_read: Option<Duration>,
 }
 
 impl Tracked {
@@ -74,6 +76,13 @@ pub struct Service {
     own_thresholds: BTreeMap<String, Thresholds>,
     aula_l99: bool,
     docks: Vec<DockLevel>,
+    /// Reading intervals of single devices, by device name.
+    own_intervals: BTreeMap<String, Duration>,
+    /// The time of the poll that is running, counted from any fixed
+    /// moment; `None` when the caller gave none.
+    now: Option<Duration>,
+    /// The devices the latest poll left alone because of their interval.
+    rested: BTreeSet<DeviceId>,
 }
 
 /// Kind of every AULA L99 dongle; the names of these devices start
@@ -166,6 +175,21 @@ impl Service {
         self.own_thresholds = own;
     }
 
+    /// Give single devices their own reading interval, by device name.
+    /// Such a device is read only when at least that much time passed
+    /// since it was last read; in the polls between it keeps its state.
+    /// This works only for polls made with [`Service::poll_at`].
+    pub fn set_device_intervals(&mut self, own: BTreeMap<String, Duration>) {
+        self.own_intervals = own;
+    }
+
+    /// The names of the devices the latest poll left alone because of
+    /// their own interval. Their value was not measured by that poll.
+    pub fn rested(&self) -> Vec<String> {
+        let names = self.rested.iter().filter_map(|id| self.devices.get(id));
+        names.map(Tracked::name).collect()
+    }
+
     /// Turn polling of the AULA L99 keyboard dongle on or off. Turning
     /// it off forgets the keyboard, so it is not reported as unplugged.
     pub fn set_aula_l99(&mut self, enabled: bool) {
@@ -209,6 +233,7 @@ impl Service {
             kind,
             number,
             monitor,
+            last_read: None,
         };
         self.devices.insert(identity, device);
     }
@@ -232,7 +257,77 @@ impl Service {
         self.apply(known.into_iter().map(|id| (id, result)).collect())
     }
 
+    /// True when the device has its own interval and was read less than
+    /// that long ago, so it is left alone this time.
+    fn rests(&self, identity: DeviceId) -> bool {
+        let (Some(now), Some(device)) = (self.now, self.devices.get(&identity)) else {
+            return false;
+        };
+        let since_read = device.last_read.and_then(|read| now.checked_sub(read));
+        let interval = self.own_intervals.get(&device.name());
+        since_read
+            .zip(interval)
+            .is_some_and(|(age, interval)| age < *interval)
+    }
+
+    /// Note that the device was read at the current time.
+    fn mark_read(&mut self, identity: DeviceId) {
+        if let Some(device) = self.devices.get_mut(&identity) {
+            device.last_read = self.now;
+        }
+    }
+
+    /// Poll one dock or cabled mouse, unless it rests. `None` means it
+    /// rested: its state stays as it is.
+    fn poll_apex(
+        &mut self,
+        backend: &dyn HidBackend,
+        info: &InterfaceInfo,
+        wait: &dyn Fn(Duration),
+    ) -> Option<PollResult> {
+        self.track(info.identity, apex_kind(info));
+        let rests = self.rests(info.identity);
+        // A resting dock is still plugged in; it just has no new value.
+        let result = if rests {
+            PollResult::NoValue
+        } else {
+            self.mark_read(info.identity);
+            poll_endpoint(backend, info, wait)
+        };
+        if dock_clock::is_clock_endpoint(info) {
+            self.docks.push(dock_level(info, result));
+        }
+        (!rests).then_some(result)
+    }
+
+    /// Poll one AULA L99 dongle, unless it rests (`None`).
+    fn poll_aula(&mut self, backend: &dyn HidBackend, info: &InterfaceInfo) -> Option<PollResult> {
+        self.track(info.identity, AULA_KIND.to_owned());
+        if self.rests(info.identity) {
+            return None;
+        }
+        self.mark_read(info.identity);
+        Some(poll_dongle(backend, info))
+    }
+
+    /// Keep the outcome for one device: its result, or the note that
+    /// it rested.
+    fn keep(
+        &mut self,
+        identity: DeviceId,
+        result: Option<PollResult>,
+        results: &mut Vec<(DeviceId, PollResult)>,
+    ) {
+        match result {
+            Some(result) => results.push((identity, result)),
+            None => {
+                self.rested.insert(identity);
+            }
+        }
+    }
+
     /// Poll every listed battery interface once, in listing order.
+    /// Devices that rest get no result and are remembered as rested.
     fn poll_listed(
         &mut self,
         backend: &dyn HidBackend,
@@ -241,22 +336,32 @@ impl Service {
     ) -> Vec<(DeviceId, PollResult)> {
         let mut results = Vec::new();
         self.docks.clear();
+        self.rested.clear();
         for info in interfaces.iter().filter(|info| info.is_battery_endpoint()) {
-            self.track(info.identity, apex_kind(info));
-            let result = poll_endpoint(backend, info, wait);
-            if dock_clock::is_clock_endpoint(info) {
-                self.docks.push(dock_level(info, result));
-            }
-            results.push((info.identity, result));
+            let result = self.poll_apex(backend, info, wait);
+            self.keep(info.identity, result, &mut results);
         }
         let is_dongle = |info: &&InterfaceInfo| aula_l99::is_battery_endpoint(info);
         for info in interfaces.iter().filter(is_dongle) {
             if self.aula_l99 {
-                self.track(info.identity, AULA_KIND.to_owned());
-                results.push((info.identity, poll_dongle(backend, info)));
+                let result = self.poll_aula(backend, info);
+                self.keep(info.identity, result, &mut results);
             }
         }
         results
+    }
+
+    /// Like [`Service::poll`], at the time `now` (counted from any
+    /// fixed moment, for example the start of the program). The time is
+    /// what makes the devices' own reading intervals work.
+    pub fn poll_at(
+        &mut self,
+        backend: &dyn HidBackend,
+        wait: &dyn Fn(Duration),
+        now: Duration,
+    ) -> Result<Vec<DeviceUpdate>, HidError> {
+        self.now = Some(now);
+        self.poll(backend, wait)
     }
 
     /// Read every battery interface once and return what changed.
@@ -278,7 +383,8 @@ impl Service {
         };
         let known: Vec<DeviceId> = self.devices.keys().copied().collect();
         let mut results = self.poll_listed(backend, &interfaces, wait);
-        let is_missing = |id: &DeviceId| !results.iter().any(|(polled, _)| polled == id);
+        let was_read = |id: &DeviceId| results.iter().any(|(polled, _)| polled == id);
+        let is_missing = |id: &DeviceId| !was_read(id) && !self.rested.contains(id);
         let missing: Vec<DeviceId> = known.into_iter().filter(is_missing).collect();
         let missing = missing.into_iter();
         results.extend(missing.map(|id| (id, PollResult::ReceiverMissing)));
