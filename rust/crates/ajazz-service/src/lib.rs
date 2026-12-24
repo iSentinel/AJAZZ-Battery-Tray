@@ -69,6 +69,9 @@ impl Tracked {
 pub struct Service {
     devices: BTreeMap<DeviceId, Tracked>,
     thresholds: Thresholds,
+    /// Alert levels of single devices, by device name; they come
+    /// before the levels for every device.
+    own_thresholds: BTreeMap<String, Thresholds>,
     aula_l99: bool,
     docks: Vec<DockLevel>,
 }
@@ -155,6 +158,14 @@ impl Service {
         self.thresholds = thresholds;
     }
 
+    /// Give single devices their own alert levels, by device name
+    /// (such as `2.4 GHz dock 3151:5007 #1`). A device that is not
+    /// named here uses the levels for every device. It applies from the
+    /// next poll on and replaces what was given before.
+    pub fn set_device_thresholds(&mut self, own: BTreeMap<String, Thresholds>) {
+        self.own_thresholds = own;
+    }
+
     /// Turn polling of the AULA L99 keyboard dongle on or off. Turning
     /// it off forgets the keyboard, so it is not reported as unplugged.
     pub fn set_aula_l99(&mut self, enabled: bool) {
@@ -207,8 +218,9 @@ impl Service {
         let thresholds = self.thresholds;
         let apply_one = |(identity, result): (DeviceId, PollResult)| {
             let device = self.devices.get_mut(&identity)?;
-            let events = device.monitor.apply(result, thresholds);
             let name = device.name();
+            let own = self.own_thresholds.get(&name).copied();
+            let events = device.monitor.apply(result, own.unwrap_or(thresholds));
             Some(DeviceUpdate { name, events })
         };
         results.into_iter().filter_map(apply_one).collect()
