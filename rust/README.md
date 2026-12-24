@@ -79,10 +79,12 @@ with the window closed, on x64 build machines.
 | Memory with shared libraries | 12 MiB | 79 MiB | 10 to 30 MiB |
 | Download | 3.9 MiB setup | 4.2 MiB archive | 5 to 15 MiB for Windows |
 
-- Windows: one run of four minutes with a reading every 15 s. Memory,
-  handles, threads and window objects did not grow. Every build repeats
-  this; the numbers are in the run artifact
-  `ajazz-tray-resources-windows-x64`.
+- Windows: one run of four minutes with a reading every 15 s, on commit
+  `8f3f04b`: [build run](https://github.com/iSentinel/AJAZZ-Battery-Tray/actions/runs/51673165179),
+  [table with all samples](https://github.com/iSentinel/AJAZZ-Battery-Tray/actions/runs/51673165179/artifacts/17805271445).
+  Memory, handles, threads and window objects did not grow, but four
+  minutes cannot rule out a slow leak. Every build repeats this; the
+  numbers are in the run artifact `ajazz-tray-resources-windows-x64`.
 - Linux: three runs of seven minutes with a reading every 30 or 60 s. In
   one more run with a reading every 15 s the program's own memory went from
   15,028 to 15,060 KiB between minute 5 and minute 18. That is too short to

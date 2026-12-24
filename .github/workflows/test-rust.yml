@@ -131,6 +131,13 @@ jobs:
             $tray.WaitForExit()
             Remove-Item -Recurse -Force $settings
           }
+      # Right away, so the numbers are kept when a later step fails.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ajazz-tray-resources-windows-x64
+          path: rust/tray-resources.csv
+          if-no-files-found: error
       - name: Build the Windows setup program
         if: runner.os == 'Windows'
         shell: pwsh
@@ -192,12 +199,6 @@ jobs:
         with:
           name: ajazz-cli-${{ matrix.name }}-experimental
           path: dist-ajazz/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: ajazz-tray-resources-windows-x64
-          path: rust/tray-resources.csv
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
