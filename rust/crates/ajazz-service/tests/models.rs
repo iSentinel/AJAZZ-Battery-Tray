@@ -5,14 +5,17 @@ use ajazz_protocol::mouse_model::fetch_request;
 use ajazz_service::Service;
 use std::cell::Cell;
 
-/// Reply starts: an awake mouse at 60 %, a sleeping one, an AJ159 answer.
+/// Reply starts: an awake mouse at 60 %, a sleeping one, and the model
+/// answers of two mice.
 const AWAKE: [u8; 8] = [0, 1, 0, 60, 1, 0, 1, 2];
 const ASLEEP: [u8; 8] = [0, 0, 0, 60, 1, 1, 1, 2];
-const AJ159: [u8; 8] = [0, 0x8F, 0xDB, 0x06, 0, 0, 0x06, 0];
+const AJ159: [u8; 9] = [0, 0x8F, 0xDB, 0x06, 0, 0, 0x05, 0, 0x70];
+const AJ179: [u8; 9] = [0, 0x8F, 0x3C, 0x07, 0, 0, 0x05, 0, 0x70];
 
 /// One open fake dock; `fetched` is set once the answer was asked for.
 struct Opened {
     status: [u8; 8],
+    answer: [u8; 9],
     fetched: bool,
 }
 
@@ -23,8 +26,10 @@ impl FeatureDevice for Opened {
     }
 
     fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
-        let start = if self.fetched { AJ159 } else { self.status };
-        let mut reply = start.to_vec();
+        let mut reply = match self.fetched {
+            true => self.answer.to_vec(),
+            false => self.status.to_vec(),
+        };
         reply[0] = report_id;
         reply.resize(length, 0);
         Ok(reply)
@@ -36,6 +41,7 @@ struct Fake {
     product_id: u16,
     plugged: Cell<bool>,
     status: Cell<[u8; 8]>,
+    answer: Cell<[u8; 9]>,
     asked: Cell<usize>,
 }
 
@@ -55,8 +61,11 @@ impl HidBackend for Fake {
     }
 
     fn open(&self, _: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
-        let (status, fetched) = (self.status.get(), false);
-        Ok(Box::new(Opened { status, fetched }))
+        Ok(Box::new(Opened {
+            status: self.status.get(),
+            answer: self.answer.get(),
+            fetched: false,
+        }))
     }
 
     fn open_model(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
@@ -71,6 +80,7 @@ fn plugged_in(product_id: u16) -> Fake {
         product_id,
         plugged: Cell::new(true),
         status: Cell::new(AWAKE),
+        answer: Cell::new(AJ159),
         asked: Cell::new(0),
     }
 }
@@ -135,4 +145,45 @@ fn an_unplugged_dock_is_asked_again_when_it_comes_back() {
     fake.plugged.set(true);
     assert_eq!(poll(&mut service, &fake), [KNOWN]);
     assert_eq!(fake.asked.get(), 2);
+}
+
+#[test]
+fn another_mouse_on_the_same_dock_is_noticed_after_the_link_was_lost() {
+    let (fake, mut service) = (plugged_in(0x5007), asking());
+    poll(&mut service, &fake);
+    // The first mouse is off: its name stays next to its last value.
+    fake.status.set(ASLEEP);
+    assert_eq!(poll(&mut service, &fake), [KNOWN]);
+    assert_eq!(fake.asked.get(), 1);
+    fake.status.set(AWAKE);
+    fake.answer.set(AJ179);
+    let other = "2.4 GHz dock 3151:5007 #1: AJAZZ AJ179 APEX";
+    assert_eq!(poll(&mut service, &fake), [other]);
+}
+
+#[test]
+fn an_old_name_is_dropped_when_the_mouse_gives_no_whole_answer() {
+    let (fake, mut service) = (plugged_in(0x5007), asking());
+    poll(&mut service, &fake);
+    fake.status.set(ASLEEP);
+    poll(&mut service, &fake);
+    fake.status.set(AWAKE);
+    fake.answer.set([0, 0x8F, 0xDB, 0x06, 0, 0, 0, 0, 0]);
+    assert!(poll(&mut service, &fake).is_empty());
+    // Not asked again at once.
+    assert!(poll(&mut service, &fake).is_empty());
+    assert_eq!(fake.asked.get(), 2);
+}
+
+#[test]
+fn a_reading_left_out_by_an_own_interval_is_no_lost_link() {
+    use std::time::Duration;
+    let (fake, mut service) = (plugged_in(0x5007), asking());
+    let dock = "2.4 GHz dock 3151:5007 #1".to_owned();
+    service.set_device_intervals([(dock, Duration::from_secs(60))].into());
+    for seconds in [0, 30, 60] {
+        let now = Duration::from_secs(seconds);
+        service.poll_at(&fake, &|_| {}, now).unwrap();
+    }
+    assert_eq!(fake.asked.get(), 1);
 }

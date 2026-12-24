@@ -105,13 +105,14 @@ and not tried on a real desktop yet. Please report what you see.
   another computer.
 - Shows which mouse is behind a dock: `AJAZZ AJ159 APEX (2.4 GHz dock
   3151:5007 #1)`. Both docks have the same USB ID, so the program asks
-  the mouse itself, once, right after its first fresh battery value (a
-  sleeping mouse cannot answer). It asks again after the dock was
-  unplugged. A model it does not know is shown with its number. If the
+  the mouse itself right after its first fresh battery value (a
+  sleeping mouse cannot answer), and again after the mouse slept, was
+  off or the dock was unplugged. A mouse that does not answer is asked
+  less and less often. A model it does not know is shown with its number. If the
   mouse gives no answer, the line looks as before. Your own name for
   the device, see below, is shown instead of the model. If you pair
-  another mouse with the same dock, plug the dock in again to see the
-  new model. Not tried with a real dock in this program yet; the
+  another mouse with the same dock, the new model shows after the next
+  time the mouse slept or the dock was unplugged. Not tried with a real dock in this program yet; the
   Windows app asks the same question.
 - Lets you give devices your own names: "Edit device names" in the
   menu opens the text file `device-names.txt` (next to the settings

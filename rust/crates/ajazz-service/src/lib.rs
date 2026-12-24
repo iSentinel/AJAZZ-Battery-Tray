@@ -17,6 +17,7 @@
 #![warn(missing_docs)]
 
 pub mod clock;
+mod model;
 pub mod screen;
 
 use ajazz_core::alerts::Thresholds;
@@ -28,6 +29,7 @@ use ajazz_hid::{
     query_battery, trusted_reading, DeviceId, HidBackend, HidError, InterfaceInfo, ReadOutcome,
 };
 use ajazz_protocol::Rejection;
+use model::MouseModel;
 use screen::DockLevel;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -53,8 +55,8 @@ struct Tracked {
     monitor: Monitor,
     /// When the device was last read, on the clock of `Service::now`.
     last_read: Option<Duration>,
-    /// Name of the mouse model, once the mouse has told it.
-    model: Option<String>,
+    /// Which mouse is behind this dock, as far as it is known.
+    model: MouseModel,
 }
 
 impl Tracked {
@@ -215,26 +217,25 @@ impl Service {
     /// part of the device name, because settings and history files
     /// belong to that name.
     pub fn models(&self) -> BTreeMap<String, String> {
-        let known = |device: &Tracked| Some((device.name(), device.model.clone()?));
+        let known = |device: &Tracked| Some((device.name(), device.model.name()?.to_owned()));
         self.devices.values().filter_map(known).collect()
     }
 
-    /// Ask the mouse behind a dock for its model unless it is known. No
-    /// answer is no problem: the next fresh battery value asks again.
+    /// Let the reading `result` of a dock decide whether its mouse is
+    /// asked for the model now (see [`MouseModel`]).
     fn learn_model(
         &mut self,
         backend: &dyn HidBackend,
         info: &InterfaceInfo,
         wait: &dyn Fn(Duration),
+        result: PollResult,
     ) {
-        let Some(device) = self.devices.get_mut(&info.identity) else {
-            return;
+        let ask = || {
+            let mut opened = backend.open_model(info.position).ok()?;
+            query_model(opened.as_mut(), wait).ok().flatten()
         };
-        if !self.ask_models || device.model.is_some() {
-            return;
-        }
-        if let Ok(mut opened) = backend.open_model(info.position) {
-            device.model = query_model(opened.as_mut(), wait).ok().flatten();
+        if let Some(device) = self.devices.get_mut(&info.identity) {
+            device.model.after_reading(result, ask);
         }
     }
 
@@ -273,7 +274,7 @@ impl Service {
             number,
             monitor,
             last_read: None,
-            model: None,
+            model: MouseModel::default(),
         };
         self.devices.insert(identity, device);
     }
@@ -336,9 +337,8 @@ impl Service {
         };
         if dock_clock::is_clock_endpoint(info) {
             self.docks.push(dock_level(info, result));
-            // Only a mouse that is awake can answer.
-            if matches!(result, PollResult::Fresh(_)) {
-                self.learn_model(backend, info, wait);
+            if self.ask_models && !rests {
+                self.learn_model(backend, info, wait, result);
             }
         }
         (!rests).then_some(result)
@@ -447,7 +447,7 @@ impl Service {
         for id in &missing {
             // Another mouse may come back with the dock: ask it again.
             if let Some(device) = self.devices.get_mut(id) {
-                device.model = None;
+                device.model = MouseModel::default();
             }
         }
         let missing = missing.into_iter();

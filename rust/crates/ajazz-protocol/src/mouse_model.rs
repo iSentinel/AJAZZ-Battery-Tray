@@ -26,17 +26,20 @@ const IDENTITY_COMMAND: u8 = 0x8F;
 /// Command byte that asks the dock for the answer the mouse has sent.
 const FETCH_COMMAND: u8 = 0xFC;
 
+/// Check byte of the question; a real answer carries it as well.
+const IDENTITY_CHECK: u8 = 0xFF - IDENTITY_COMMAND;
+
 /// Shortest dock status whose "answer is ready" flag may be used.
 const MIN_STATUS_LEN: usize = 10;
 
 /// Known model numbers and the names shown to the user.
 const MODELS: [(u16, &str); 2] = [(0x06DB, "AJAZZ AJ159 APEX"), (0x073C, "AJAZZ AJ179 APEX")];
 
-/// Build the question. Byte 8 is its check byte: `FF` minus the command.
+/// Build the question, with its check byte in byte 8.
 pub fn identity_request() -> Vec<u8> {
     let mut report = vec![0u8; MIN_REQUEST_LEN];
     report[1] = IDENTITY_COMMAND;
-    report[8] = 0xFF - IDENTITY_COMMAND;
+    report[8] = IDENTITY_CHECK;
     report
 }
 
@@ -60,10 +63,13 @@ pub fn is_answer_ready(status: &[u8]) -> bool {
 
 /// The model name in an answer (report ID first).
 ///
-/// An unknown model is named by its number. `None` means that this is
-/// not an answer to the question, or that it carries no number.
+/// The known answers are eight bytes long after the report ID and end
+/// with the check byte (`8F DB 06 00 00 06 00 70`). An answer that is
+/// cut short or has another check byte is not used. An unknown model is
+/// named by its number. `None` means that this is not a whole answer to
+/// the question, or that it carries no number.
 pub fn parse_model(reply: &[u8]) -> Option<String> {
-    let [id, IDENTITY_COMMAND, low, high, ..] = *reply else {
+    let [id, IDENTITY_COMMAND, low, high, _, _, _, _, IDENTITY_CHECK, ..] = *reply else {
         return None;
     };
     let number = u16::from_le_bytes([low, high]);
@@ -81,23 +87,36 @@ pub fn parse_model(reply: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// An answer as seen through a dock, for the given model number.
+    fn answer(id: u8, low: u8, high: u8) -> [u8; 9] {
+        [id, 0x8F, low, high, 0, 0, 0x05, 0, 0x70]
+    }
+
     #[test]
     fn answers_seen_on_real_mice_are_named() {
-        let named = |start: [u8; 4]| parse_model(&start);
-        assert_eq!(named([0, 0x8F, 0xDB, 6]).unwrap(), "AJAZZ AJ159 APEX");
-        assert_eq!(named([5, 0x8F, 0x3C, 7]).unwrap(), "AJAZZ AJ179 APEX");
-        let unknown = named([0, 0x8F, 0x34, 0x12]).unwrap();
-        assert_eq!(unknown, "AJAZZ mouse (model 1234)");
+        let named = |id, low, high| parse_model(&answer(id, low, high)).unwrap();
+        assert_eq!(named(0, 0xDB, 0x06), "AJAZZ AJ159 APEX");
+        assert_eq!(named(5, 0x3C, 0x07), "AJAZZ AJ179 APEX");
+        assert_eq!(named(0, 0x34, 0x12), "AJAZZ mouse (model 1234)");
     }
 
     #[test]
     fn other_replies_are_not_taken_for_an_answer() {
-        assert_eq!(parse_model(&[]), None);
-        assert_eq!(parse_model(&[0, 0x8F, 0xDB]), None);
-        assert_eq!(parse_model(&[1, 0x8F, 0xDB, 6]), None);
+        assert_eq!(parse_model(&answer(1, 0xDB, 0x06)), None);
         // A battery status, and the question sent back unchanged.
         assert_eq!(parse_model(&[0, 1, 0, 0x48, 1, 0, 1, 2]), None);
         assert_eq!(parse_model(&identity_request()), None);
+    }
+
+    #[test]
+    fn a_cut_or_damaged_answer_is_not_used() {
+        let whole = answer(0, 0xDB, 0x06);
+        for length in 0..whole.len() {
+            assert_eq!(parse_model(&whole[..length]), None, "{length} bytes");
+        }
+        let mut damaged = whole;
+        damaged[8] = 0;
+        assert_eq!(parse_model(&damaged), None);
     }
 
     #[test]
