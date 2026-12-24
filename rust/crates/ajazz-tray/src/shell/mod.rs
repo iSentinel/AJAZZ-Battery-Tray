@@ -247,9 +247,10 @@ impl Shell {
         if self.shown.as_ref() == Some(&view) && !self.redraw {
             return;
         }
-        self.redraw = false;
         let now = self.snapshot(&view);
-        self.icons.show(&view, &now, self.all_in_menu);
+        // What failed is drawn again with the next view, even if that
+        // is the same one.
+        self.redraw = !self.icons.show(&view, &now, self.all_in_menu);
         self.shown = Some(view);
         self.tell_window();
     }

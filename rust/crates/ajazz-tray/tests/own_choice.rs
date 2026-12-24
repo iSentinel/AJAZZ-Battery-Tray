@@ -99,3 +99,30 @@ fn a_choice_is_written_to_a_new_and_to_an_existing_file() {
     assert!(names.off_icon().contains(DOCK));
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_device_the_file_cannot_hold_is_never_offered_or_saved() {
+    let folder = std::env::temp_dir().join(format!("ajazz-unfit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let path = folder.join("device-names.txt");
+    save_choice(&path, DOCK, &name("kept")).unwrap();
+    let before = std::fs::read_to_string(&path).unwrap();
+    for bluetooth_name in ["AJ159=2", "AJ159 ", "AJ159\t", "AJ\n159", "AJ159\u{7f}"] {
+        let device = format!("Bluetooth {bluetooth_name}");
+        // The window shows choices only for devices with a line.
+        assert_eq!(Names::load(&path).line(&device), None, "{device:?}");
+        for choice in [name("x"), OwnChoice::OnIcon(false)] {
+            let saved = save_choice(&path, &device, &choice);
+            assert_eq!(saved.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+        }
+        // Also not with the name as it arrives from the window.
+        let arrived = OwnChoice::from_line(&name("x").to_line(&device));
+        let (sent, choice) = arrived.unwrap();
+        if sent == device {
+            assert!(save_choice(&path, &sent, &choice).is_err());
+        }
+    }
+    assert!(save_choice(&path, " AJ159", &name("x")).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    std::fs::remove_dir_all(folder).unwrap();
+}
