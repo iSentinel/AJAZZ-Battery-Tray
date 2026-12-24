@@ -94,7 +94,9 @@ and not tried on a real desktop yet. Please report what you see.
   can also give one device its own notification levels: add
   `| alerts=25,10` after the name (a list out of 50, 25 and 10;
   `alerts=` alone keeps that device silent). They take the place of
-  the levels chosen in the menu for that device only. In the
+  the levels chosen in the menu for that device only. A list with
+  anything else in it, such as `alerts=100` or `alerts=25,soon`, is
+  not used at all: that device keeps the levels from the menu. In the
   same way `| interval=300` gives one device its own reading interval
   in seconds (15 to 3600): it is then read at most that often, while
   the others follow the menu. Between its readings the device keeps
@@ -102,7 +104,8 @@ and not tried on a real desktop yet. Please report what you see.
   local API reports the value as last known. A name itself cannot
   contain the sign `|`. A name
   belongs to a place in the list (`#1`, `#2`), not to one piece of
-  hardware: with two receivers of the same kind the names can swap
+  hardware: with two receivers of the same kind the names, and the
+  notification levels and intervals given with them, can swap
   after a restart or after plugging them in again. The names
   stay on this computer and change nothing else: history files keep
   the usual device name.
