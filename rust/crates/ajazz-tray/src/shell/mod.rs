@@ -86,6 +86,12 @@ fn open_history() {
     }
 }
 
+/// Where the user's own device names are kept: next to the settings
+/// file.
+pub(crate) fn names_path() -> Option<PathBuf> {
+    Some(settings_path()?.with_file_name("device-names.txt"))
+}
+
 /// Where the diagnostic report is saved: next to the settings file.
 pub(crate) fn report_path() -> Option<PathBuf> {
     Some(
@@ -246,6 +252,7 @@ impl Shell {
             }
             Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
+            Some(Choice::EditNames) => return self.ask(Request::EditNames),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,

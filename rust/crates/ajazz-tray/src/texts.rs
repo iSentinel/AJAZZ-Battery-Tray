@@ -109,6 +109,10 @@ pub enum Text {
     ReportSaved,
     /// Report result: the file could not be written.
     ReportFailed,
+    /// Menu command: open the file with the user's own device names.
+    EditNames,
+    /// Notification: the names file could not be made ready.
+    NamesFailed,
     /// Title of the menu for the charge on the dock screen.
     ScreenMenu,
     /// Dock screen choice: never.
@@ -141,6 +145,59 @@ pub enum Text {
     Quit,
     /// Word after the version in the menu.
     Experiment,
+}
+
+impl Text {
+    /// Every text, in the order of the list above. A test goes through
+    /// it, so a text without wording in some language is found.
+    ///
+    /// The length is tied to the last text, `Experiment`: add new texts
+    /// above it and to this list, otherwise the program does not build.
+    pub const ALL: [Text; Text::Experiment as usize + 1] = [
+        Text::Title,
+        Text::NothingFound,
+        Text::Problem,
+        Text::Reading,
+        Text::LastKnown,
+        Text::NoValueYet,
+        Text::Unplugged,
+        Text::LowBattery,
+        Text::ReceiverDisconnected,
+        Text::ClockSent,
+        Text::ClockMissed,
+        Text::ClockNoDock,
+        Text::ScreenNotRestored,
+        Text::ClockNote,
+        Text::ClockReturns,
+        Text::ScreenReturns,
+        Text::SaveFailed,
+        Text::KeyboardReturns,
+        Text::ProgramName,
+        Text::ReadKeyboard,
+        Text::SyncClockNow,
+        Text::AutoClock,
+        Text::SaveReport,
+        Text::ReportSaved,
+        Text::ReportFailed,
+        Text::EditNames,
+        Text::NamesFailed,
+        Text::ScreenMenu,
+        Text::ScreenOff,
+        Text::ScreenLow,
+        Text::ScreenAlways,
+        Text::NotifyBelow,
+        Text::ReadEvery,
+        Text::StartWithWindows,
+        Text::StartAtSignIn,
+        Text::LanguageMenu,
+        Text::Automatic,
+        Text::Refresh,
+        Text::OpenHistory,
+        Text::HistoryFailed,
+        Text::HoursLeft,
+        Text::Quit,
+        Text::Experiment,
+    ];
 }
 
 /// One text in English, Russian and Ukrainian, in this order.
@@ -269,11 +326,6 @@ fn notice_texts(text: Text) -> Translations {
             "Клавиатура AULA тогда снова будет опрашиваться: выключите её ещё раз.",
             "Клавіатура AULA тоді знову опитуватиметься: вимкніть її ще раз.",
         ),
-        Text::ProgramName => (
-            "AJAZZ Battery Tray",
-            "AJAZZ Battery Tray",
-            "AJAZZ Battery Tray",
-        ),
         _ => ("", "", ""),
     }
 }
@@ -332,9 +384,40 @@ fn menu_texts(text: Text) -> Translations {
             "Запускать вместе с Windows",
             "Запускати разом із Windows",
         ),
+        _ => ("", "", ""),
+    }
+}
+
+/// The wording groups; each knows its own texts and gives empty
+/// wording for the others.
+const GROUPS: [fn(Text) -> Translations; 7] = [
+    state_texts,
+    clock_texts,
+    notice_texts,
+    menu_texts,
+    screen_texts,
+    report_texts,
+    file_texts,
+];
+
+/// The text in the given language.
+pub fn text(language: Language, text: Text) -> &'static str {
+    // The first group that knows the text gives the wording. A test
+    // goes through `Text::ALL` and fails for a text no group knows.
+    let mut wordings = GROUPS.iter().map(|group| group(text));
+    let translations = wordings.find(|known| !known.0.is_empty());
+    in_language(language, translations.unwrap_or(("", "", "")))
+}
+
+/// Texts about the files this program keeps, its name, and the
+/// short menu words.
+fn file_texts(text: Text) -> Translations {
+    match text {
         Text::LanguageMenu => ("Language", "Язык", "Мова"),
         Text::Automatic => ("Automatic", "Автоматически", "Автоматично"),
         Text::Refresh => ("Refresh now", "Обновить сейчас", "Оновити зараз"),
+        Text::Quit => ("Exit", "Выход", "Вихід"),
+        Text::Experiment => ("experiment", "эксперимент", "експеримент"),
         Text::OpenHistory => (
             "Open battery history folder",
             "Открыть папку с историей заряда",
@@ -350,55 +433,23 @@ fn menu_texts(text: Text) -> Translations {
             "Не удалось записать историю заряда.",
             "Не вдалося записати історію заряду.",
         ),
-        Text::Quit => ("Exit", "Выход", "Вихід"),
-        Text::Experiment => ("experiment", "эксперимент", "експеримент"),
+        Text::EditNames => (
+            "Edit device names",
+            "Изменить имена устройств",
+            "Змінити імена пристроїв",
+        ),
+        Text::NamesFailed => (
+            "The file with device names could not be written.",
+            "Не удалось записать файл с именами устройств.",
+            "Не вдалося записати файл з іменами пристроїв.",
+        ),
+        Text::ProgramName => (
+            "AJAZZ Battery Tray",
+            "AJAZZ Battery Tray",
+            "AJAZZ Battery Tray",
+        ),
         _ => ("", "", ""),
     }
-}
-
-/// The text in the given language.
-pub fn text(language: Language, text: Text) -> &'static str {
-    // Every text is named here, so a new one cannot be forgotten.
-    let translations = match text {
-        Text::Title
-        | Text::NothingFound
-        | Text::Problem
-        | Text::Reading
-        | Text::LastKnown
-        | Text::NoValueYet
-        | Text::Unplugged => state_texts(text),
-        Text::ClockSent
-        | Text::ClockMissed
-        | Text::ClockNoDock
-        | Text::ClockNote
-        | Text::ScreenNotRestored => clock_texts(text),
-        Text::LowBattery
-        | Text::ReceiverDisconnected
-        | Text::ClockReturns
-        | Text::ScreenReturns
-        | Text::SaveFailed
-        | Text::KeyboardReturns
-        | Text::ProgramName => notice_texts(text),
-        Text::ReadKeyboard | Text::SyncClockNow | Text::AutoClock | Text::NotifyBelow => {
-            menu_texts(text)
-        }
-        Text::ScreenMenu | Text::ScreenOff | Text::ScreenLow | Text::ScreenAlways => {
-            screen_texts(text)
-        }
-        Text::SaveReport | Text::ReportSaved | Text::ReportFailed => report_texts(text),
-        Text::ReadEvery
-        | Text::StartWithWindows
-        | Text::StartAtSignIn
-        | Text::LanguageMenu
-        | Text::Automatic
-        | Text::Refresh
-        | Text::OpenHistory
-        | Text::HistoryFailed
-        | Text::HoursLeft
-        | Text::Quit
-        | Text::Experiment => menu_texts(text),
-    };
-    in_language(language, translations)
 }
 
 /// Pick the wording for one language out of the three.

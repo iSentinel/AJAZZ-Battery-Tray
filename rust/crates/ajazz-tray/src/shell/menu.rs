@@ -14,6 +14,7 @@ const REFRESH_ID: &str = "refresh";
 const QUIT_ID: &str = "quit";
 const HISTORY_ID: &str = "open-history";
 const REPORT_ID: &str = "diagnostic-report";
+const NAMES_ID: &str = "device-names";
 const KEYBOARD_ID: &str = "aula-l99";
 const CLOCK_NOW_ID: &str = "dock-clock-now";
 const CLOCK_AUTO_ID: &str = "dock-clock-auto";
@@ -38,6 +39,8 @@ pub(crate) enum Choice {
     OpenHistory,
     /// Save the diagnostic report and open it.
     SaveReport,
+    /// Open the file with the user's own device names.
+    EditNames,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
     /// Set the clock on the dock screen now.
@@ -77,6 +80,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         QUIT_ID => Some(Choice::Quit),
         HISTORY_ID => Some(Choice::OpenHistory),
         REPORT_ID => Some(Choice::SaveReport),
+        NAMES_ID => Some(Choice::EditNames),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
         CLOCK_AUTO_ID => Some(Choice::ToggleAutoClock),
@@ -197,6 +201,9 @@ pub(crate) fn build_menu(
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
     menu.append(&refresh).ok()?;
+    let names = text(language, Text::EditNames);
+    menu.append(&MenuItem::with_id(NAMES_ID, names, true, None))
+        .ok()?;
     let history = text(language, Text::OpenHistory);
     menu.append(&MenuItem::with_id(HISTORY_ID, history, true, None))
         .ok()?;

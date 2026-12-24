@@ -1,0 +1,146 @@
+//! Own names for devices, shown in the menu next to the usual name.
+//!
+//! They live in a small text file the user edits by hand, one device
+//! per line: the usual device name, `=`, the own name.
+//!
+//! ```text
+//! # comment lines start with "#"
+//! 2.4 GHz dock 3151:5007 #1=Desk mouse
+//! ```
+//!
+//! A name belongs to the usual device name, which numbers devices of
+//! the same kind in the order the system lists them (`#1`, `#2`). It
+//! is not tied to one piece of hardware: two identical receivers can
+//! swap names after a restart or after being plugged in again.
+//!
+//! The names are for display only. History files, notifications'
+//! rules and everything sent to a device keep using the usual name.
+
+use crate::report_file::replace_report;
+use std::collections::BTreeMap;
+use std::io::ErrorKind;
+use std::path::Path;
+
+/// The longest own name, in characters. Longer names are not used.
+pub const MAX_LENGTH: usize = 40;
+
+/// The explanation at the top of a new names file.
+pub const HEADER: &str = "\
+# Your own names for the devices in the AJAZZ tray menu.
+# Write a name after \"=\" and save the file; the menu shows it after
+# the next battery reading. A name can have up to 40 characters.
+# Nothing after \"=\" means: show the device as usual.
+# A name belongs to a place in the list (\"#1\", \"#2\"), not to one
+# piece of hardware: two receivers of the same kind can swap places
+# after a restart or after plugging them in again.
+";
+
+/// The own names by usual device name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Names {
+    by_device: BTreeMap<String, String>,
+}
+
+/// The own name in `value` if it can be used: not empty, not longer
+/// than [`MAX_LENGTH`] and without control characters.
+fn usable(value: &str) -> Option<&str> {
+    let name = value.trim();
+    let fits = !name.is_empty() && name.chars().count() <= MAX_LENGTH;
+    (fits && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// Split one line of the file into the device and what follows `=`.
+/// Comment lines and lines without `=` give nothing.
+fn split_line(line: &str) -> Option<(&str, &str)> {
+    if line.trim_start().starts_with('#') {
+        return None;
+    }
+    let (device, value) = line.split_once('=')?;
+    Some((device.trim(), value))
+}
+
+impl Names {
+    /// Read the names from the text of a names file.
+    ///
+    /// Never fails: lines that cannot be used are skipped, so a damaged
+    /// file only means that devices are shown as usual.
+    pub fn parse(text: &str) -> Self {
+        let mut by_device = BTreeMap::new();
+        for (device, value) in text.lines().filter_map(split_line) {
+            if let Some(name) = usable(value) {
+                by_device.insert(device.to_owned(), name.to_owned());
+            }
+        }
+        Self { by_device }
+    }
+
+    /// Read the names file at `path`; no names when there is no
+    /// readable file.
+    pub fn load(path: &Path) -> Self {
+        let saved = std::fs::read_to_string(path).ok();
+        saved.map_or_else(Self::default, |saved| Self::parse(&saved))
+    }
+
+    /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`
+    /// with an own name, the usual name alone without one.
+    pub fn shown(&self, device: &str) -> String {
+        match self.by_device.get(device) {
+            Some(name) => format!("{name} ({device})"),
+            None => device.to_owned(),
+        }
+    }
+}
+
+/// The text of the names file with a line for every device in
+/// `devices` that has none yet, or `None` when nothing is missing.
+///
+/// Everything already in the file stays exactly as it is; new lines
+/// (`device=`, ready to be filled in) are only added at the end. An
+/// empty file gets the explanation [`HEADER`] first.
+pub fn with_missing_devices(text: &str, devices: &[String]) -> Option<String> {
+    let listed: Vec<&str> = text
+        .lines()
+        .filter_map(split_line)
+        .map(|line| line.0)
+        .collect();
+    let is_missing = |device: &&String| !listed.contains(&device.as_str());
+    let missing: Vec<&String> = devices.iter().filter(is_missing).collect();
+    if missing.is_empty() && !text.is_empty() {
+        return None;
+    }
+    let mut next = if text.is_empty() {
+        HEADER.to_owned()
+    } else {
+        text.to_owned()
+    };
+    if !next.ends_with('\n') {
+        next.push('\n');
+    }
+    for device in missing {
+        next.push_str(device);
+        next.push_str("=\n");
+    }
+    Some(next)
+}
+
+/// Make the names file at `path` ready for editing: create it with the
+/// explanation when there is none, and add a line for every device in
+/// `devices` that has none yet.
+///
+/// A file that exists but cannot be read is left alone and reported as
+/// an error, so the user's names are never replaced by an empty file.
+/// The new text takes the place of the old file in one step.
+pub fn prepare_file(path: &Path, devices: &[String]) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let Some(next) = with_missing_devices(&text, devices) else {
+        return Ok(());
+    };
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    replace_report(path, next.as_bytes())
+}

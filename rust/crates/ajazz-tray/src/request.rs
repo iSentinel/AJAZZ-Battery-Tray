@@ -17,6 +17,8 @@ pub enum Request {
     Quit,
     /// Save the diagnostic report now, then read.
     SaveReport,
+    /// Open the file with the user's own device names, then read.
+    EditNames,
 }
 
 /// What the worker should do next.
@@ -30,6 +32,21 @@ pub struct Wake {
     pub quit: bool,
     /// True when the user asked for the diagnostic report.
     pub save_report: bool,
+    /// True when the user asked for the file with own device names.
+    pub edit_names: bool,
+}
+
+impl Wake {
+    /// Read with `settings` and do nothing else.
+    pub fn plain(settings: Settings) -> Self {
+        Self {
+            settings,
+            sync_clock: false,
+            quit: false,
+            save_report: false,
+            edit_names: false,
+        }
+    }
 }
 
 /// Wait until it is time to read the battery again: when `interval` has
@@ -48,12 +65,7 @@ pub fn wait_for_settings(
     interval: Duration,
     current: Settings,
 ) -> Option<Wake> {
-    let mut wake = Wake {
-        settings: current,
-        sync_clock: false,
-        quit: false,
-        save_report: false,
-    };
+    let mut wake = Wake::plain(current);
     let first = match requests.recv_timeout(interval) {
         Ok(request) => request,
         Err(RecvTimeoutError::Timeout) => return Some(wake),
@@ -65,6 +77,7 @@ pub fn wait_for_settings(
             Request::SyncClock => wake.sync_clock = true,
             Request::Quit => wake.quit = true,
             Request::SaveReport => wake.save_report = true,
+            Request::EditNames => wake.edit_names = true,
             Request::Refresh => {}
         }
     }
