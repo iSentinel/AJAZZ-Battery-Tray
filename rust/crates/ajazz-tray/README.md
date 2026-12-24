@@ -163,7 +163,8 @@ and not tried on a real desktop yet. Please report what you see.
   the value from the list of paired devices). The number is shown as
   "last known", because this program did not measure it. A device
   that is not connected, or for which the system keeps no charge,
-  has a line without a number. These lines count for the icon and
+  has a line without a number. Two devices with the same name each
+  get a line (the second one ends with `#2`). These lines count for the icon and
   the menu only; they raise no notifications and are not in the
   history or the local API. Not tried with a real Bluetooth device
   yet. macOS has no such switch yet.

@@ -62,6 +62,7 @@ dependencies = [
  "tray-icon",
  "windows",
  "windows-collections",
+ "windows-future",
  "winreg",
  "winresource",
 ]

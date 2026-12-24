@@ -150,29 +150,49 @@ pub fn known_device(name: &str, connected: bool, level: Option<u8>) -> Bluetooth
     }
 }
 
-/// One entry per name, sorted by name. A system can list one device
-/// twice (once for each kind of Bluetooth); the entry with a charge
-/// is the one that stays.
-pub fn merged(mut devices: Vec<BluetoothDevice>) -> Vec<BluetoothDevice> {
-    let without_charge = |device: &BluetoothDevice| device.percent.is_none();
-    devices.sort_by(|a, b| (&a.name, without_charge(a)).cmp(&(&b.name, without_charge(b))));
-    devices.dedup_by(|later, kept| later.name == kept.name);
-    devices
+/// One entry per piece of hardware, sorted by name. Each device comes
+/// with the address the system knows it by; the address is only used
+/// here and never shown or stored. A system can list one device twice
+/// (once for each kind of Bluetooth): entries with the same address
+/// become one, and the one with a charge stays. Two devices with the
+/// same name but different addresses both stay.
+pub fn merged(mut devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
+    let order = |(address, device): &(String, BluetoothDevice)| {
+        (
+            device.name.clone(),
+            address.clone(),
+            device.percent.is_none(),
+        )
+    };
+    devices.sort_by_key(order);
+    devices.dedup_by(|later, kept| later.0 == kept.0);
+    devices.into_iter().map(|(_, device)| device).collect()
 }
 
 /// The lines for the menu: one per device that looks like an AJAZZ
-/// device, named `Bluetooth <name>`. The charge is the value the
-/// system keeps, not one this program measured, so it is shown as
-/// "last known"; a device without one has no value.
+/// device, named `Bluetooth <name>`; a second device with the same
+/// name gets ` #2` and so on. The charge is the value the system
+/// keeps, not one this program measured, so it is shown as "last
+/// known"; a device without one has no value.
 pub fn states(devices: &[BluetoothDevice]) -> Vec<(String, BatteryState)> {
     let candidates = devices
         .iter()
         .filter(|device| is_candidate_name(&device.name));
-    let state = |device: &BluetoothDevice| match device.percent {
-        Some(percent) => BatteryState::Cached { percent },
-        None => BatteryState::Unknown,
-    };
-    candidates
-        .map(|device| (format!("Bluetooth {}", device.name), state(device)))
-        .collect()
+    let mut lines: Vec<(String, BatteryState)> = Vec::new();
+    for device in candidates {
+        let state = match device.percent {
+            Some(percent) => BatteryState::Cached { percent },
+            None => BatteryState::Unknown,
+        };
+        let plain = format!("Bluetooth {}", device.name);
+        let same = |(name, _): &&(String, BatteryState)| {
+            name == &plain || name.starts_with(&format!("{plain} #"))
+        };
+        let name = match lines.iter().filter(same).count() {
+            0 => plain,
+            earlier => format!("{plain} #{}", earlier + 1),
+        };
+        lines.push((name, state));
+    }
+    lines
 }

@@ -119,11 +119,12 @@ fn only_names_that_look_like_ajazz_are_shown() {
 
 #[test]
 fn a_device_listed_twice_is_shown_once_with_its_charge() {
+    let at = |address: &str, device| (address.to_owned(), device);
     let listed = vec![
-        known_device("B mouse", true, None),
-        known_device("A mouse", false, Some(50)),
-        known_device("B mouse", true, Some(71)),
-        known_device("A mouse", true, Some(200)),
+        at("bb", known_device("B mouse", true, None)),
+        at("aa", known_device("A mouse", false, Some(50))),
+        at("bb", known_device("B mouse", true, Some(71))),
+        at("aa", known_device("A mouse", true, Some(200))),
     ];
     assert_eq!(
         merged(listed),
@@ -133,4 +134,33 @@ fn a_device_listed_twice_is_shown_once_with_its_charge() {
         ]
     );
     assert!(merged(Vec::new()).is_empty());
+}
+
+#[test]
+fn two_devices_with_the_same_name_both_stay() {
+    let at = |address: &str, percent| (address.to_owned(), known_device("AJ159", true, percent));
+    // Two mice of one model; the first is also listed a second time.
+    let listed = vec![at("11", Some(80)), at("22", Some(9)), at("11", None)];
+    let kept = merged(listed);
+    assert_eq!(
+        kept,
+        vec![
+            known_device("AJ159", true, Some(80)),
+            known_device("AJ159", true, Some(9)),
+        ]
+    );
+    // Both get their own menu line, so the low one is not hidden.
+    assert_eq!(
+        states(&kept),
+        vec![
+            (
+                "Bluetooth AJ159".to_owned(),
+                BatteryState::Cached { percent: 80 }
+            ),
+            (
+                "Bluetooth AJ159 #2".to_owned(),
+                BatteryState::Cached { percent: 9 }
+            ),
+        ]
+    );
 }
