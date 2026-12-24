@@ -59,7 +59,10 @@ fn read_header(stream: &mut TcpStream, deadline: Instant, stop: &AtomicBool) -> 
             return Header::Refused;
         };
         let wait = left.clamp(Duration::from_millis(1), LOOK_EVERY);
-        let _ = stream.set_read_timeout(Some(wait));
+        if stream.set_read_timeout(Some(wait)).is_err() {
+            // Without a time limit a silent caller could hold the listener.
+            return Header::Refused;
+        }
         let count = match stream.read(&mut buffer[used..]) {
             Ok(count) => count,
             Err(error) if timed_out(&error) => continue,
@@ -107,8 +110,20 @@ fn serve(mut stream: TcpStream, access: &(u16, String), store: &Store, stop: &At
     if stop.load(Ordering::SeqCst) {
         return;
     }
-    let _ = stream.set_write_timeout(Some(WRITE_TIME));
-    let _ = stream.write_all(&response(status, &body));
+    // No answer without a time limit: a caller that never reads must
+    // not hold the listener.
+    if stream.set_write_timeout(Some(WRITE_TIME)).is_ok() {
+        let _ = stream.write_all(&response(status, &body));
+    }
+}
+
+/// Serve a caller that was just accepted. Its connection is switched
+/// to waiting reads with time limits first; a caller for which that
+/// fails is dropped unanswered.
+fn serve_blocking(stream: TcpStream, access: &(u16, String), store: &Store, stop: &AtomicBool) {
+    if stream.set_nonblocking(false).is_ok() {
+        serve(stream, access, store, stop);
+    }
 }
 
 /// A running listener. Dropping this value stops it and waits until
@@ -130,14 +145,15 @@ impl ApiServer {
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
+        // The listener never waits for a caller without looking at the
+        // stop mark in between.
+        listener.set_nonblocking(true)?;
         let thread = std::thread::spawn(move || {
             let access = (port, token);
-            for stream in listener.incoming() {
-                if thread_stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                if let Ok(stream) = stream {
-                    serve(stream, &access, &store, &thread_stop);
+            while !thread_stop.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => serve_blocking(stream, &access, &store, &thread_stop),
+                    Err(_) => std::thread::sleep(LOOK_EVERY),
                 }
             }
         });
@@ -155,16 +171,16 @@ impl ApiServer {
 }
 
 impl Drop for ApiServer {
-    /// Stop the listener: mark it stopped, knock once so it wakes up
-    /// and sees the mark, then wait until it has closed the port.
+    /// Stop the listener: mark it stopped and wait until it has
+    /// closed the port.
     ///
-    /// The wait is short: a caller being served is dropped within
-    /// 50 milliseconds, or after one answer that takes one second
-    /// at most. Afterwards nobody is answered with the old token and
-    /// the port is free for a new start.
+    /// The wait is short: the listener looks at the mark every 50
+    /// milliseconds, also while a caller is sending, and one answer
+    /// already being written takes one second at most. Afterwards
+    /// nobody is answered with the old token and the port is free for
+    /// a new start.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        let _ = TcpStream::connect_timeout(&address(self.port), Duration::from_secs(1));
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
