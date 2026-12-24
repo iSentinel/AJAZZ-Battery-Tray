@@ -60,6 +60,9 @@ dependencies = [
  "tao",
  "tauri-winrt-notification",
  "tray-icon",
+ "windows",
+ "windows-collections",
+ "windows-future",
  "winreg",
  "winresource",
 ]

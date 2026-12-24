@@ -28,9 +28,14 @@ tray-icon = { version = "0.29", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 tray-icon = { version = "0.29", default-features = false, features = ["libappindicator"] }
 
-# Windows only: notifications and the start-up entry in the registry.
+# Windows only: notifications, the start-up entry in the registry and
+# the Bluetooth devices.
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"
+# The list of paired Bluetooth devices with the charge Windows keeps.
+windows = { version = "0.62", features = ["Devices_Bluetooth", "Devices_Enumeration"] }
+windows-collections = "0.3"
+windows-future = "0.3"
 winreg = "0.56"
 
 # Used only by build.rs, to put the program icon into the Windows file.
