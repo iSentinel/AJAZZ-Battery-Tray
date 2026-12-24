@@ -247,7 +247,8 @@ both at the same time. The setup program is not signed, so Windows may
 warn before it starts.
 
 A newer version is installed over the old one. Choose "Exit" in the menu
-of the icon first: a running program is not replaced or removed. The
+of the icon first: a running program is not replaced or removed, and it
+cannot start while that is going on. The
 program is removed in the Windows settings under "Apps"; its start-up
 entry goes with it, your settings, names and history stay.
 

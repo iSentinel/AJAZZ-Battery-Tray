@@ -29,3 +29,23 @@ fn a_place_that_cannot_be_used_does_not_stop_the_program() {
     std::fs::create_dir_all(&path).unwrap();
     assert!(matches!(claim(&path), Claim::Unavailable));
 }
+
+/// The setup program opens the file like this. Only Windows has files
+/// that are not shared.
+#[cfg(windows)]
+#[test]
+fn the_program_does_not_start_while_it_is_being_installed() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let path = lock_file("setup");
+    drop(claim(&path));
+    let mut alone = std::fs::File::options();
+    let alone = alone.read(true).write(true).share_mode(0);
+    let setup = alone.open(&path).unwrap();
+    assert!(matches!(claim(&path), Claim::AlreadyRunning));
+    drop(setup);
+    // And the other way round.
+    let program = claim(&path);
+    assert!(matches!(program, Claim::Only(_)));
+    assert!(alone.open(&path).is_err());
+}

@@ -103,6 +103,10 @@ jobs:
           (cd tools && python -m unittest test_check_windows_icon.py)
           python tools/check_windows_icon.py target/release/ajazz-tray.exe \
             --description "AJAZZ Battery Tray (Rust experiment)"
+      # Setup and program share a lock file in a way only Windows has.
+      - name: Test the lock file on Windows
+        if: runner.os == 'Windows'
+        run: cargo test -p ajazz-tray --release --locked --test single
       - name: Build the Windows setup program
         if: runner.os == 'Windows'
         shell: pwsh
@@ -115,14 +119,19 @@ jobs:
           }
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
             Where-Object name -eq 'ajazz-tray' | Select-Object -ExpandProperty version
-          & $iscc /Qp "/DAppVersion=$version" installer\ajazz-tray.iss
-          if ($LASTEXITCODE -ne 0) { throw 'The setup program was not built' }
+          # The second one is for the test below only.
+          foreach ($options in @("/DAppVersion=$version"), @("/DAppVersion=$version", '/DTestGap')) {
+            & $iscc /Qp $options installer\ajazz-tray.iss
+            if ($LASTEXITCODE -ne 0) { throw 'The setup program was not built' }
+          }
       - name: Install and remove the program with the setup program
         if: runner.os == 'Windows'
         shell: pwsh
         # A hidden question would wait forever; end as a failure instead.
-        timeout-minutes: 5
-        run: ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe
+        timeout-minutes: 10
+        run: |
+          ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe `
+            -GapSetup target/installer/test-gap-setup.exe
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |

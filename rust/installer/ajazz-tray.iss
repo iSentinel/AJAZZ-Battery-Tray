@@ -25,7 +25,12 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\target\installer
+#ifdef TestGap
+; Made for Test-Installer.ps1 only, never given to users.
+OutputBaseFilename=test-gap-setup
+#else
 OutputBaseFilename=ajazz-rust-setup-windows-x64
+#endif
 SetupIconFile=..\crates\ajazz-tray\assets\ajazz-tray.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -64,42 +69,90 @@ const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'AJAZZBatteryTrayRust';
 
+var
+  { The lock file of the program while setup holds it. }
+  Lock: TFileStream;
+
 { The installed program file. }
 function ProgramFile: String;
 begin
   Result := ExpandConstant('{app}\{#AppExe}');
 end;
 
-{ True while the installed program runs: Windows then lets nobody write
-  to its file. }
-function IsRunning: Boolean;
+{ Take the lock file that the running program holds (see single.rs).
+  Nobody else can open the file then, so the program cannot start until
+  the lock is given back. Returns False while the program runs. }
+function TakeLock: Boolean;
 var
-  Stream: TFileStream;
+  Folder, Name: String;
 begin
-  Result := False;
-  if not FileExists(ProgramFile) then
-    Exit;
-  try
-    Stream := TFileStream.Create(ProgramFile, fmOpenReadWrite);
-    Stream.Free;
-  except
-    Result := True;
+  if Lock = nil then
+  begin
+    Folder := ExpandConstant('{userappdata}\ajazz-tray');
+    Name := Folder + '\running.lock';
+    ForceDirectories(Folder);
+    if not FileExists(Name) then
+      SaveStringToFile(Name, '', False);
+    try
+      Lock := TFileStream.Create(Name, fmOpenReadWrite or fmShareExclusive);
+    except
+      Lock := nil;
+    end;
   end;
+  Result := Lock <> nil;
 end;
+
+{ Let the program start again. Windows does the same when setup ends in
+  any other way. }
+procedure GiveLockBack;
+begin
+  if Lock <> nil then
+    Lock.Free;
+  Lock := nil;
+end;
+
+#ifdef TestGap
+{ Only in the setup made for Test-Installer.ps1: wait between taking the
+  lock and touching the program, for as long as the test's file exists. }
+procedure WaitForTest;
+var
+  Name: String;
+begin
+  Name := GetEnv('AJAZZ_SETUP_TEST_GAP');
+  if Name = '' then
+    Exit;
+  SaveStringToFile(Name + '.reached', '', False);
+  while FileExists(Name) do
+    Sleep(100);
+end;
+#endif
 
 { Called before files are copied; a text stops the installation. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if IsRunning then
-    Result := CustomMessage('StillRunning')
+  if TakeLock then
+    Result := ''
   else
-    Result := '';
+    Result := CustomMessage('StillRunning');
 end;
 
-{ Called before anything is removed; False stops the removal. }
+{ The lock is kept until every file is in its place, and given back
+  before the last page offers to start the program. }
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+#ifdef TestGap
+  if CurStep = ssInstall then
+    WaitForTest;
+#endif
+  if CurStep = ssPostInstall then
+    GiveLockBack;
+end;
+
+{ Called before anything is removed; False stops the removal. The lock
+  is kept until the remover ends. }
 function InitializeUninstall: Boolean;
 begin
-  Result := not IsRunning;
+  Result := TakeLock;
   if not Result then
     SuppressibleMsgBox(CustomMessage('StillRunning'), mbError, MB_OK, IDOK);
 end;
@@ -112,6 +165,9 @@ var
 begin
   if CurUninstallStep <> usUninstall then
     Exit;
+#ifdef TestGap
+  WaitForTest;
+#endif
   if RegQueryStringValue(HKCU, RunKey, RunValue, Command) then
     if CompareText(Command, '"' + ProgramFile + '"') = 0 then
       RegDeleteValue(HKCU, RunKey, RunValue);
