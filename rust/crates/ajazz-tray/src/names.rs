@@ -262,6 +262,8 @@ impl Names {
 
     /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`
     /// with an own name or a known mouse model, else the usual name alone.
+    /// The usual name is always part of it, so two devices with the same
+    /// own name are still told apart.
     pub fn shown(&self, device: &str) -> String {
         let own = self.by_device.get(device);
         match own.or_else(|| self.models.get(device)) {

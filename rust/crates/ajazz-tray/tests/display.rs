@@ -4,6 +4,7 @@ use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event};
 use ajazz_core::screen::ScreenMode;
 use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
+use ajazz_tray::names::Names;
 use ajazz_tray::notice::notice_for;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::startup::{
@@ -400,4 +401,42 @@ fn an_icon_has_the_color_of_the_device_it_shows() {
     view.arrange_icons(&choices, Language::English);
     let colors: Vec<_> = view.icons().iter().map(|icon| icon.color).collect();
     assert_eq!(colors, [None, Some(IconColor::Teal)]);
+}
+
+#[test]
+fn devices_with_the_same_name_are_told_apart_on_the_icons() {
+    // Two docks with the same own name, two cables with the same model.
+    let text = "dock #1=Mouse | icon=off | color=teal\ndock #2=Mouse\ncable #1= | icon=off\n";
+    let mut names = Names::parse(text);
+    let model = |cable: &str| (cable.to_owned(), "AJ159".to_owned());
+    names.add_models([model("cable #1"), model("cable #2")].into());
+    let all = [
+        ("dock #1", 10),
+        ("dock #2", 20),
+        ("cable #1", 30),
+        ("cable #2", 40),
+    ];
+    let states = all.map(|(name, percent)| {
+        let state = BatteryState::Fresh { percent };
+        (names.shown(name), state)
+    });
+    let mut view = build_view(&states, None, Language::English);
+    let shown = |names: &Names| {
+        names
+            .off_icon()
+            .iter()
+            .map(|name| names.shown(name))
+            .collect()
+    };
+    let choices = IconChoices {
+        left_out: shown(&names),
+        colors: [(names.shown("dock #1"), IconColor::Teal)].into(),
+        separate: true,
+    };
+    view.arrange_icons(&choices, Language::English);
+    let icons = view.icons();
+    let badges: Vec<Badge> = icons.iter().map(|icon| icon.badge).collect();
+    assert_eq!(badges, [Badge::Fresh(20), Badge::Fresh(40)]);
+    // The own color of the hidden dock is not taken over either.
+    assert!(icons.iter().all(|icon| icon.color.is_none()));
 }
