@@ -90,9 +90,17 @@ and not tried on a real desktop yet. Please report what you see.
   `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next
   reading the menu and the notifications say
   `Desk mouse (2.4 GHz dock 3151:5007 #1)`. A name can have up to 40
-  characters; nothing after `=` shows the device as usual. A name
+  characters; nothing after `=` shows the device as usual. A line
+  can also give one device its own notification levels: add
+  `| alerts=25,10` after the name (a list out of 50, 25 and 10;
+  `alerts=` alone keeps that device silent). They take the place of
+  the levels chosen in the menu for that device only. A list with
+  anything else in it, such as `alerts=100` or `alerts=25,soon`, is
+  not used at all: that device keeps the levels from the menu. A
+  name itself cannot contain the sign `|`. A name
   belongs to a place in the list (`#1`, `#2`), not to one piece of
-  hardware: with two receivers of the same kind the names can swap
+  hardware: with two receivers of the same kind the names, and the
+  notification levels given with them, can swap
   after a restart or after plugging them in again. The names
   stay on this computer and change nothing else: history files keep
   the usual device name.

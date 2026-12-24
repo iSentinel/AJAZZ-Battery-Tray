@@ -99,3 +99,41 @@ fn a_file_that_cannot_be_read_is_not_replaced() {
     assert_eq!(std::fs::read(&path).unwrap(), vec![0xFF, 0xFE, 0x00]);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn a_line_can_give_a_device_its_own_notification_levels() {
+    use ajazz_core::alerts::Thresholds;
+    let text = format!(
+        "{DOCK}=Desk mouse | alerts=25, 10\nKeyboard #1= | alerts=\nPlain #1=Only a name\nOdd #1=x | volume=3\n"
+    );
+    let names = Names::parse(&text);
+    assert_eq!(names.shown(DOCK), format!("Desk mouse ({DOCK})"));
+    assert_eq!(names.shown("Keyboard #1"), "Keyboard #1");
+    let levels = names.alerts();
+    assert_eq!(levels.len(), 2);
+    assert_eq!(levels[DOCK], Thresholds::default().with(50, false));
+    let silent = Thresholds::default()
+        .with(50, false)
+        .with(25, false)
+        .with(10, false);
+    assert_eq!(levels["Keyboard #1"], silent);
+    // The sign "|" ends the name.
+    assert_eq!(Names::parse("A=left|right").shown("A"), "left (A)");
+    // Without "alerts=" a device follows the menu.
+    assert!(!levels.contains_key("Plain #1") && !levels.contains_key("Odd #1"));
+}
+
+#[test]
+fn a_mistyped_list_of_levels_does_not_silence_a_device() {
+    for wrong in [
+        "100", "typo", "25,soon", "25,,10", "25,", "0", "-10", "25;10",
+    ] {
+        let names = Names::parse(&format!("A=Mouse | alerts={wrong}\n"));
+        assert!(names.alerts().is_empty(), "{wrong:?}");
+        // The name on the same line is still used.
+        assert_eq!(names.shown("A"), "Mouse (A)", "{wrong:?}");
+    }
+    // A wrong line does not spoil a good one next to it.
+    let mixed = Names::parse("A=x | alerts=99\nB=y | alerts= 10 \n");
+    assert_eq!(mixed.alerts().keys().collect::<Vec<_>>(), ["B"]);
+}

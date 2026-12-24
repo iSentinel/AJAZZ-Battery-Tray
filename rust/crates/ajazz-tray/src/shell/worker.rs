@@ -110,6 +110,8 @@ impl Worker {
         self.service.set_aula_l99(settings.aula_l99);
         self.service.set_thresholds(settings.alerts);
         self.names = names_path().map_or_else(Names::default, |path| Names::load(&path));
+        let own_levels = self.names.alerts().clone();
+        self.service.set_device_thresholds(own_levels);
         let language = language_of(settings);
         read_view(&mut self.service, &mut self.hid, &self.names, language)
     }

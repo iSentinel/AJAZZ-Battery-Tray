@@ -297,6 +297,27 @@ fn only_the_chosen_levels_raise_an_alert() {
 }
 
 #[test]
+fn a_device_with_its_own_levels_ignores_the_levels_for_all() {
+    let (hid, mut service) = two_docks();
+    let first = service.states()[0].0.clone();
+    // The first dock is told to stay silent; the second follows the rest.
+    let silent = Thresholds::default()
+        .with(50, false)
+        .with(25, false)
+        .with(10, false);
+    service.set_device_thresholds([(first, silent)].into());
+    hid.plug(&[(b'A', awake(9)), (b'B', awake(9))]);
+    let updates = service.poll(&hid, &|_| {}).unwrap();
+    let low = Event::LowBattery { below: 10 };
+    assert!(!update_of(&updates, "#1").contains(&low));
+    assert!(update_of(&updates, "#2").contains(&low));
+    // Taking the own levels away brings the alert back for the first.
+    service.set_device_thresholds(Default::default());
+    let updates = service.poll(&hid, &|_| {}).unwrap();
+    assert!(update_of(&updates, "#1").contains(&low));
+}
+
+#[test]
 fn docks_with_a_screen_clock_are_counted() {
     let hid = system(2);
     hid.keyboard.set(Some(Some(57)));
