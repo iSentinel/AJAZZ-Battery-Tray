@@ -1,5 +1,6 @@
 //! Texts of the pop-up notifications.
 
+use crate::backup::CopyError;
 use crate::settings::Settings;
 use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::Event;
@@ -111,6 +112,38 @@ pub fn api_result(access_file: Option<&str>, language: Language) -> Notice {
         title: text(language, Text::ProgramName).to_owned(),
         body,
     }
+}
+
+/// The text for a copy that failed: nothing was changed, or only a
+/// part was written.
+fn copy_problem(error: CopyError) -> Text {
+    match error {
+        CopyError::Unchanged => Text::CopyFailed,
+        CopyError::Partial => Text::CopyPartial,
+    }
+}
+
+/// The result of "save a copy of the settings": the `folder` of the
+/// copy when it was written, otherwise what went wrong.
+pub fn copy_saved(folder: Result<&str, CopyError>, language: Language) -> Notice {
+    match folder {
+        Ok(path) => Notice {
+            title: text(language, Text::ProgramName).to_owned(),
+            body: format!("{} {path}", text(language, Text::CopySaved)),
+        },
+        Err(error) => plain(language, copy_problem(error)),
+    }
+}
+
+/// The result of "restore the settings from the copy": how many files
+/// the copy had, or what went wrong.
+pub fn copy_restored(files: Result<usize, CopyError>, language: Language) -> Notice {
+    let body = match files {
+        Ok(0) => Text::NoCopy,
+        Ok(_) => Text::CopyRestored,
+        Err(error) => copy_problem(error),
+    };
+    plain(language, body)
 }
 
 /// The notification for a start-up setting that could not be changed.

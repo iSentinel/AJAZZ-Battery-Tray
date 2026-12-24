@@ -17,6 +17,19 @@ const HISTORY_ID: &str = "open-history";
 const REPORT_ID: &str = "diagnostic-report";
 const NAMES_ID: &str = "device-names";
 const API_ID: &str = "local-api";
+const COPY_ID: &str = "save-copy";
+const RESTORE_ID: &str = "restore-copy";
+
+/// The plain commands at the end of the menu, in their order.
+const COMMANDS: [(&str, Text); 7] = [
+    (REFRESH_ID, Text::Refresh),
+    (NAMES_ID, Text::EditNames),
+    (HISTORY_ID, Text::OpenHistory),
+    (REPORT_ID, Text::SaveReport),
+    (COPY_ID, Text::SaveCopy),
+    (RESTORE_ID, Text::RestoreCopy),
+    (QUIT_ID, Text::Quit),
+];
 const KEYBOARD_ID: &str = "aula-l99";
 const BLUETOOTH_ID: &str = "bluetooth";
 const CLOCK_NOW_ID: &str = "dock-clock-now";
@@ -47,6 +60,10 @@ pub(crate) enum Choice {
     EditNames,
     /// Turn the local API for other programs on or off.
     ToggleApi,
+    /// Save a copy of the settings and the device names.
+    SaveCopy,
+    /// Bring the settings and the device names back from the copy.
+    RestoreCopy,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
     /// Turn the Bluetooth devices on or off.
@@ -96,6 +113,8 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         REPORT_ID => Some(Choice::SaveReport),
         NAMES_ID => Some(Choice::EditNames),
         API_ID => Some(Choice::ToggleApi),
+        COPY_ID => Some(Choice::SaveCopy),
+        RESTORE_ID => Some(Choice::RestoreCopy),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         BLUETOOTH_ID => Some(Choice::ToggleBluetooth),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
@@ -203,6 +222,15 @@ fn append_languages(menu: &Menu, settings: Settings) -> Option<()> {
     menu.append(&languages).ok()
 }
 
+/// Add the plain commands of [`COMMANDS`].
+fn append_commands(menu: &Menu, language: Language) -> Option<()> {
+    for (id, label) in COMMANDS {
+        let line = MenuItem::with_id(id, text(language, label), true, None);
+        menu.append(&line).ok()?;
+    }
+    Some(())
+}
+
 /// Build the menu: one gray line per device, the settings, the commands.
 ///
 /// `starts_at_sign_in` is the state of the start-up switch, or `None`
@@ -236,17 +264,6 @@ pub(crate) fn build_menu(
     append_colors(&menu, settings)?;
     append_check(&menu, API_ID, text(language, Text::LocalApi), api_on)?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;
-    let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
-    menu.append(&refresh).ok()?;
-    let names = text(language, Text::EditNames);
-    menu.append(&MenuItem::with_id(NAMES_ID, names, true, None))
-        .ok()?;
-    let history = text(language, Text::OpenHistory);
-    menu.append(&MenuItem::with_id(HISTORY_ID, history, true, None))
-        .ok()?;
-    let report = MenuItem::with_id(REPORT_ID, text(language, Text::SaveReport), true, None);
-    menu.append(&report).ok()?;
-    let quit = MenuItem::with_id(QUIT_ID, text(language, Text::Quit), true, None);
-    menu.append(&quit).ok()?;
+    append_commands(&menu, language)?;
     Some(menu)
 }

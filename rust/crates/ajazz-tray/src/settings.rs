@@ -153,7 +153,7 @@ fn alerts_text(alerts: Thresholds) -> String {
 
 /// Read the list of levels that are on. Only the listed levels are
 /// turned on; anything that is not 50, 25 or 10 is skipped.
-fn parse_alerts(value: &str) -> Thresholds {
+pub fn parse_alerts(value: &str) -> Thresholds {
     let mut alerts = Thresholds::default();
     for limit in Thresholds::LIMITS {
         let listed = value
