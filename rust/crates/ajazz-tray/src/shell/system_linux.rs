@@ -9,6 +9,7 @@ use ajazz_tray::startup::{
     desktop_entry, is_desktop_entry_for, update_start_file, DESKTOP_FILE_NAME,
 };
 use ajazz_tray::texts::Text;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -47,8 +48,8 @@ pub(crate) fn open_folder(folder: &Path) {
     start(Command::new(OPEN_TOOL).arg(folder));
 }
 
-/// Show a web page in the usual browser.
-pub(crate) fn open_page(address: &str) {
+/// Show a web page in the usual browser: an internet address or a file.
+pub(crate) fn open_page(address: impl AsRef<OsStr>) {
     start(Command::new(OPEN_TOOL).arg(address));
 }
 

@@ -1,6 +1,6 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{language_of, names_path, random_hex, report_path, system, Message};
+use super::{chart_path, language_of, names_path, random_hex, report_path, system, Message};
 use ajazz_cli::diagnose::write_report;
 use ajazz_core::history::Reading;
 use ajazz_core::monitor::BatteryState;
@@ -8,15 +8,18 @@ use ajazz_core::schedule::ClockSchedule;
 use ajazz_core::screen::ScreenMode;
 use ajazz_hid::system::SystemHid;
 use ajazz_hid::DeviceId;
-use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
+use ajazz_service::clock::{local_now, local_text, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service, AULA_KIND};
 use ajazz_tray::bluetooth::states;
-use ajazz_tray::history::History;
+use ajazz_tray::chart::{page, Series};
+use ajazz_tray::history::{file_name, read_samples, History};
 use ajazz_tray::local_api::{Publisher, Source};
 use ajazz_tray::local_server::Store;
 use ajazz_tray::names::{prepare_file, Names};
-use ajazz_tray::notice::{clock_result, names_failed, notice_for, report_result, Notice};
+use ajazz_tray::notice::{
+    chart_failed, clock_result, names_failed, notice_for, report_result, Notice,
+};
 use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
@@ -297,6 +300,34 @@ impl Worker {
         }
     }
 
+    /// Make the page with the battery chart of every device seen since
+    /// the program started. Returns its path, or `None` when there is no
+    /// place for it or it cannot be written.
+    fn write_chart(&self, language: Language) -> Option<PathBuf> {
+        let (folder, path) = (self.history.as_ref()?.folder(), chart_path()?);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
+        let states = self.service.states().into_iter();
+        let series = states.map(|(device, _)| Series {
+            name: self.names.shown(&device),
+            samples: read_samples(&folder.join(file_name(&device))),
+        });
+        let made = page(series.collect(), now.as_secs(), language, &local_text);
+        replace_report(&path, made.as_bytes()).ok()?;
+        Some(path)
+    }
+
+    /// Make the battery chart and open it in the browser. Returns a
+    /// pop-up only when it could not be made.
+    fn show_chart(&self, language: Language) -> Option<Notice> {
+        match self.write_chart(language) {
+            Some(path) => {
+                system::open_page(&path);
+                None
+            }
+            None => Some(chart_failed(language)),
+        }
+    }
+
     /// One round: read the battery, write the history, update the dock screens, set
     /// the dock clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
@@ -311,6 +342,9 @@ impl Worker {
         }
         if wake.edit_names {
             notices.extend(self.edit_names(wake.settings));
+        }
+        if wake.show_chart {
+            notices.extend(self.show_chart(language));
         }
         view.lines.extend(self.clock_note.clone());
         view.lines.extend(self.report_note.clone());

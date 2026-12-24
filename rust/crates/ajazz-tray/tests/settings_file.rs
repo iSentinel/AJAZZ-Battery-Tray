@@ -136,6 +136,7 @@ fn several_clock_requests_give_one_clock_update() {
         quit: false,
         save_report: false,
         edit_names: false,
+        show_chart: false,
     };
     assert_eq!(next, Some(expected));
     assert!(requests.try_recv().is_err());
@@ -279,6 +280,7 @@ fn several_report_requests_give_one_report() {
         quit: false,
         save_report: true,
         edit_names: false,
+        show_chart: false,
     };
     assert_eq!(next, Some(expected));
     assert!(requests.try_recv().is_err());
