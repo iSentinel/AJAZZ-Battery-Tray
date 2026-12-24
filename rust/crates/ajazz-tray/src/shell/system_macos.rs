@@ -8,6 +8,7 @@ use ajazz_tray::bluetooth::BluetoothDevice;
 use ajazz_tray::notice::{osascript_arguments, Notice};
 use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for, update_start_file};
 use ajazz_tray::texts::Text;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tao::event_loop::EventLoop;
@@ -29,8 +30,8 @@ pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("open").arg(folder).spawn();
 }
 
-/// Show a web page in the usual browser.
-pub(crate) fn open_page(address: &str) {
+/// Show a web page in the usual browser: an internet address or a file.
+pub(crate) fn open_page(address: impl AsRef<OsStr>) {
     let _ = Command::new("/usr/bin/open").arg(address).spawn();
 }
 

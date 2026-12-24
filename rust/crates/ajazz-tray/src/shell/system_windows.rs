@@ -6,6 +6,7 @@ use ajazz_tray::bluetooth::{known_device, merged, BluetoothDevice};
 use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
 use ajazz_tray::texts::Text;
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -39,8 +40,8 @@ pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("explorer").arg(folder).spawn();
 }
 
-/// Show a web page in the usual browser.
-pub(crate) fn open_page(address: &str) {
+/// Show a web page in the usual browser: an internet address or a file.
+pub(crate) fn open_page(address: impl AsRef<OsStr>) {
     if let Some(windows) = std::env::var_os("SystemRoot").map(PathBuf::from) {
         let explorer = windows.join("explorer.exe");
         let _ = Command::new(explorer).arg(address).spawn();

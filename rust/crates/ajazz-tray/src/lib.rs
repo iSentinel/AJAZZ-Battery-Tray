@@ -10,6 +10,7 @@
 
 pub mod backup;
 pub mod bluetooth;
+pub mod chart;
 pub mod closing;
 pub mod history;
 pub mod icon;

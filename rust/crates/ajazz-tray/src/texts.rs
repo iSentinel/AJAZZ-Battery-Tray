@@ -187,6 +187,26 @@ pub enum Text {
     HistoryFailed,
     /// Menu line after a device name: hours left; has `{count}`.
     HoursLeft,
+    /// Menu command: open the page with the battery chart.
+    ShowChart,
+    /// Notification: the battery chart could not be made.
+    ChartFailed,
+    /// Battery chart: title of the page.
+    ChartTitle,
+    /// Battery chart: how to read it.
+    ChartHint,
+    /// Battery chart: the last 24 hours.
+    ChartDay,
+    /// Battery chart: the last 7 days.
+    ChartWeek,
+    /// Battery chart: the last 30 days.
+    ChartMonth,
+    /// Battery chart: the lowest charge; has `{percent}`.
+    ChartLowest,
+    /// Battery chart: the highest charge; has `{percent}`.
+    ChartHighest,
+    /// Battery chart: nothing was measured in this time.
+    ChartEmpty,
     /// Menu command to close the program.
     Quit,
     /// Word after the version in the menu.
@@ -264,6 +284,16 @@ impl Text {
         Text::OpenHistory,
         Text::HistoryFailed,
         Text::HoursLeft,
+        Text::ShowChart,
+        Text::ChartFailed,
+        Text::ChartTitle,
+        Text::ChartHint,
+        Text::ChartDay,
+        Text::ChartWeek,
+        Text::ChartMonth,
+        Text::ChartLowest,
+        Text::ChartHighest,
+        Text::ChartEmpty,
         Text::Quit,
         Text::Experiment,
     ];
@@ -470,7 +500,7 @@ fn menu_texts(text: Text) -> Translations {
 
 /// The wording groups; each knows its own texts and gives empty
 /// wording for the others.
-const GROUPS: [fn(Text) -> Translations; 10] = [
+const GROUPS: [fn(Text) -> Translations; 11] = [
     state_texts,
     clock_texts,
     notice_texts,
@@ -481,6 +511,7 @@ const GROUPS: [fn(Text) -> Translations; 10] = [
     color_texts,
     copy_texts,
     update_texts,
+    chart_texts,
 ];
 
 /// The text in the given language.
@@ -515,6 +546,39 @@ fn update_texts(text: Text) -> Translations {
             "Could not check for a new version. Is there an internet connection?",
             "Не удалось проверить новую версию. Есть ли подключение к интернету?",
             "Не вдалося перевірити нову версію. Чи є підключення до інтернету?",
+        ),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts of the battery chart. Other texts give empty strings here.
+fn chart_texts(text: Text) -> Translations {
+    match text {
+        Text::ShowChart => (
+            "Show battery chart",
+            "Показать график заряда",
+            "Показати графік заряду",
+        ),
+        Text::ChartFailed => (
+            "The battery chart could not be made.",
+            "Не удалось создать график заряда.",
+            "Не вдалося створити графік заряду.",
+        ),
+        Text::ChartTitle => ("Battery history", "История заряда", "Історія заряду"),
+        Text::ChartHint => (
+            "Hold the pointer over the line to see a value. A gap in the line: nothing was measured.",
+            "Наведите указатель на линию, чтобы увидеть значение. Разрыв линии: измерений не было.",
+            "Наведіть вказівник на лінію, щоб побачити значення. Розрив лінії: вимірювань не було.",
+        ),
+        Text::ChartDay => ("Last 24 hours", "Последние 24 часа", "Останні 24 години"),
+        Text::ChartWeek => ("Last 7 days", "Последние 7 дней", "Останні 7 днів"),
+        Text::ChartMonth => ("Last 30 days", "Последние 30 дней", "Останні 30 днів"),
+        Text::ChartLowest => ("Lowest: {percent}%", "Минимум: {percent}%", "Мінімум: {percent}%"),
+        Text::ChartHighest => ("Highest: {percent}%", "Максимум: {percent}%", "Максимум: {percent}%"),
+        Text::ChartEmpty => (
+            "Nothing was measured in this time.",
+            "За это время измерений нет.",
+            "За цей час вимірювань немає.",
         ),
         _ => ("", "", ""),
     }

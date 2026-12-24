@@ -19,6 +19,8 @@ pub enum Request {
     SaveReport,
     /// Open the file with the user's own device names, then read.
     EditNames,
+    /// Make the page with the battery chart and open it, then read.
+    ShowChart,
 }
 
 /// What the worker should do next.
@@ -34,6 +36,8 @@ pub struct Wake {
     pub save_report: bool,
     /// True when the user asked for the file with own device names.
     pub edit_names: bool,
+    /// True when the user asked for the battery chart.
+    pub show_chart: bool,
 }
 
 impl Wake {
@@ -45,6 +49,7 @@ impl Wake {
             quit: false,
             save_report: false,
             edit_names: false,
+            show_chart: false,
         }
     }
 }
@@ -78,6 +83,7 @@ pub fn wait_for_settings(
             Request::Quit => wake.quit = true,
             Request::SaveReport => wake.save_report = true,
             Request::EditNames => wake.edit_names = true,
+            Request::ShowChart => wake.show_chart = true,
             Request::Refresh => {}
         }
     }

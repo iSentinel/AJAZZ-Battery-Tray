@@ -3,7 +3,7 @@
 use ajazz_hid::dock_clock::{is_clock_endpoint, sync_clock};
 use ajazz_hid::{HidBackend, HidError};
 pub use ajazz_protocol::dock_clock::ClockTime;
-use chrono::{Datelike, Local, Timelike};
+use chrono::{DateTime, Datelike, Local, Timelike};
 
 /// What one "set the clock" round did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,6 +29,15 @@ pub fn local_now() -> Option<ClockTime> {
         // A leap second is shown by the clock library as second 60.
         second: small(now.second())?.min(59),
     })
+}
+
+/// The local day and time of the moment `time` (seconds since 1970,
+/// UTC), such as `24.12 09:30`. Empty for a time that does not exist.
+pub fn local_text(time: u64) -> String {
+    let moment = i64::try_from(time).ok();
+    let moment = moment.and_then(|seconds| DateTime::from_timestamp(seconds, 0));
+    let local = moment.map(|moment| moment.with_timezone(&Local));
+    local.map_or_else(String::new, |local| local.format("%d.%m %H:%M").to_string())
 }
 
 /// Send the clock message with `time` to the dock at `position` of the

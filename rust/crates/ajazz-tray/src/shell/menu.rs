@@ -13,6 +13,7 @@ use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu
 
 const REFRESH_ID: &str = "refresh";
 const QUIT_ID: &str = "quit";
+const CHART_ID: &str = "battery-chart";
 const HISTORY_ID: &str = "open-history";
 const REPORT_ID: &str = "diagnostic-report";
 const NAMES_ID: &str = "device-names";
@@ -22,9 +23,10 @@ const RESTORE_ID: &str = "restore-copy";
 const UPDATE_ID: &str = "check-updates";
 
 /// The plain commands at the end of the menu, in their order.
-const COMMANDS: [(&str, Text); 8] = [
+const COMMANDS: [(&str, Text); 9] = [
     (REFRESH_ID, Text::Refresh),
     (NAMES_ID, Text::EditNames),
+    (CHART_ID, Text::ShowChart),
     (HISTORY_ID, Text::OpenHistory),
     (REPORT_ID, Text::SaveReport),
     (COPY_ID, Text::SaveCopy),
@@ -54,6 +56,8 @@ pub(crate) enum Choice {
     Refresh,
     /// Close the program.
     Quit,
+    /// Open the page with the battery chart.
+    ShowChart,
     /// Open the folder with the battery history files.
     OpenHistory,
     /// Save the diagnostic report and open it.
@@ -113,6 +117,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
     match id {
         REFRESH_ID => Some(Choice::Refresh),
         QUIT_ID => Some(Choice::Quit),
+        CHART_ID => Some(Choice::ShowChart),
         HISTORY_ID => Some(Choice::OpenHistory),
         REPORT_ID => Some(Choice::SaveReport),
         NAMES_ID => Some(Choice::EditNames),
