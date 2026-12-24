@@ -188,6 +188,9 @@ pub fn merged(devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
     devices
 }
 
+/// Start of the usual name of every Bluetooth device.
+pub const LINE_START: &str = "Bluetooth ";
+
 /// The lines for the menu: one per device that looks like an AJAZZ
 /// device, named `Bluetooth <name>`. A name that is already taken by
 /// an earlier line gets ` #2`, ` #3` and so on, until it is free, so
@@ -204,7 +207,7 @@ pub fn states(devices: &[BluetoothDevice]) -> Vec<(String, BatteryState)> {
             Some(percent) => BatteryState::Cached { percent },
             None => BatteryState::Unknown,
         };
-        let plain = format!("Bluetooth {}", device.name);
+        let plain = format!("{LINE_START}{}", device.name);
         let taken = |name: &String| lines.iter().any(|(used, _)| used == name);
         let numbered = (2..).map(|number| format!("{plain} #{number}"));
         let mut names = std::iter::once(plain.clone()).chain(numbered);

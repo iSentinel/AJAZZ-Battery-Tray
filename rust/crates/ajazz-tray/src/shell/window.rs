@@ -5,12 +5,16 @@
 
 use super::language_of;
 use super::pages::{Item, Page, Row};
+use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::BatteryState;
+use ajazz_tray::bluetooth::LINE_START;
 use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
-use ajazz_tray::names::{cleaned, MAX_LENGTH};
-use ajazz_tray::texts::{text, Language, Text};
+use ajazz_tray::names::{cleaned, split_line, Names, MAX_LENGTH};
+use ajazz_tray::own_choice::OwnChoice;
+use ajazz_tray::settings::Settings;
+use ajazz_tray::texts::{text, with_number, Language, Text};
 use ajazz_tray::view::{describe_state, Badge};
-use ajazz_tray::window_link::{rename_line, Snapshot, TO_FRONT};
+use ajazz_tray::window_link::{Snapshot, TO_FRONT};
 use eframe::egui;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
@@ -22,6 +26,11 @@ const START_SIZE: [f32; 2] = [560.0, 640.0];
 const LEAST_SIZE: [f32; 2] = [420.0, 320.0];
 /// Space between groups of lines.
 const GAP: f32 = 10.0;
+
+/// Width of the list with reading intervals, in points.
+const LIST_WIDTH: f32 = 260.0;
+/// The own reading intervals to choose from, in seconds.
+const OWN_INTERVALS: [u32; 6] = [60, 120, 300, 600, 1800, 3600];
 
 /// The latest block from the tray; `None` until the first one.
 type Latest = Arc<Mutex<Option<Snapshot>>>;
@@ -112,6 +121,85 @@ fn draw_row(ui: &mut egui::Ui, row: Row) -> Option<Item> {
     response.clicked().then_some(item)
 }
 
+/// Draw a switch that is `on` now. Returns true when it was clicked.
+/// The mark changes when the tray sends the new state.
+fn draw_switch(ui: &mut egui::Ui, mut on: bool, label: &str) -> bool {
+    ui.checkbox(&mut on, label).clicked()
+}
+
+/// Draw the switch for `device` on the tray icon. Returns a new choice.
+fn draw_on_icon(
+    ui: &mut egui::Ui,
+    device: &str,
+    own: &Names,
+    language: Language,
+) -> Option<OwnChoice> {
+    let on = !own.off_icon().contains(device);
+    let clicked = draw_switch(ui, on, text(language, Text::OnIcon));
+    clicked.then_some(OwnChoice::OnIcon(!on))
+}
+
+/// Draw the own notification levels: a switch, and the levels when it is
+/// on. They start as the levels of the program, `usual`.
+fn draw_levels(
+    ui: &mut egui::Ui,
+    own: Option<Thresholds>,
+    (usual, language): (Thresholds, Language),
+) -> Option<OwnChoice> {
+    let clicked = draw_switch(ui, own.is_some(), text(language, Text::OwnLevels));
+    let Some(levels) = own else {
+        return clicked.then_some(OwnChoice::Alerts(Some(usual)));
+    };
+    let mut chosen = clicked.then_some(OwnChoice::Alerts(None));
+    ui.horizontal(|ui| {
+        ui.add_space(2.0 * GAP);
+        for limit in Thresholds::LIMITS {
+            let on = levels.is_enabled(limit);
+            if draw_switch(ui, on, &format!("{limit}%")) {
+                chosen = Some(OwnChoice::Alerts(Some(levels.with(limit, !on))));
+            }
+        }
+    });
+    chosen
+}
+
+/// Draw the list with the own reading intervals. Only longer ones than
+/// `usual` are offered, because a device is never read more often than
+/// the program reads.
+fn draw_interval(
+    ui: &mut egui::Ui,
+    own: Option<u32>,
+    (usual, language): (u32, Language),
+) -> Option<OwnChoice> {
+    let label = |own: Option<u32>| match own {
+        Some(seconds) => with_number(language, Text::ReadEvery, seconds),
+        None => text(language, Text::UsualInterval).to_owned(),
+    };
+    let longer = OWN_INTERVALS.into_iter().filter(|seconds| *seconds > usual);
+    let list = egui::ComboBox::from_id_salt("interval")
+        .selected_text(label(own))
+        .width(LIST_WIDTH);
+    let opened = list.show_ui(ui, |ui| {
+        let mut all = std::iter::once(None).chain(longer.map(Some));
+        all.find(|choice| {
+            ui.selectable_label(own == *choice, label(*choice))
+                .clicked()
+        })
+    });
+    opened.inner.flatten().map(OwnChoice::Interval)
+}
+
+/// Draw every choice for `device` except its name. Returns a new choice.
+fn draw_own(ui: &mut egui::Ui, device: &str, own: &Names, settings: Settings) -> Option<OwnChoice> {
+    let language = language_of(settings);
+    let on_icon = draw_on_icon(ui, device, own, language);
+    let levels = own.alerts().get(device).copied();
+    let levels = draw_levels(ui, levels, (settings.alerts, language));
+    let interval = own.intervals().get(device).copied();
+    let interval = draw_interval(ui, interval, (settings.interval, language));
+    on_icon.or(levels).or(interval)
+}
+
 /// What the window remembers.
 struct Window {
     latest: Latest,
@@ -142,39 +230,61 @@ impl Window {
         ui.add_space(GAP / 2.0);
     }
 
-    /// Draw one field per device for its own name. A name is sent when
-    /// the field is left, for example with Enter.
-    fn draw_names(&mut self, ui: &mut egui::Ui, now: &Snapshot, language: Language) {
-        if now.names.is_empty() {
+    /// Draw the choices that belong to one device each.
+    fn draw_each_device(&mut self, ui: &mut egui::Ui, now: &Snapshot, language: Language) {
+        if now.own_lines.is_empty() {
             return;
         }
-        draw_title(ui, text(language, Text::NamesTitle));
-        for (device, own) in &now.names {
-            if self
-                .typed
-                .get(device)
-                .is_some_and(|typed| typed.name == *own)
-            {
-                self.typed.remove(device);
-            }
-            let typed = self.typed.get(device);
-            let mut name = typed.map_or(own, |typed| &typed.name).clone();
+        draw_title(ui, text(language, Text::EachDeviceTitle));
+        for line in &now.own_lines {
+            let Some((device, _)) = split_line(line) else {
+                continue;
+            };
+            let own = Names::parse(line);
             ui.label(device);
-            let field = egui::TextEdit::singleline(&mut name)
-                .id_salt(device)
-                .char_limit(MAX_LENGTH)
-                .hint_text(text(language, Text::NameHint));
-            let field = ui.add(field);
-            if field.changed() {
-                let typed = TypedName { name, sent: false };
-                self.typed.insert(device.clone(), typed);
+            self.draw_name(ui, (device, own.own(device)), language);
+            // The system reads Bluetooth devices, so there are no levels
+            // and no interval for them.
+            let choice = if device.starts_with(LINE_START) {
+                draw_on_icon(ui, device, &own, language)
+            } else {
+                ui.push_id(device, |ui| draw_own(ui, device, &own, now.settings))
+                    .inner
+            };
+            if let Some(choice) = choice {
+                send_line(&choice.to_line(device));
             }
-            let typed = self.typed.get_mut(device).filter(|typed| !typed.sent);
-            if let Some(typed) = typed.filter(|_| field.lost_focus()) {
-                typed.name = cleaned(&typed.name);
-                typed.sent = true;
-                send_line(&rename_line(device, &typed.name));
-            }
+            ui.add_space(GAP);
+        }
+    }
+
+    /// Draw the field for the own name of a device. The name is sent
+    /// when the field is left, for example with Enter.
+    fn draw_name(&mut self, ui: &mut egui::Ui, named: (&str, &str), language: Language) {
+        let (device, own) = named;
+        if self
+            .typed
+            .get(device)
+            .is_some_and(|typed| typed.name == own)
+        {
+            self.typed.remove(device);
+        }
+        let typed = self.typed.get(device);
+        let mut name = typed.map_or(own, |typed| &typed.name).to_owned();
+        let field = egui::TextEdit::singleline(&mut name)
+            .id_salt(device)
+            .char_limit(MAX_LENGTH)
+            .hint_text(text(language, Text::NameHint));
+        let field = ui.add(field);
+        if field.changed() {
+            let typed = TypedName { name, sent: false };
+            self.typed.insert(device.to_owned(), typed);
+        }
+        let typed = self.typed.get_mut(device).filter(|typed| !typed.sent);
+        if let Some(typed) = typed.filter(|_| field.lost_focus()) {
+            typed.name = cleaned(&typed.name);
+            typed.sent = true;
+            send_line(&OwnChoice::Name(typed.name.clone()).to_line(device));
         }
     }
 
@@ -191,7 +301,7 @@ impl Window {
             clicked = draw_row(ui, row).or(clicked);
         }
         if self.page == Page::Battery {
-            self.draw_names(ui, now, language);
+            self.draw_each_device(ui, now, language);
         }
         if self.page == Page::Program {
             ui.add_space(GAP);

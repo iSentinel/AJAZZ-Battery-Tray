@@ -18,6 +18,9 @@
 //! `| interval=300` reads this device every 300 seconds at most, while
 //! the others follow the menu. From 15 to 3600 seconds.
 //!
+//! With `| icon=off` the tray icon and its tooltip leave this device
+//! out. It is still read, listed and watched for a low battery.
+//!
 //! A name belongs to the usual device name, which numbers devices of
 //! the same kind in the order the system lists them (`#1`, `#2`). It
 //! is not tied to one piece of hardware: two identical receivers can
@@ -27,9 +30,9 @@
 //! to a device keep using the usual name.
 
 use crate::report_file::replace_report;
-use crate::settings::parse_alerts;
+use crate::settings::{alerts_text, parse_alerts};
 use ajazz_core::alerts::Thresholds;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -48,6 +51,8 @@ pub const HEADER: &str = "\
 # An own reading interval in seconds (15 to 3600) goes there too:
 #   My keyboard | interval=300
 # The device is then read less often than the others.
+# With \"icon=off\" the tray icon does not show this device:
+#   My keyboard | icon=off
 # So a name cannot contain the sign \"|\".
 # A name belongs to a place in the list (\"#1\", \"#2\"), not to one
 # piece of hardware: two receivers of the same kind can swap places
@@ -62,6 +67,7 @@ pub struct Names {
     models: BTreeMap<String, String>,
     alerts: BTreeMap<String, Thresholds>,
     intervals: BTreeMap<String, u32>,
+    off_icon: BTreeSet<String>,
 }
 
 /// The own name in `value` if it can be used: not empty, not longer
@@ -77,7 +83,7 @@ fn usable(value: &str) -> Option<&str> {
 /// nothing, and so does a list with anything that is not 50, 25 or
 /// 10: a typing mistake must not silence a device, so that device
 /// keeps the levels chosen in the menu.
-fn own_alerts(part: &str) -> Option<Thresholds> {
+pub(crate) fn own_alerts(part: &str) -> Option<Thresholds> {
     let (key, levels) = part.split_once('=')?;
     if key.trim() != "alerts" {
         return None;
@@ -96,20 +102,34 @@ pub const INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 15..=3600;
 /// The reading interval in one part of a line after the name:
 /// `interval=300`. Any other part, or a number out of range, gives
 /// nothing.
-fn own_interval(part: &str) -> Option<u32> {
+pub(crate) fn own_interval(part: &str) -> Option<u32> {
     let (key, seconds) = part.split_once('=')?;
     let seconds: u32 = seconds.trim().parse().ok()?;
     (key.trim() == "interval" && INTERVAL_RANGE.contains(&seconds)).then_some(seconds)
 }
 
+/// Whether one part of a line after the name is `icon=off`.
+pub(crate) fn turns_icon_off(part: &str) -> bool {
+    let setting = part.split_once('=');
+    setting.is_some_and(|(key, value)| key.trim() == "icon" && value.trim() == "off")
+}
+
 /// Split one line of the file into the device and what follows `=`.
 /// Comment lines and lines without `=` give nothing.
-fn split_line(line: &str) -> Option<(&str, &str)> {
+pub fn split_line(line: &str) -> Option<(&str, &str)> {
     if line.trim_start().starts_with('#') {
         return None;
     }
     let (device, value) = line.split_once('=')?;
     Some((device.trim(), value))
+}
+
+/// Whether the file can hold a line for a device of this name: reading
+/// the line must give the same name again. A Bluetooth name with `=` or
+/// with spaces around it, for example, does not fit.
+pub(crate) fn fits_file(device: &str) -> bool {
+    let line = format!("{device}=");
+    split_line(&line) == Some((device, "")) && !device.contains(char::is_control)
 }
 
 impl Names {
@@ -130,6 +150,9 @@ impl Names {
                 }
                 if let Some(seconds) = own_interval(part) {
                     names.intervals.entry(device.to_owned()).or_insert(seconds);
+                }
+                if turns_icon_off(part) {
+                    names.off_icon.insert(device.to_owned());
                 }
             }
         }
@@ -153,6 +176,31 @@ impl Names {
     /// device that is not listed is read as often as the menu says.
     pub fn intervals(&self) -> &BTreeMap<String, u32> {
         &self.intervals
+    }
+
+    /// The usual names of the devices the tray icon leaves out.
+    pub fn off_icon(&self) -> &BTreeSet<String> {
+        &self.off_icon
+    }
+
+    /// The line of the names file with everything chosen for `device`,
+    /// or `None` when the file cannot hold a device of this name.
+    pub fn line(&self, device: &str) -> Option<String> {
+        if !fits_file(device) {
+            return None;
+        }
+        let mut line = format!("{device}=");
+        line += self.own(device);
+        if let Some(levels) = self.alerts.get(device) {
+            line += &format!(" | alerts={}", alerts_text(*levels));
+        }
+        if let Some(seconds) = self.intervals.get(device) {
+            line += &format!(" | interval={seconds}");
+        }
+        if self.off_icon.contains(device) {
+            line += " | icon=off";
+        }
+        Some(line)
     }
 
     /// Show the mouse model where the user gave no own name. `models`
@@ -218,26 +266,21 @@ pub fn cleaned(typed: &str) -> String {
     short.trim_end().to_owned()
 }
 
-/// The text of the names file with `name` as the own name of `device`;
-/// an empty name means "as usual". The device's own notification levels
-/// and interval, comments and all other lines stay as they are.
-pub fn with_name(text: &str, device: &str, name: &str) -> String {
+/// The text of the names file with what follows `=` on the line of
+/// `device` replaced by what `change` makes of it. The line is added
+/// when there is none; all other lines stay as they are.
+pub(crate) fn with_changed_line(
+    text: &str,
+    device: &str,
+    change: impl Fn(&str) -> String,
+) -> String {
     let device_line = [device.to_owned()];
     let text = with_missing_devices(text, &device_line).unwrap_or_else(|| text.to_owned());
-    let name = cleaned(name);
-    let renamed = |line: &str| match split_line(line) {
-        Some((listed, value)) if listed == device => match value.split_once('|') {
-            Some((_, rest)) => format!("{device}={name} |{rest}\n"),
-            None => format!("{device}={name}\n"),
-        },
+    let changed = |line: &str| match split_line(line) {
+        Some((listed, value)) if listed == device => format!("{device}={}\n", change(value)),
         _ => format!("{line}\n"),
     };
-    text.lines().map(renamed).collect()
-}
-
-/// Give `device` the own name `name` in the names file at `path`.
-pub fn rename(path: &Path, device: &str, name: &str) -> std::io::Result<()> {
-    change_file(path, |text| Some(with_name(text, device, name)))
+    text.lines().map(changed).collect()
 }
 
 /// Make the names file at `path` ready for editing: create it with the
@@ -253,7 +296,10 @@ pub fn prepare_file(path: &Path, devices: &[String]) -> std::io::Result<()> {
 /// A file that exists but cannot be read is left alone and reported as
 /// an error, so the user's names are never replaced by an empty file.
 /// The new text takes the place of the old file in one step.
-fn change_file(path: &Path, change: impl Fn(&str) -> Option<String>) -> std::io::Result<()> {
+pub(crate) fn change_file(
+    path: &Path,
+    change: impl Fn(&str) -> Option<String>,
+) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
