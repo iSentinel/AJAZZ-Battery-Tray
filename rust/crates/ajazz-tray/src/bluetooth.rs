@@ -150,21 +150,35 @@ pub fn known_device(name: &str, connected: bool, level: Option<u8>) -> Bluetooth
     }
 }
 
+/// Two entries of the same hardware as one: the name that looks like
+/// AJAZZ stays (the earlier one when both or neither do), and so does
+/// a charge, whichever entry had it.
+fn joined(earlier: &BluetoothDevice, later: BluetoothDevice) -> BluetoothDevice {
+    let later_named = is_candidate_name(&later.name) && !is_candidate_name(&earlier.name);
+    let name = if later_named {
+        later.name
+    } else {
+        earlier.name.clone()
+    };
+    BluetoothDevice {
+        name,
+        percent: earlier.percent.or(later.percent),
+    }
+}
+
 /// One entry per piece of hardware, sorted by name. Each device comes
 /// with the address the system knows it by; the address is only used
 /// here and never shown or stored. A system can list one device twice
 /// (once for each kind of Bluetooth, even under two names): entries
-/// with the same address become one, and the one with a charge stays.
-/// Two devices with the same name but different addresses both stay,
-/// and so does every entry without an address.
+/// with the same address become one that keeps the AJAZZ name and the
+/// charge. Two devices with the same name but different addresses
+/// both stay, and so does every entry without an address.
 pub fn merged(devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
     let mut kept: Vec<(String, BluetoothDevice)> = Vec::new();
     for (address, device) in devices {
         let same = |entry: &&mut (String, BluetoothDevice)| entry.0 == address;
         match kept.iter_mut().find(same).filter(|_| !address.is_empty()) {
-            // The same hardware again: only a charge can add something.
-            Some(earlier) if earlier.1.percent.is_none() => earlier.1 = device,
-            Some(_) => {}
+            Some(earlier) => earlier.1 = joined(&earlier.1, device),
             None => kept.push((address, device)),
         }
     }
@@ -175,10 +189,11 @@ pub fn merged(devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
 }
 
 /// The lines for the menu: one per device that looks like an AJAZZ
-/// device, named `Bluetooth <name>`; a second device with the same
-/// name gets ` #2` and so on. The charge is the value the system
-/// keeps, not one this program measured, so it is shown as "last
-/// known"; a device without one has no value.
+/// device, named `Bluetooth <name>`. A name that is already taken by
+/// an earlier line gets ` #2`, ` #3` and so on, until it is free, so
+/// no two lines ever have the same name. The charge is the value the
+/// system keeps, not one this program measured, so it is shown as
+/// "last known"; a device without one has no value.
 pub fn states(devices: &[BluetoothDevice]) -> Vec<(String, BatteryState)> {
     let candidates = devices
         .iter()
@@ -190,14 +205,12 @@ pub fn states(devices: &[BluetoothDevice]) -> Vec<(String, BatteryState)> {
             None => BatteryState::Unknown,
         };
         let plain = format!("Bluetooth {}", device.name);
-        let same = |(name, _): &&(String, BatteryState)| {
-            name == &plain || name.starts_with(&format!("{plain} #"))
-        };
-        let name = match lines.iter().filter(same).count() {
-            0 => plain,
-            earlier => format!("{plain} #{}", earlier + 1),
-        };
-        lines.push((name, state));
+        let taken = |name: &String| lines.iter().any(|(used, _)| used == name);
+        let numbered = (2..).map(|number| format!("{plain} #{number}"));
+        let mut names = std::iter::once(plain.clone()).chain(numbered);
+        if let Some(name) = names.find(|name| !taken(name)) {
+            lines.push((name, state));
+        }
     }
     lines
 }
