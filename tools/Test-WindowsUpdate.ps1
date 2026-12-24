@@ -42,6 +42,8 @@
     Setup built from OldExe. Omit together with NewSetup to skip the setup part.
 .PARAMETER NewSetup
     Setup built from NewExe.
+.PARAMETER SetupOnly
+    Run only the setup part. Needs OldSetup and NewSetup.
 
 .EXAMPLE
     ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
@@ -53,9 +55,13 @@ param(
     [Parameter(Mandatory)] [string] $OldExe,
     [Parameter(Mandatory)] [string] $NewExe,
     [string] $OldSetup,
-    [string] $NewSetup
+    [string] $NewSetup,
+    [switch] $SetupOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($SetupOnly -and -not ($OldSetup -and $NewSetup)) {
+    throw '-SetupOnly needs -OldSetup and -NewSetup'
+}
 $Name = 'AJAZZBatteryTray'
 # The helper replaces the EXE once the old copy has closed, and the new copy
 # confirms its start after 10 more seconds; wait a little longer.
@@ -278,11 +284,13 @@ function Test-SetupBlocked([string] $Installed, [string[]] $Silent) {
 }
 
 Stop-AllTrays
-Test-PortableUpgrade
-Test-PortableRollback
-Test-PortableCrashRecovery
-Test-PortablePowerLoss
-Test-PortableInvalidProgram
-Test-PortableInterruptedCopy
+if (-not $SetupOnly) {
+    Test-PortableUpgrade
+    Test-PortableRollback
+    Test-PortableCrashRecovery
+    Test-PortablePowerLoss
+    Test-PortableInvalidProgram
+    Test-PortableInterruptedCopy
+}
 if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
 Write-Host 'PASS: Windows update end-to-end tests'
