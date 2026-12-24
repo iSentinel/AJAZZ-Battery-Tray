@@ -20,13 +20,15 @@ mod menu;
 mod system;
 mod worker;
 
+use ajazz_tray::backup::copy_files;
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
-    api_result, save_failed, screen_not_restored, start_failed, ComesBack, Notice,
+    api_result, copy_restored, copy_saved, save_failed, screen_not_restored, start_failed,
+    ComesBack, Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
@@ -111,6 +113,31 @@ pub(crate) fn random_hex(count: usize) -> Option<String> {
 /// it is on: next to the settings file.
 fn api_access_path() -> Option<PathBuf> {
     Some(settings_path()?.with_file_name("local-api.txt"))
+}
+
+/// Where the copy of the settings is kept: the folder `settings-copy`
+/// next to the settings file.
+fn copy_folder() -> Option<PathBuf> {
+    Some(settings_path()?.with_file_name("settings-copy"))
+}
+
+/// Save a copy of the settings and the device names, show its folder
+/// and say how it went. The settings in use are written to their file
+/// first, so there is something to copy even before the first change.
+/// Returns false: the program goes on.
+fn save_copy(settings: Settings) -> bool {
+    let written = save_settings(settings);
+    let folders = settings_path().zip(copy_folder());
+    let saved = folders.filter(|_| written).and_then(|(live, copy)| {
+        let files = copy_files(live.parent()?, &copy).ok()?;
+        (files > 0).then_some(copy)
+    });
+    if let Some(folder) = &saved {
+        system::open_folder(folder);
+    }
+    let shown = saved.as_ref().map(|folder| folder.display().to_string());
+    system::notify(&copy_saved(shown.as_deref(), language_of(settings)));
+    false
 }
 
 /// Where the diagnostic report is saved: next to the settings file.
@@ -300,6 +327,19 @@ impl Shell {
         self.ask(Request::Refresh)
     }
 
+    /// Bring the settings and the device names back from the copy,
+    /// use them at once and say how it went. Returns false: the
+    /// program goes on.
+    fn restore_copy(&mut self) -> bool {
+        let folders = settings_path().zip(copy_folder());
+        let files = folders.and_then(|(live, copy)| copy_files(&copy, live.parent()?).ok());
+        if files.is_some_and(|files| files > 0) {
+            self.apply(load_settings());
+        }
+        system::notify(&copy_restored(files, language_of(self.settings)));
+        false
+    }
+
     /// Pass a request on to the worker. Returns false, the answer of
     /// [`Shell::on_menu`] for "the program goes on".
     fn ask(&self, request: Request) -> bool {
@@ -321,6 +361,8 @@ impl Shell {
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::EditNames) => return self.ask(Request::EditNames),
             Some(Choice::ToggleApi) => return self.toggle_api(),
+            Some(Choice::SaveCopy) => return save_copy(chosen),
+            Some(Choice::RestoreCopy) => return self.restore_copy(),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,

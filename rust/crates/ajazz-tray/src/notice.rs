@@ -113,6 +113,29 @@ pub fn api_result(access_file: Option<&str>, language: Language) -> Notice {
     }
 }
 
+/// The result of "save a copy of the settings": the folder of the
+/// copy, or `None` when it could not be written.
+pub fn copy_saved(folder: Option<&str>, language: Language) -> Notice {
+    match folder {
+        Some(path) => Notice {
+            title: text(language, Text::ProgramName).to_owned(),
+            body: format!("{} {path}", text(language, Text::CopySaved)),
+        },
+        None => plain(language, Text::CopyFailed),
+    }
+}
+
+/// The result of "restore the settings from the copy": how many files
+/// were brought back, or `None` when writing failed.
+pub fn copy_restored(files: Option<usize>, language: Language) -> Notice {
+    let body = match files {
+        Some(0) => Text::NoCopy,
+        Some(_) => Text::CopyRestored,
+        None => Text::CopyFailed,
+    };
+    plain(language, body)
+}
+
 /// The notification for a start-up setting that could not be changed.
 pub fn start_failed(language: Language) -> Notice {
     plain(language, Text::StartFailed)
