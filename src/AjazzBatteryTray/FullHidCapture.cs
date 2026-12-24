@@ -11,26 +11,40 @@ namespace AjazzBatteryTray;
 /// the program that waits for it. The tray itself therefore never gets stuck.
 /// </summary>
 /// <remarks>
-/// The raw bytes go to the tray through a pipe and are never written to disk.
+/// The tray starts the worker with one byte on its input and keeps that input
+/// open. Without the byte the worker does nothing. When the input closes, the
+/// tray is gone and the worker ends too. The worker answers with
+/// <see cref="ReadyLine"/> and then the result. The raw bytes use only this
+/// pipe and are never written to disk.
 /// </remarks>
 internal static class FullHidCapture
 {
     /// <summary>Longest time one capture may take.</summary>
     internal const int TimeoutSeconds = 40;
 
-    internal const string SelfTestSwitch = "--self-test-full-hid-capture";
-    private const string CaptureWorker = "--full-hid-worker";
-    private const string SampleWorker = "--full-hid-sample-worker";
-    private const string HangingWorker = "--full-hid-hanging-worker";
+    internal const string CaptureWorker = "--full-hid-worker";
+    internal const string SampleWorker = "--full-hid-sample-worker";
+    internal const string HangingWorker = "--full-hid-hanging-worker";
+
+    /// <summary>First line of the worker: it holds the device lock and begins.</summary>
+    internal const string ReadyLine = "ready";
+
+    private const byte StartByte = 0x41;
+    private const int ExitFailed = 1;
+    private const int ExitBusy = 3;
+    private const int ExitStopped = 124;
 
     /// <summary>Answer of the test worker; the letters check the text encoding.</summary>
-    private static readonly Result Sample = new("sample", "unverified", "HID — тест, їжак");
+    internal static readonly Result Sample = new("sample", "unverified", "HID — тест, їжак");
 
     /// <summary>What one capture found, as text for the report.</summary>
     /// <param name="Inventory">List of the matching HID interfaces.</param>
     /// <param name="Summary">Number of receivers and the first valid charge.</param>
     /// <param name="Matrix">Every request and answer, with the raw bytes.</param>
     internal sealed record Result(string Inventory, string Summary, string Matrix);
+
+    /// <summary>Another copy of the program is using the devices now.</summary>
+    internal sealed class DeviceBusyException : IOException { }
 
     /// <summary>True when the command line asks for one of the workers.</summary>
     internal static bool IsWorker(string mode) =>
@@ -41,34 +55,47 @@ internal static class FullHidCapture
     /// when this method returns, so the caller may safely poll again.
     /// </summary>
     /// <param name="closing">Cancelled when the tray closes; stops the worker.</param>
+    /// <param name="ready">Called with the process number once the worker has begun.</param>
     /// <exception cref="TimeoutException">The worker took too long and was stopped.</exception>
+    /// <exception cref="DeviceBusyException">Another copy is using the devices.</exception>
     /// <exception cref="OperationCanceledException">The tray is closing.</exception>
     internal static async Task<Result> ReadAsync(CancellationToken closing,
-        string mode = CaptureWorker, int timeoutSeconds = TimeoutSeconds)
+        string mode = CaptureWorker, int timeoutSeconds = TimeoutSeconds, Action<int>? ready = null)
     {
         closing.ThrowIfCancellationRequested();
         using Process worker = StartWorker(mode);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(closing);
-        using var stop = deadline.Token.Register(() => StopWorker(worker));
-        deadline.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(closing);
+            using var stop = deadline.Token.Register(() => StopWorker(worker));
+            deadline.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
-        // The pipe closes when the worker ends, also when it was stopped.
-        string answer = await worker.StandardOutput.ReadToEndAsync();
-        await worker.WaitForExitAsync();
-        if (worker.ExitCode == 0)
-            return JsonSerializer.Deserialize<Result>(answer) ?? throw new InvalidDataException();
-        closing.ThrowIfCancellationRequested();
-        if (deadline.IsCancellationRequested)
-            throw new TimeoutException();
-        throw new IOException("Capture worker failed");
+            SendStart(worker);
+            if (await worker.StandardOutput.ReadLineAsync() == ReadyLine) ready?.Invoke(worker.Id);
+            // The pipe closes when the worker ends, also when it was stopped.
+            string answer = await worker.StandardOutput.ReadToEndAsync();
+            await worker.WaitForExitAsync();
+            if (worker.ExitCode == 0)
+                return JsonSerializer.Deserialize<Result>(answer) ?? throw new InvalidDataException();
+            closing.ThrowIfCancellationRequested();
+            if (deadline.IsCancellationRequested) throw new TimeoutException();
+            throw worker.ExitCode == ExitBusy
+                ? new DeviceBusyException() : new IOException("Capture worker failed");
+        }
+        finally
+        {
+            StopWorker(worker);
+            await worker.WaitForExitAsync();
+        }
     }
 
-    private static Process StartWorker(string mode)
+    internal static Process StartWorker(string mode)
     {
         ProcessStartInfo start = new(Environment.ProcessPath!)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             StandardOutputEncoding = Encoding.UTF8
         };
@@ -76,7 +103,14 @@ internal static class FullHidCapture
         return Process.Start(start) ?? throw new IOException("Capture worker did not start");
     }
 
-    private static void StopWorker(Process worker)
+    /// <summary>Allow the worker to begin. Its input stays open on purpose.</summary>
+    internal static void SendStart(Process worker)
+    {
+        worker.StandardInput.BaseStream.WriteByte(StartByte);
+        worker.StandardInput.BaseStream.Flush();
+    }
+
+    internal static void StopWorker(Process worker)
     {
         try { worker.Kill(); }
         catch (InvalidOperationException) { /* It has already ended. */ }
@@ -86,24 +120,40 @@ internal static class FullHidCapture
     /// <summary>Run as the worker: collect the data and write it to the pipe.</summary>
     internal static int RunWorker(string mode)
     {
-        // Started by hand there is no pipe, and nobody asked for consent.
-        if (!Console.IsOutputRedirected) return 1;
-        // Ends the worker even if the tray was closed by force meanwhile.
-        using var ownLimit = new System.Threading.Timer(_ => Environment.Exit(124), null,
+        using Stream input = Console.OpenStandardInput();
+        if (input.ReadByte() != StartByte) return ExitFailed;
+        EndWithParent(input);
+        // A second limit, in case the tray itself no longer reacts.
+        using var ownLimit = new System.Threading.Timer(_ => Environment.Exit(ExitStopped), null,
             TimeSpan.FromSeconds(TimeoutSeconds + 2), Timeout.InfiniteTimeSpan);
         try
         {
-            if (mode == HangingWorker) Thread.Sleep(Timeout.Infinite);
-            Result result = mode == SampleWorker ? Sample : Capture();
+            using AjazzIoLease? lease = AjazzIoLease.TryAcquire();
+            if (lease is null) return ExitBusy;
             using Stream output = Console.OpenStandardOutput();
-            JsonSerializer.Serialize(output, result);
+            output.Write(Encoding.UTF8.GetBytes(ReadyLine + "\n"));
+            output.Flush();
+            if (mode == HangingWorker) Thread.Sleep(Timeout.Infinite);
+            JsonSerializer.Serialize(output, mode == SampleWorker ? Sample : Capture());
             return 0;
         }
         catch (Exception error)
         {
             FileLog.Write("WARN", "Full HID capture failed: " + error.GetType().Name);
-            return 1;
+            return ExitFailed;
         }
+    }
+
+    /// <summary>End this worker as soon as the program that started it is gone.</summary>
+    private static void EndWithParent(Stream input)
+    {
+        var watch = new Thread(() =>
+        {
+            // Nothing more is sent, so this returns only when the input closes.
+            input.ReadByte();
+            Environment.Exit(ExitStopped);
+        }) { IsBackground = true };
+        watch.Start();
     }
 
     private static Result Capture()
@@ -116,34 +166,5 @@ internal static class FullHidCapture
         string matrix = batch.Summary.Attempts is { } trace
             ? string.Join("\n", trace) : "No trace";
         return new Result(inventory, summary, matrix);
-    }
-
-    /// <summary>
-    /// Check without any device that an answer arrives unchanged, and that a
-    /// worker that never answers is stopped by the time limit and on closing.
-    /// Returns 0 when all three checks pass.
-    /// </summary>
-    internal static int SelfTest()
-    {
-        try
-        {
-            if (ReadAsync(CancellationToken.None, SampleWorker).GetAwaiter().GetResult() != Sample)
-                return 1;
-            if (!EndsWith<TimeoutException>(CancellationToken.None, timeoutSeconds: 1))
-                return 1;
-            // Created only now, so that the worker is running when it fires.
-            using var closing = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-            return EndsWith<OperationCanceledException>(closing.Token, TimeoutSeconds) ? 0 : 1;
-        }
-        catch (Exception) { return 1; }
-    }
-
-    /// <summary>True when waiting for the hanging worker ends with the given error.</summary>
-    private static bool EndsWith<TError>(CancellationToken closing, int timeoutSeconds)
-        where TError : Exception
-    {
-        try { ReadAsync(closing, HangingWorker, timeoutSeconds).GetAwaiter().GetResult(); }
-        catch (TError) { return true; }
-        return false;
     }
 }

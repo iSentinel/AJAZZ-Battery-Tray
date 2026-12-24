@@ -1329,6 +1329,10 @@ public sealed class TrayAppContext : ApplicationContext
         {
             problem = UiText.Get("HID capture timed out. No battery reading was verified.");
         }
+        catch (FullHidCapture.DeviceBusyException)
+        {
+            problem = UiText.Get("A poll or diagnostic is running. Try again.");
+        }
         catch (Exception error)
         {
             problem = UiText.Get("Unable to collect diagnostic report.") +

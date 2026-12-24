@@ -38,7 +38,9 @@ Failed GET buffers are not presented as responses.
 The reading runs in a second copy of the program and may take up to
 40 seconds; the first line of the tray menu shows this. If the device does
 not answer in time, Windows ends that copy, the tray says so and goes on with
-its ordinary readings. A timeout is never shown as a battery level. The raw
+its ordinary readings. Only one copy of the program can use the AJAZZ devices
+at a time, so the capture never overlaps with readings of the tray or with a
+`--hid-diagnose` run. A timeout is never shown as a battery level. The raw
 bytes stay in memory until you choose to copy or save the report.
 
 HidD_GetFeature reports success/failure, not actual transferred wire length.

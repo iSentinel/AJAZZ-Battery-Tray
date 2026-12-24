@@ -162,18 +162,19 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $report -ErrorAction SilentlyContinue
           }
-      - name: Verify the time limit of the full HID capture
+      - name: Verify the worker of the full HID capture
         shell: pwsh
         timeout-minutes: 2
         run: |
-          # No device is needed: test workers answer at once or never.
+          # No device is needed. The exit code is the number of the failed
+          # check in FullHidCaptureSelfTest.cs.
           $exe = (Resolve-Path 'dist/app/AJAZZBatteryTray.exe').Path
           $p = Start-Process -FilePath $exe -ArgumentList '--self-test-full-hid-capture' -PassThru
-          if (-not $p.WaitForExit(30000)) { $p.Kill($true); throw 'Capture test did not end' }
+          if (-not $p.WaitForExit(60000)) { $p.Kill($true); throw 'Capture test did not end' }
           if ($p.ExitCode -ne 0) { throw "Capture test failed: $($p.ExitCode)" }
           $left = @(Get-Process -Name AJAZZBatteryTray -ErrorAction SilentlyContinue)
           if ($left.Count -ne 0) { throw 'A capture worker is still running' }
-          echo 'PASS: answer received, time limit and closing stop the worker'
+          echo 'PASS: start only from the tray, worker always ends, one device user'
       - name: Validate owner HID acceptance helper
         shell: pwsh
         run: |
