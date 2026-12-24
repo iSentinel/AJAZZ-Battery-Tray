@@ -149,7 +149,7 @@ begin
 end;
 
 { Called before anything is removed; False stops the removal. The lock
-  is kept until the remover ends. }
+  is kept until the program is gone. }
 function InitializeUninstall: Boolean;
 begin
   Result := TakeLock;
@@ -163,6 +163,8 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Command: String;
 begin
+  if CurUninstallStep = usPostUninstall then
+    GiveLockBack;
   if CurUninstallStep <> usUninstall then
     Exit;
 #ifdef TestGap

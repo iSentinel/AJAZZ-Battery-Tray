@@ -55,15 +55,18 @@ function Wait-Until([scriptblock]$Check) {
 }
 
 # Run a setup or remover that stops in the gap, start the program there,
-# and let the setup go on.
+# and let the setup go on. The program must be installed before. Returns
+# the exit code of the setup or remover.
 function Test-Gap([string]$File, [string[]]$Arguments, [string]$What) {
+    if (-not (Test-Path $program)) { throw "Nothing to start during $What" }
     $null = New-Item $gap -ItemType File -Force
     $env:AJAZZ_SETUP_TEST_GAP = $gap
     try {
         $changing = Start-Process $File -ArgumentList $Arguments -PassThru
+        # Read now, or the exit code is lost when the process ends.
+        $null = $changing.Handle
         Assert (Wait-Until { Test-Path "$gap.reached" }) "$What has begun"
         $started = Start-Process $program -PassThru
-        # Read now, or the exit code is lost when the program ends.
         $null = $started.Handle
         $ended = $started.WaitForExit(30000)
         if (-not $ended) { $started.Kill() }
@@ -74,12 +77,20 @@ function Test-Gap([string]$File, [string[]]$Arguments, [string]$What) {
         $env:AJAZZ_SETUP_TEST_GAP = $null
     }
     Assert ($changing.WaitForExit(60000)) "$What ends"
+    $changing.ExitCode
 }
 
-# The remover copies itself and ends first, so wait until the folder is gone.
+# Whether nobody holds the lock file.
+function Test-LockFree {
+    try { [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None').Dispose(); $true } catch { $false }
+}
+
+# The remover goes on in a copy of itself, so wait until the folder is gone
+# and the lock is given back.
 function Uninstall {
     $null = Invoke-Program $remover $silent
     $null = Wait-Until { -not (Test-Path $folder) }
+    Assert (Wait-Until { Test-LockFree }) 'the lock is given back after the removal'
 }
 
 # The start-up command stored now, or nothing.
@@ -119,7 +130,9 @@ Uninstall
 Assert (-not (Test-Path $program)) 'the program is removed again'
 Assert ($null -eq (Get-StartCommand)) 'its own start-up entry is removed'
 
-Test-Gap $GapSetup $installOptions 'the installation'
-Assert (Test-Path $program) 'the program is installed after the gap'
-Test-Gap $remover $silent 'the removal'
+Assert ((Install) -eq 0) 'the program is installed for the test of the gap'
+$code = Test-Gap $GapSetup $installOptions 'the update'
+Assert ($code -eq 0) 'the update reports success'
+Assert (Test-Path $program) 'the program is there after the update'
+$null = Test-Gap $remover $silent 'the removal'
 Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed after the gap'
