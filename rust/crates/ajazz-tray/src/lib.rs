@@ -21,6 +21,7 @@ pub mod notice;
 pub mod report_file;
 pub mod request;
 pub mod settings;
+pub mod silence;
 pub mod startup;
 pub mod texts;
 pub mod updates;
