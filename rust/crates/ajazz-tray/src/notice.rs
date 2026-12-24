@@ -147,3 +147,19 @@ pub fn osascript_arguments(notice: &Notice) -> Vec<String> {
     arguments.extend([notice.title.clone(), notice.body.clone()]);
     arguments
 }
+
+/// The arguments for the Linux tool `notify-send` that make it show
+/// `notice`.
+///
+/// The title and the body come after `--`, so a text that starts with
+/// `-` is never taken for an option of the tool.
+pub fn notify_send_arguments(notice: &Notice) -> Vec<String> {
+    let program = "--app-name=AJAZZ Battery Tray".to_owned();
+    let end_of_options = "--".to_owned();
+    vec![
+        program,
+        end_of_options,
+        notice.title.clone(),
+        notice.body.clone(),
+    ]
+}

@@ -1,4 +1,4 @@
-# ajazz-tray (experimental tray icon for Windows and macOS)
+# ajazz-tray (experimental tray icon for Windows, macOS and Linux)
 
 Status: EXPERIMENT. It does not replace the AJAZZ Battery Tray app. It
 exists to try a tray program built on the shared Rust core. The first
@@ -157,6 +157,42 @@ How to try it:
    Terminal stays busy while the program runs. If it stops with an
    error, copy the text from Terminal and send it.
 
+## Linux
+
+The same program builds for Linux and shows the number in the tray of
+the desktop. Status: compiled and started in a test session without a
+tray; not tried on a real desktop yet. The Python app in `linux/` stays
+the Linux app; this is a trial next to it.
+
+What it needs:
+
+- A desktop with a tray for "AppIndicator" icons: KDE Plasma, Xfce,
+  Cinnamon, MATE, and GNOME with the "AppIndicator and
+  KStatusNotifierItem Support" extension.
+- The libraries GTK 3 and Ayatana AppIndicator. On Debian and Ubuntu:
+  `sudo apt install libgtk-3-0 libayatana-appindicator3-1`.
+- The right to read the dock without `sudo`: install the udev rule
+  from `linux/udev/70-ajazz-dock.rules` as described in
+  `linux/README.md`, then plug the dock in again.
+
+Differences from Windows:
+
+- The tray shows no text when the pointer rests on the icon; open the
+  menu to read the lines.
+- Notifications go through the desktop's `/usr/bin/notify-send` tool
+  (package `libnotify-bin`). Without it the icon still changes.
+- "Start at sign-in" writes or removes the file
+  `~/.config/autostart/ajazz-tray-rust.desktop` for the current user.
+  It points at the place the program was started from.
+- The settings file is `~/.config/ajazz-tray/settings.txt` (or under
+  `$XDG_CONFIG_HOME`). Files and folders open through
+  `/usr/bin/xdg-open`.
+
+Download `ajazz-cli-linux-x64-experimental` from the latest run of
+the "Test experimental Rust core" workflow on GitHub, unpack it, quit
+the Python tray app, and start the program from a terminal:
+`chmod +x ajazz-tray && ./ajazz-tray`.
+
 ## How to try it on Windows
 
 1. Download `ajazz-cli-windows-x64-experimental` from the latest run of
@@ -196,5 +232,6 @@ cargo build -p ajazz-tray --release
 # result: target/release/ajazz-tray.exe
 ```
 
-On Linux the program builds but only prints that it is for Windows and
-macOS. Its display rules are tested everywhere with `cargo test -p ajazz-tray`.
+On Linux install the build packages first:
+`sudo apt install libudev-dev libgtk-3-dev libayatana-appindicator3-dev`.
+The display rules are tested everywhere with `cargo test -p ajazz-tray`.

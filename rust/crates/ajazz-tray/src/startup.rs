@@ -72,3 +72,55 @@ pub fn agent_plist(program_path: &str) -> String {
 pub fn is_agent_for(stored: &str, program_path: &str) -> bool {
     stored == agent_plist(program_path)
 }
+
+/// File name of the Linux start-up file. It lives in the user's folder
+/// `~/.config/autostart`; the desktop starts every program described
+/// there when the user signs in.
+pub const DESKTOP_FILE_NAME: &str = "ajazz-tray-rust.desktop";
+
+/// The program path written the way a `.desktop` file wants a command:
+/// in quotes, with the characters that have a meaning there marked.
+/// `None` for a path with a control character (a line break would add
+/// lines to the file).
+fn desktop_command(program_path: &str) -> Option<String> {
+    if program_path.chars().any(char::is_control) {
+        return None;
+    }
+    let mut command = String::from("\"");
+    for letter in program_path.chars() {
+        match letter {
+            // A backslash is doubled once for the quotes and once more
+            // for the file format.
+            '\\' => command.push_str(r"\\\\"),
+            '"' | '`' | '$' => {
+                command.push_str(r"\\");
+                command.push(letter);
+            }
+            // "%" starts a field code such as "%f"; "%%" is a plain one.
+            '%' => command.push_str("%%"),
+            _ => command.push(letter),
+        }
+    }
+    command.push('"');
+    Some(command)
+}
+
+/// The content of the Linux start-up file that starts the program file
+/// at `program_path` once at sign-in, or `None` when the path cannot be
+/// written into such a file safely.
+pub fn desktop_entry(program_path: &str) -> Option<String> {
+    let command = desktop_command(program_path)?;
+    Some(format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name=AJAZZ Battery Tray (Rust experiment)\n\
+         Exec={command}\n\
+         Terminal=false\n\
+         X-GNOME-Autostart-enabled=true\n"
+    ))
+}
+
+/// True when the stored start-up file starts exactly this program file.
+pub fn is_desktop_entry_for(stored: &str, program_path: &str) -> bool {
+    desktop_entry(program_path).is_some_and(|entry| stored == entry)
+}

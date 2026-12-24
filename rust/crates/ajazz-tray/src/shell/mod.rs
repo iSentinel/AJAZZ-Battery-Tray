@@ -1,5 +1,6 @@
-//! The window system part (Windows tray, macOS menu bar): owns the icon
-//! and its menu. What differs between the two systems is in `system`.
+//! The window system part (Windows tray, macOS menu bar, Linux tray):
+//! owns the icon and its menu. What differs between the systems is in
+//! `system`.
 //!
 //! Two threads work together:
 //!
@@ -15,6 +16,7 @@
 mod menu;
 #[cfg_attr(windows, path = "system_windows.rs")]
 #[cfg_attr(target_os = "macos", path = "system_macos.rs")]
+#[cfg_attr(target_os = "linux", path = "system_linux.rs")]
 mod system;
 mod worker;
 
