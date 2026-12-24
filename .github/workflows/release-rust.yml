@@ -1,0 +1,135 @@
+name: Release experimental Rust apps
+
+# A release is started by hand only. Without the "publish" mark it is a
+# rehearsal: the files are built and packed, and nothing is published.
+# A pull request that changes this file runs the same rehearsal.
+#
+# The tag is "rust-v<version>", with the version from rust/Cargo.toml. The
+# Windows and macOS apps accept only tags like "v0.4.0", so they never
+# offer a Rust release as their own update.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (without the mark - rehearsal only)
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/release-rust.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ajazz-rust-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version and check that its tag is free
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          version="$(sed -nE '/^\[workspace\.package\]/,/^\[/s/^version = "([^"]+)"$/\1/p' rust/Cargo.toml)"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::No version like 1.2.3 in rust/Cargo.toml: '$version'"
+            exit 1
+          fi
+          echo "tag=rust-v$version" >> "$GITHUB_OUTPUT"
+          # A rehearsal may repeat a version that is already published.
+          if [ "$PUBLISH" != true ]; then exit 0; fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::A release is published only from the main branch."
+            exit 1
+          fi
+          # Prints the tag when it exists; a failed request stops the run.
+          taken="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/rust-v$version" \
+            --jq ".[] | select(.ref == \"refs/tags/rust-v$version\") | .ref")"
+          if [ -n "$taken" ]; then
+            echo "::error::Tag rust-v$version exists; raise the version in rust/Cargo.toml."
+            exit 1
+          fi
+
+  # The same checks and builds as for every change of the Rust code.
+  build:
+    needs: version
+    uses: ./.github/workflows/test-rust.yml
+
+  pack:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ajazz-cli-*-experimental
+          path: built
+      - name: Pack one archive per system and list the checksums
+        run: |
+          set -euo pipefail
+          mkdir release
+          for system in windows-x64 macos-intel-10.13 linux-x64; do
+            name="ajazz-rust-$system"
+            mv "built/ajazz-cli-$system-experimental" "$name"
+            if [ "$system" = windows-x64 ]; then
+              test -f "$name/ajazz.exe" && test -f "$name/ajazz-tray.exe"
+              zip -qr "release/$name.zip" "$name"
+            else
+              # The transfer between jobs drops the "may be started" mark.
+              chmod +x "$name/ajazz" "$name/ajazz-tray"
+              tar -czf "release/$name.tar.gz" "$name"
+            fi
+          done
+          (cd release && sha256sum -- * > ajazz-rust-SHA256SUMS)
+          cat release/ajazz-rust-SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-release
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    if: ${{ inputs.publish }}
+    needs: [version, pack]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rust-release
+          path: release
+      # A pre-release that is never "latest": the link to the latest
+      # release keeps pointing at the supported apps.
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check --strict ajazz-rust-SHA256SUMS)
+          # GitHub refuses this request when the tag exists, so the files
+          # can never be attached to a tag of another commit.
+          gh api "repos/$GH_REPO/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
+          cat > notes.md <<'NOTES'
+          Experimental Rust version of the tray app and the `ajazz` command
+          line tool, for trying out next to the supported apps.
+
+          The files are not signed, so Windows and macOS may warn before the
+          first start. How to start them and what was tried on real devices
+          is in `README-tray.md` and `README.md` inside each archive.
+          Checksums of all archives: `ajazz-rust-SHA256SUMS`.
+          NOTES
+          gh release create "$TAG" release/* --verify-tag \
+            --title "AJAZZ Rust experiment ${TAG#rust-v}" \
+            --notes-file notes.md --prerelease --latest=false
