@@ -83,6 +83,19 @@ and not tried on a real desktop yet. Please report what you see.
   device a kind, a number that is valid until the program closes, a
   status, the value and when it was measured. It never holds device
   names, paths or serial numbers. Nothing is sent to a device for it.
+- "Save a copy of the settings" in the menu copies the settings file
+  and the file with the device names into the folder `settings-copy`
+  next to them and shows that folder. "Restore the settings from the
+  copy" brings both back and uses them at once. There is one copy; a
+  new one takes the place of the whole old one. The two files always
+  go together: a file that does not exist when the copy is saved is
+  not in the copy, and restoring that copy removes it again.
+  Everything is read before anything is changed; if a step fails, the
+  files already changed are put back and a notification says that
+  nothing was changed. Only when putting them back fails too, the
+  notification asks you to check the settings, and the program reads
+  the files again. Take the folder along to move your choices to
+  another computer.
 - Lets you give devices your own names: "Edit device names" in the
   menu opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.

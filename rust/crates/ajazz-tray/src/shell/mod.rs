@@ -20,13 +20,15 @@ mod menu;
 mod system;
 mod worker;
 
+use ajazz_tray::backup::{copy_files, CopyError};
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
-    api_result, save_failed, screen_not_restored, start_failed, ComesBack, Notice,
+    api_result, copy_restored, copy_saved, save_failed, screen_not_restored, start_failed,
+    ComesBack, Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
@@ -111,6 +113,34 @@ pub(crate) fn random_hex(count: usize) -> Option<String> {
 /// it is on: next to the settings file.
 fn api_access_path() -> Option<PathBuf> {
     Some(settings_path()?.with_file_name("local-api.txt"))
+}
+
+/// The folder of the settings in use and, inside it, the folder
+/// `settings-copy` where their copy is kept.
+fn live_and_copy() -> Option<(PathBuf, PathBuf)> {
+    let live = settings_path()?.parent()?.to_path_buf();
+    let copy = live.join("settings-copy");
+    Some((live, copy))
+}
+
+/// Save a copy of the settings and the device names, show its folder
+/// and say how it went. The settings in use are written to their file
+/// first, so there is something to copy even before the first change.
+/// Returns false: the program goes on.
+fn save_copy(settings: Settings) -> bool {
+    let written = save_settings(settings);
+    let folders = live_and_copy().filter(|_| written);
+    // The settings were just written, so there is always a file.
+    let saved = folders
+        .ok_or(CopyError::Unchanged)
+        .and_then(|(live, copy)| copy_files(&live, &copy).map(|_| copy));
+    if let Ok(folder) = &saved {
+        system::open_folder(folder);
+    }
+    let shown = saved.map(|folder| folder.display().to_string());
+    let shown = shown.as_deref().map_err(|error| *error);
+    system::notify(&copy_saved(shown, language_of(settings)));
+    false
 }
 
 /// Where the diagnostic report is saved: next to the settings file.
@@ -300,6 +330,21 @@ impl Shell {
         self.ask(Request::Refresh)
     }
 
+    /// Bring the settings and the device names back from the copy,
+    /// use them at once and say how it went. Returns false: the
+    /// program goes on.
+    fn restore_copy(&mut self) -> bool {
+        let folders = live_and_copy().ok_or(CopyError::Unchanged);
+        let files = folders.and_then(|(live, copy)| copy_files(&copy, &live));
+        // After a change, also one that stopped half-way, the files
+        // are read again so the program uses what is on the disk.
+        if !matches!(files, Ok(0) | Err(CopyError::Unchanged)) {
+            self.apply(load_settings());
+        }
+        system::notify(&copy_restored(files, language_of(self.settings)));
+        false
+    }
+
     /// Pass a request on to the worker. Returns false, the answer of
     /// [`Shell::on_menu`] for "the program goes on".
     fn ask(&self, request: Request) -> bool {
@@ -321,6 +366,8 @@ impl Shell {
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::EditNames) => return self.ask(Request::EditNames),
             Some(Choice::ToggleApi) => return self.toggle_api(),
+            Some(Choice::SaveCopy) => return save_copy(chosen),
+            Some(Choice::RestoreCopy) => return self.restore_copy(),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
