@@ -331,7 +331,7 @@ fn a_device_left_off_the_icon_stays_in_the_list() {
     ];
     let mut view = build_view(&states, Some("busy"), Language::English);
     let lines = view.lines.clone();
-    view.arrange_icons(&["keyboard".to_owned()], false, Language::English);
+    view.arrange_icons(&["keyboard".to_owned()].into(), false, Language::English);
     assert_eq!(view.badge, Badge::Fresh(70));
     assert!(view.tooltip.contains("mouse") && view.tooltip.contains("busy"));
     assert!(!view.tooltip.contains("keyboard"));
@@ -342,7 +342,7 @@ fn a_device_left_off_the_icon_stays_in_the_list() {
 fn an_icon_without_devices_shows_no_number() {
     let states = [("mouse".to_owned(), BatteryState::Fresh { percent: 70 })];
     let mut view = build_view(&states, None, Language::English);
-    view.arrange_icons(&["mouse".to_owned()], false, Language::English);
+    view.arrange_icons(&["mouse".to_owned()].into(), false, Language::English);
     assert_eq!(view.badge, Badge::Unknown);
 }
 
@@ -355,7 +355,7 @@ fn every_plugged_in_device_can_have_its_own_icon() {
         device("keyboard", BatteryState::Cached { percent: 20 }),
     ];
     let mut view = build_view(&states, None, Language::English);
-    let left_out = ["spare".to_owned()];
+    let left_out = ["spare".to_owned()].into();
     view.arrange_icons(&left_out, true, Language::English);
     let icons = view.icons();
     let badges: Vec<Badge> = icons.iter().map(|icon| icon.badge).collect();
@@ -371,7 +371,20 @@ fn every_plugged_in_device_can_have_its_own_icon() {
 fn one_icon_stays_when_nothing_is_plugged_in() {
     let states = [device("dock", BatteryState::Disconnected)];
     let mut view = build_view(&states, None, Language::English);
-    view.arrange_icons(&[], true, Language::English);
+    view.arrange_icons(&[].into(), true, Language::English);
     assert_eq!(view.icons().len(), 1);
     assert!(view.tooltip.contains("dock"));
+}
+
+#[test]
+fn only_the_chosen_one_of_two_devices_with_the_same_name_is_left_out() {
+    let states = [
+        device("AJ159", BatteryState::Fresh { percent: 10 }),
+        device("AJ159", BatteryState::Fresh { percent: 20 }),
+    ];
+    let mut view = build_view(&states, None, Language::English);
+    view.usual_names = vec!["dock #1".to_owned(), "dock #2".to_owned()];
+    view.arrange_icons(&["dock #1".to_owned()].into(), true, Language::English);
+    let badges: Vec<Badge> = view.icons().iter().map(|icon| icon.badge).collect();
+    assert_eq!(badges, [Badge::Fresh(20)]);
 }

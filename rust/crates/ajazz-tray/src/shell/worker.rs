@@ -174,12 +174,16 @@ impl Worker {
         let shown = (&mut self.names, bluetooth.as_slice());
         let (mut view, notices) = read_view(&mut self.service, &mut self.hid, shown, moment);
         let devices = self.service.states().into_iter().chain(bluetooth);
-        view.own_lines = devices
-            .filter_map(|(device, _)| self.names.line(&device))
+        view.usual_names = devices.map(|(device, _)| device).collect();
+        let usual_names = view.usual_names.iter();
+        view.own_lines = usual_names
+            .filter_map(|device| self.names.line(device))
             .collect();
-        let off_icon = self.names.off_icon().iter();
-        let left_out: Vec<String> = off_icon.map(|name| self.names.shown(name)).collect();
-        view.arrange_icons(&left_out, settings.device_icons, language_of(settings));
+        view.arrange_icons(
+            self.names.off_icon(),
+            settings.device_icons,
+            language_of(settings),
+        );
         (view, notices)
     }
 

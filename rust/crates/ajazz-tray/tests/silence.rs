@@ -41,6 +41,7 @@ fn a_number_is_not_shown_as_current_during_the_silence() {
         let last = View {
             badge: before,
             devices: Vec::new(),
+            usual_names: Vec::new(),
             own_lines: Vec::new(),
             more_icons: Vec::new(),
             lines: vec!["dock #1: 57%".to_owned()],
@@ -57,6 +58,7 @@ fn the_explanation_fits_the_tooltip_in_every_language() {
     let last = View {
         badge: Badge::Unknown,
         devices: Vec::new(),
+        usual_names: Vec::new(),
         own_lines: Vec::new(),
         more_icons: Vec::new(),
         lines: Vec::new(),
