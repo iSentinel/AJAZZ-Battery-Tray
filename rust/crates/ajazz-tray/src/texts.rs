@@ -176,6 +176,10 @@ pub enum Text {
     ScreenAlways,
     /// Menu switch of one notification level; has `{percent}`.
     NotifyBelow,
+    /// Menu switch: notification when a receiver is unplugged.
+    NotifyUnplugged,
+    /// Menu switch: write the battery history files.
+    KeepHistory,
     /// Menu choice of the interval; has `{seconds}`.
     ReadEvery,
     /// Menu switch for starting together with Windows.
@@ -285,6 +289,8 @@ impl Text {
         Text::ScreenLow,
         Text::ScreenAlways,
         Text::NotifyBelow,
+        Text::NotifyUnplugged,
+        Text::KeepHistory,
         Text::ReadEvery,
         Text::StartWithWindows,
         Text::StartAtSignIn,
@@ -576,9 +582,20 @@ fn update_texts(text: Text) -> Translations {
     }
 }
 
-/// Texts of the battery chart. Other texts give empty strings here.
+/// Texts of the battery history, its chart and the switch for unplugged
+/// receivers. Other texts give empty strings here.
 fn chart_texts(text: Text) -> Translations {
     match text {
+        Text::NotifyUnplugged => (
+            "Notify when a receiver is unplugged",
+            "Уведомлять об отключении приёмника",
+            "Сповіщати про відключення приймача",
+        ),
+        Text::KeepHistory => (
+            "Keep battery history",
+            "Записывать историю заряда",
+            "Записувати історію заряду",
+        ),
         Text::ShowChart => (
             "Show battery chart",
             "Показать график заряда",

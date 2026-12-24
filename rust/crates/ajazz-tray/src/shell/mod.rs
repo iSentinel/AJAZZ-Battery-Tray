@@ -462,10 +462,10 @@ impl Shell {
             Some(Choice::SaveCopy) => return save_copy(chosen),
             Some(Choice::RestoreCopy) => return self.restore_copy(),
             Some(Choice::CheckUpdates) => return self.check_updates(true),
-            Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
-            Some(Choice::ToggleDailyUpdates) => chosen.daily_updates = !chosen.daily_updates,
-            Some(Choice::ToggleBluetooth) => chosen.bluetooth = !chosen.bluetooth,
-            Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
+            Some(Choice::Toggle(switch)) => {
+                let state = switch(&mut chosen);
+                *state = !*state;
+            }
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
             Some(Choice::Screen(mode)) => chosen.dock_screen = mode,
             Some(Choice::Color(color)) => chosen.icon_color = color,

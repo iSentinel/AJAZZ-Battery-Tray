@@ -18,7 +18,7 @@ use ajazz_tray::local_api::{Publisher, Source};
 use ajazz_tray::local_server::Store;
 use ajazz_tray::names::{prepare_file, Names};
 use ajazz_tray::notice::{
-    chart_failed, clock_result, names_failed, notice_for, report_result, Notice,
+    chart_failed, clock_result, is_wanted, names_failed, notice_for, report_result, Notice,
 };
 use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
@@ -30,12 +30,17 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::event_loop::EventLoopProxy;
 
-/// The pop-ups for everything one poll changed.
-fn notices(updates: &[DeviceUpdate], names: &Names, language: Language) -> Vec<Notice> {
+/// The pop-ups for everything one poll changed, without those the user
+/// turned off.
+fn notices(updates: &[DeviceUpdate], names: &Names, settings: Settings) -> Vec<Notice> {
     let mut found = Vec::new();
+    let language = language_of(settings);
     for update in updates {
         let name = names.shown(&update.name);
-        let events = update.events.iter();
+        let events = update
+            .events
+            .iter()
+            .filter(|event| is_wanted(**event, settings));
         found.extend(events.filter_map(|event| notice_for(&name, *event, language)));
     }
     found
@@ -74,8 +79,9 @@ fn read_view(
     service: &mut Service,
     hid: &mut Option<SystemHid>,
     (names, bluetooth): (&Names, &[Line]),
-    (language, now): (Language, Duration),
+    (settings, now): (Settings, Duration),
 ) -> (View, Vec<Notice>) {
+    let language = language_of(settings);
     let problem = |service: &Service, detail: &str| {
         let view = build_view(
             &named_states(service, names, bluetooth),
@@ -96,7 +102,7 @@ fn read_view(
     match service.poll_at(backend, &std::thread::sleep, now) {
         Ok(updates) => {
             let view = build_view(&named_states(service, names, bluetooth), None, language);
-            (view, notices(&updates, names, language))
+            (view, notices(&updates, names, settings))
         }
         Err(error) => problem(service, &error.to_string()),
     }
@@ -141,7 +147,7 @@ impl Worker {
         };
         let own_intervals = self.names.intervals().iter().map(seconds).collect();
         self.service.set_device_intervals(own_intervals);
-        let moment = (language_of(settings), self.started.elapsed());
+        let moment = (settings, self.started.elapsed());
         let bluetooth = bluetooth_lines(settings);
         let shown = (&self.names, bluetooth.as_slice());
         read_view(&mut self.service, &mut self.hid, shown, moment)
@@ -335,7 +341,9 @@ impl Worker {
         self.publish();
         self.update_screens(wake.settings);
         let language = language_of(wake.settings);
-        view.lines.extend(self.record_history(language));
+        if wake.settings.history {
+            view.lines.extend(self.record_history(language));
+        }
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
         if wake.save_report {
             notices.push(self.save_report(wake.settings));

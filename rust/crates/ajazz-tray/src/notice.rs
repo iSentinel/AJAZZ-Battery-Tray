@@ -97,6 +97,12 @@ fn plain(language: Language, body: Text) -> Notice {
     }
 }
 
+/// Whether the user wants a pop-up for `event` at all. The low battery
+/// levels are not checked here: a level that is off raises no event.
+pub fn is_wanted(event: Event, settings: Settings) -> bool {
+    settings.unplug_alert || event != Event::ReceiverDisconnected
+}
+
 /// The result of "check for a new version".
 pub fn update_result(outcome: &Outcome, language: Language) -> Notice {
     match outcome {
