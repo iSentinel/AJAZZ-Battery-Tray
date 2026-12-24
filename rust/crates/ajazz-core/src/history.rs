@@ -196,7 +196,7 @@ pub fn parse_row(row: &str) -> Option<Sample> {
 
 /// Two measurements further apart than this many seconds (15 minutes)
 /// do not belong to the same stretch of use.
-const MAX_GAP_SECONDS: u64 = 15 * 60;
+pub const MAX_GAP_SECONDS: u64 = 15 * 60;
 /// A stretch shorter than this many seconds (30 minutes) says too
 /// little about how fast the battery goes down.
 const MIN_SPAN_SECONDS: u64 = 30 * 60;
