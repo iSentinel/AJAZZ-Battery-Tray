@@ -177,6 +177,13 @@ impl Worker {
         view.names = devices
             .map(|(device, _)| (device.clone(), self.names.own(&device).to_owned()))
             .collect();
+        let off_icon = self.names.off_icon();
+        view.off_icon = off_icon.iter().cloned().collect();
+        if !off_icon.is_empty() {
+            let left_out: Vec<String> =
+                off_icon.iter().map(|name| self.names.shown(name)).collect();
+            view.leave_off_icon(&left_out, language_of(settings));
+        }
         (view, notices)
     }
 

@@ -240,8 +240,10 @@ pub enum Text {
     IntervalTitle,
     /// Window heading: which devices to read.
     DevicesTitle,
-    /// Window heading: own names of the devices.
-    NamesTitle,
+    /// Window heading: choices for one device each.
+    EachDeviceTitle,
+    /// Whether the tray icon shows this device.
+    OnIcon,
     /// Shown in an empty field for a device name.
     NameHint,
     /// Window heading: general choices.
@@ -353,7 +355,8 @@ impl Text {
         Text::PageProgram,
         Text::IntervalTitle,
         Text::DevicesTitle,
-        Text::NamesTitle,
+        Text::EachDeviceTitle,
+        Text::OnIcon,
         Text::NameHint,
         Text::GeneralTitle,
         Text::UpdatesTitle,
@@ -857,7 +860,12 @@ fn window_texts(text: Text) -> Translations {
             "Як часто опитувати",
         ),
         Text::DevicesTitle => ("Devices", "Устройства", "Пристрої"),
-        Text::NamesTitle => ("Own names", "Свои имена", "Власні імена"),
+        Text::EachDeviceTitle => ("Each device", "Каждое устройство", "Кожен пристрій"),
+        Text::OnIcon => (
+            "Show on the tray icon",
+            "Показывать на значке",
+            "Показувати на значку",
+        ),
         Text::NameHint => (
             "type a name, then Enter",
             "введите имя и нажмите Enter",

@@ -28,6 +28,8 @@ pub struct View {
     /// Every device with the name the user gave it (may be empty), so
     /// the window can change the names.
     pub names: Vec<(String, String)>,
+    /// The usual names of the devices the icon leaves out.
+    pub off_icon: Vec<String>,
     /// One line per device, then notes such as a problem, for the menu.
     pub lines: Vec<String>,
     /// Text shown when the pointer rests on the icon.
@@ -39,6 +41,18 @@ impl View {
     pub fn notes(&self) -> &[String] {
         self.lines.get(self.devices.len()..).unwrap_or_default()
     }
+
+    /// Leave the devices `left_out`, named as in `devices`, out of the
+    /// number on the icon and its tooltip. They stay in the lines.
+    pub fn leave_off_icon(&mut self, left_out: &[String], language: Language) {
+        let mut states = self.devices.clone();
+        states.retain(|(name, _)| !left_out.contains(name));
+        self.badge = pick_badge(&states);
+        let of_devices = self.devices.iter().zip(&self.lines);
+        let kept = of_devices.filter(|((name, _), _)| !left_out.contains(name));
+        let lines = kept.map(|(_, line)| line).chain(self.notes());
+        self.tooltip = tooltip(lines.map(String::as_str), language);
+    }
 }
 
 /// The state of a device in words, such as `73%`.
@@ -49,6 +63,14 @@ pub fn describe_state(state: BatteryState, language: Language) -> String {
         BatteryState::Unknown => text(language, Text::NoValueYet).to_owned(),
         BatteryState::Disconnected => text(language, Text::Unplugged).to_owned(),
     }
+}
+
+/// The text next to the icon: the program's name, then `lines`, cut to
+/// the length Windows can show.
+fn tooltip<'a>(lines: impl Iterator<Item = &'a str>, language: Language) -> String {
+    let title = std::iter::once(text(language, Text::Title));
+    let full: Vec<&str> = title.chain(lines).collect();
+    full.join("\n").chars().take(TOOLTIP_LIMIT).collect()
 }
 
 /// Pick the badge: the lowest fresh value, else the lowest cached one.
@@ -89,13 +111,12 @@ pub fn build_view(
     if let Some(problem) = problem {
         lines.push(format!("{}: {problem}", text(language, Text::Problem)));
     }
-    let title = text(language, Text::Title);
-    let full = format!("{title}\n{}", lines.join("\n"));
-    let tooltip = full.chars().take(TOOLTIP_LIMIT).collect();
+    let tooltip = tooltip(lines.iter().map(String::as_str), language);
     View {
         badge: pick_badge(states),
         devices: states.to_vec(),
         names: Vec::new(),
+        off_icon: Vec::new(),
         lines,
         tooltip,
     }

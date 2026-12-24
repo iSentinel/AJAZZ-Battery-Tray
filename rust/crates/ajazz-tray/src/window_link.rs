@@ -14,6 +14,7 @@
 //! api=false
 //! device=fresh 73|2.4 GHz dock 3151:5007 #1
 //! name=2.4 GHz dock 3151:5007 #1|Desk mouse
+//! off_icon=AULA L99 dongle 05AC:024F #1
 //! note=Dock clock 12:30: ...
 //! ```
 
@@ -39,6 +40,8 @@ pub struct Snapshot {
     pub devices: Vec<(String, BatteryState)>,
     /// The usual name of every device with the name the user gave it.
     pub names: Vec<(String, String)>,
+    /// The usual names of the devices the tray icon leaves out.
+    pub off_icon: Vec<String>,
     /// Lines that are not about one device's charge.
     pub notes: Vec<String>,
 }
@@ -50,6 +53,15 @@ fn one_line(value: &str) -> String {
 
 /// Start of the line with which the window gives a device a new name.
 pub const RENAME_PREFIX: &str = "rename-";
+
+/// Start of the line that shows a device on the tray icon or leaves it
+/// out; the usual name of the device follows.
+pub const ON_ICON_PREFIX: &str = "on-icon-";
+
+/// The line that asks the tray to change that for `device`.
+pub fn on_icon_line(device: &str) -> String {
+    format!("{ON_ICON_PREFIX}{}", one_line(device))
+}
 
 /// A device and its own name as one text. An own name never holds `|`,
 /// so the last `|` is always the one between the two.
@@ -98,6 +110,7 @@ impl Snapshot {
             api,
             devices: view.devices.clone(),
             names: view.names.clone(),
+            off_icon: view.off_icon.clone(),
             notes: view.notes().to_vec(),
         }
     }
@@ -114,6 +127,9 @@ impl Snapshot {
         }
         for (device, name) in &self.names {
             block += &format!("name={}\n", device_and_name(device, name));
+        }
+        for device in &self.off_icon {
+            block += &format!("off_icon={}\n", one_line(device));
         }
         for note in &self.notes {
             block += &format!("note={}\n", one_line(note));
@@ -132,6 +148,7 @@ impl Snapshot {
                 "startup" => found.startup = Some(value == "true"),
                 "api" => found.api = value == "true",
                 "name" => found.names.extend(split_name(value)),
+                "off_icon" => found.off_icon.push(value.to_owned()),
                 "note" => found.notes.push(value.to_owned()),
                 "device" => {
                     let (state, device) = value.split_once('|').unwrap_or(("", value));

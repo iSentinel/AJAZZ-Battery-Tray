@@ -1,7 +1,8 @@
 //! Tests for the user's own device names.
 
 use ajazz_tray::names::{
-    cleaned, prepare_file, rename, with_missing_devices, with_name, Names, HEADER, MAX_LENGTH,
+    cleaned, prepare_file, rename, toggle_icon, with_icon, with_missing_devices, with_name, Names,
+    HEADER, MAX_LENGTH,
 };
 
 const DOCK: &str = "2.4 GHz dock 3151:5007 #1";
@@ -206,4 +207,31 @@ fn a_model_is_not_taken_for_an_own_name() {
     let mut names = Names::default();
     names.add_models([(DOCK.to_owned(), "AJAZZ AJ159 APEX".to_owned())].into());
     assert_eq!(names.own(DOCK), "");
+}
+
+#[test]
+fn a_device_is_left_off_the_icon_and_comes_back() {
+    let text = "# notes\nA=icon=off | alerts=25\nB=other\n";
+    assert!(Names::parse(text).off_icon().is_empty());
+    let off = with_icon(text, "A", false);
+    assert_eq!(off, "# notes\nA=icon=off | alerts=25 | icon=off\nB=other\n");
+    let names = Names::parse(&off);
+    assert!(names.off_icon().iter().eq(["A"]));
+    assert_eq!(names.alerts(), Names::parse(text).alerts());
+    // Giving a name keeps the choice; showing the device removes it.
+    let renamed = with_name(&off, "A", "new");
+    assert!(Names::parse(&renamed).off_icon().contains("A"));
+    assert_eq!(with_icon(&off, "A", true), text);
+}
+
+#[test]
+fn the_icon_choice_is_switched_in_the_file() {
+    let folder = std::env::temp_dir().join(format!("ajazz-icon-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let path = folder.join("device-names.txt");
+    toggle_icon(&path, DOCK).unwrap();
+    assert!(Names::load(&path).off_icon().contains(DOCK));
+    toggle_icon(&path, DOCK).unwrap();
+    assert!(Names::load(&path).off_icon().is_empty());
+    std::fs::remove_dir_all(folder).unwrap();
 }

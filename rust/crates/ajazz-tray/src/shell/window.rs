@@ -10,7 +10,7 @@ use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
 use ajazz_tray::names::{cleaned, MAX_LENGTH};
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{describe_state, Badge};
-use ajazz_tray::window_link::{rename_line, Snapshot, TO_FRONT};
+use ajazz_tray::window_link::{on_icon_line, rename_line, Snapshot, TO_FRONT};
 use eframe::egui;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
@@ -142,39 +142,53 @@ impl Window {
         ui.add_space(GAP / 2.0);
     }
 
-    /// Draw one field per device for its own name. A name is sent when
-    /// the field is left, for example with Enter.
-    fn draw_names(&mut self, ui: &mut egui::Ui, now: &Snapshot, language: Language) {
+    /// Draw the choices that belong to one device each.
+    fn draw_each_device(&mut self, ui: &mut egui::Ui, now: &Snapshot, language: Language) {
         if now.names.is_empty() {
             return;
         }
-        draw_title(ui, text(language, Text::NamesTitle));
+        draw_title(ui, text(language, Text::EachDeviceTitle));
         for (device, own) in &now.names {
-            if self
-                .typed
-                .get(device)
-                .is_some_and(|typed| typed.name == *own)
-            {
-                self.typed.remove(device);
-            }
-            let typed = self.typed.get(device);
-            let mut name = typed.map_or(own, |typed| &typed.name).clone();
             ui.label(device);
-            let field = egui::TextEdit::singleline(&mut name)
-                .id_salt(device)
-                .char_limit(MAX_LENGTH)
-                .hint_text(text(language, Text::NameHint));
-            let field = ui.add(field);
-            if field.changed() {
-                let typed = TypedName { name, sent: false };
-                self.typed.insert(device.clone(), typed);
+            self.draw_name(ui, (device, own), language);
+            // Like the other switches: the mark changes when the tray
+            // sends the new state.
+            let mut on = !now.off_icon.contains(device);
+            let on_icon = ui.checkbox(&mut on, text(language, Text::OnIcon));
+            if on_icon.clicked() {
+                send_line(&on_icon_line(device));
             }
-            let typed = self.typed.get_mut(device).filter(|typed| !typed.sent);
-            if let Some(typed) = typed.filter(|_| field.lost_focus()) {
-                typed.name = cleaned(&typed.name);
-                typed.sent = true;
-                send_line(&rename_line(device, &typed.name));
-            }
+            ui.add_space(GAP);
+        }
+    }
+
+    /// Draw the field for the own name of a device. The name is sent
+    /// when the field is left, for example with Enter.
+    fn draw_name(&mut self, ui: &mut egui::Ui, named: (&String, &String), language: Language) {
+        let (device, own) = named;
+        if self
+            .typed
+            .get(device)
+            .is_some_and(|typed| typed.name == *own)
+        {
+            self.typed.remove(device);
+        }
+        let typed = self.typed.get(device);
+        let mut name = typed.map_or(own, |typed| &typed.name).clone();
+        let field = egui::TextEdit::singleline(&mut name)
+            .id_salt(device)
+            .char_limit(MAX_LENGTH)
+            .hint_text(text(language, Text::NameHint));
+        let field = ui.add(field);
+        if field.changed() {
+            let typed = TypedName { name, sent: false };
+            self.typed.insert(device.clone(), typed);
+        }
+        let typed = self.typed.get_mut(device).filter(|typed| !typed.sent);
+        if let Some(typed) = typed.filter(|_| field.lost_focus()) {
+            typed.name = cleaned(&typed.name);
+            typed.sent = true;
+            send_line(&rename_line(device, &typed.name));
         }
     }
 
@@ -191,7 +205,7 @@ impl Window {
             clicked = draw_row(ui, row).or(clicked);
         }
         if self.page == Page::Battery {
-            self.draw_names(ui, now, language);
+            self.draw_each_device(ui, now, language);
         }
         if self.page == Page::Program {
             ui.add_space(GAP);

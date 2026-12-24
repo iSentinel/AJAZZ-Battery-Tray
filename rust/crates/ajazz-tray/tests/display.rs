@@ -321,3 +321,26 @@ fn the_icon_color_is_saved_and_a_wrong_name_means_green() {
         assert_eq!(Settings::parse(&settings.to_text()), settings);
     }
 }
+
+#[test]
+fn a_device_left_off_the_icon_stays_in_the_list() {
+    let states = [
+        ("mouse".to_owned(), BatteryState::Fresh { percent: 70 }),
+        ("keyboard".to_owned(), BatteryState::Fresh { percent: 20 }),
+    ];
+    let mut view = build_view(&states, Some("busy"), Language::English);
+    let lines = view.lines.clone();
+    view.leave_off_icon(&["keyboard".to_owned()], Language::English);
+    assert_eq!(view.badge, Badge::Fresh(70));
+    assert!(view.tooltip.contains("mouse") && view.tooltip.contains("busy"));
+    assert!(!view.tooltip.contains("keyboard"));
+    assert_eq!((view.devices.len(), view.lines), (2, lines));
+}
+
+#[test]
+fn an_icon_without_devices_shows_no_number() {
+    let states = [("mouse".to_owned(), BatteryState::Fresh { percent: 70 })];
+    let mut view = build_view(&states, None, Language::English);
+    view.leave_off_icon(&["mouse".to_owned()], Language::English);
+    assert_eq!(view.badge, Badge::Unknown);
+}

@@ -42,6 +42,7 @@ fn a_number_is_not_shown_as_current_during_the_silence() {
             badge: before,
             devices: Vec::new(),
             names: Vec::new(),
+            off_icon: Vec::new(),
             lines: vec!["dock #1: 57%".to_owned()],
             tooltip: "57%".to_owned(),
         };
@@ -57,6 +58,7 @@ fn the_explanation_fits_the_tooltip_in_every_language() {
         badge: Badge::Unknown,
         devices: Vec::new(),
         names: Vec::new(),
+        off_icon: Vec::new(),
         lines: Vec::new(),
         tooltip: String::new(),
     };

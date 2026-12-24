@@ -29,6 +29,7 @@ fn everything_the_window_shows_arrives_unchanged() {
         ..Settings::default()
     };
     let mut view = build_view(&devices(), Some("busy"), Language::English);
+    view.off_icon = vec!["c".into()];
     view.names = vec![("a | b #1".into(), "Стол".into()), ("c".into(), "".into())];
     for startup in [None, Some(false), Some(true)] {
         let sent = Snapshot::new(&view, settings, startup, true);

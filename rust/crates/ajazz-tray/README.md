@@ -120,7 +120,7 @@ and not tried on a real desktop yet. Please report what you see.
   another mouse with the same dock, the new model shows after the next
   time the mouse slept or the dock was unplugged. Not tried with a real dock in this program yet; the
   Windows app asks the same question.
-- Lets you give devices your own names: type one under "Own names" on
+- Lets you give devices your own names: type one under "Each device" on
   the page "Battery" of the window and press Enter; an empty field
   brings the usual name back. "Edit names, levels and intervals as a
   text file" opens the text file `device-names.txt` (next to the settings
@@ -140,7 +140,10 @@ and not tried on a real desktop yet. Please report what you see.
   in seconds (15 to 3600): it is then read at most that often, while
   the others follow the window. Between its readings the device keeps
   its value in the menu, nothing is written to its history, and the
-  local API reports the value as last known. A name itself cannot
+  local API reports the value as last known. `| icon=off`, or the
+  switch "Show on the tray icon" under "Each device", leaves a device
+  out of the number on the icon and its tooltip; it is still read,
+  listed and watched for a low battery. A name itself cannot
   contain the sign `|`. A name
   belongs to a place in the list (`#1`, `#2`), not to one piece of
   hardware: with two receivers of the same kind the names, and the
