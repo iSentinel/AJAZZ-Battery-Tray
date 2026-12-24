@@ -1,7 +1,7 @@
 //! HID access for the AJAZZ APEX dock (and, in [`aula_l99`], the AULA
 //! L99 keyboard dongle).
 //!
-//! This crate is the only place that touches hardware. It can do three
+//! This crate is the only place that touches hardware. It can do these
 //! things:
 //!
 //! 1. list HID interfaces (vendor and product ID, usage, product name);
@@ -12,7 +12,9 @@
 //!    well-formed clock message;
 //! 4. when the user turns it on, show the mouse charge on the dock
 //!    screen ([`dock_screen`]), again through a separate device that
-//!    passes on only the screen messages.
+//!    passes on only the screen messages;
+//! 5. ask the mouse behind a dock for its model name ([`mouse_model`]),
+//!    through one more separate device for this question alone.
 //!
 //! Every outgoing report is checked with
 //! [`ajazz_protocol::apex_request::is_approved_request`] twice: in
@@ -35,6 +37,7 @@ pub mod aula_l99;
 pub mod catalogue;
 pub mod dock_clock;
 pub mod dock_screen;
+pub mod mouse_model;
 pub mod system;
 
 use ajazz_protocol::apex_request::{battery_request, frame_reply, is_approved_request};
@@ -233,6 +236,14 @@ pub trait HidBackend {
         let _ = position;
         Err(HidError::System(
             "the dock screen is not available here".into(),
+        ))
+    }
+    /// Open the dock at `position` for the question about the mouse
+    /// model only (see [`mouse_model`]).
+    fn open_model(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        let _ = position;
+        Err(HidError::System(
+            "the mouse model is not available here".into(),
         ))
     }
 }
