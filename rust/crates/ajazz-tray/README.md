@@ -64,6 +64,10 @@ and not tried on a real desktop yet. Please report what you see.
   the one of the Windows app (`utc_timestamp,percent,state`); a line
   is added when the value changes or five minutes pass, and lines
   older than 30 days are removed. Delete the folder to start over.
+  After at least 30 minutes of measurements in a row that lost 3
+  percent or more, the menu also says about how many hours are left
+  at that rate. This is what was seen lately, not a statement about
+  the health of the battery.
 - "Save diagnostic report" in the menu writes a report for support and
   opens it in Notepad (macOS: the default text editor). It lists every
   AJAZZ interface with its USB revision, the battery replies of

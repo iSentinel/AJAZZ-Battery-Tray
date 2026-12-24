@@ -108,6 +108,7 @@ from `linux/README.md`, or run with `sudo` for a one-off test).
 | `ajazz watch [--interval SECONDS] [--count N]` | Read the battery again and again and print only changes: new level, "last known" value while the mouse sleeps, receiver unplugged (after two readings in a row), low battery below 50, 25 and 10 %. `--interval` is 15, 30 (default), 60 or 120 seconds. `--count` stops after N readings; without it, stop with Ctrl+C. Always exits with 0 when it stops by `--count`. |
 | `ajazz decode --device <DEVICE> <HEX BYTES...>` | Decode one saved reply, e.g. `05 00 00 49`. Spaces between bytes are optional. |
 | `ajazz replay --device <DEVICE> <FILE \| ->` | Decode one reply per line from a file, or from standard input with `-`. Empty lines and lines starting with `#` are skipped. |
+| `ajazz history <FILE>` | Sum up a battery history file written by the tray (folder `history` next to its settings file): number of lines, first and last time, last state and how fast the charge went down lately (percent per hour and hours left). There is an estimate only for at least 30 minutes of measurements in a row that lost 3 percent or more. Reads the file only. |
 | `ajazz --help`, `ajazz --version` | Show help or version. |
 
 Devices for `decode` and `replay`: `apex` (AJAZZ APEX receiver) and

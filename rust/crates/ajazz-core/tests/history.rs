@@ -1,7 +1,8 @@
 //! Tests for the battery history rules and its file format.
 
 use ajazz_core::history::{
-    format_row, parse_row, retain, should_record, Reading, Sample, HEADER, KEEP_ROWS, KEEP_SECONDS,
+    estimate_drain, format_row, parse_row, retain, should_record, Reading, Sample, HEADER,
+    KEEP_ROWS, KEEP_SECONDS,
 };
 use ajazz_core::monitor::BatteryState;
 
@@ -121,4 +122,56 @@ fn only_a_fresh_value_is_stored_as_a_number() {
         Reading::of(BatteryState::Disconnected),
         Reading::Disconnected
     );
+}
+
+/// Measurements ten minutes apart, starting at `MOMENT`.
+fn every_ten_minutes(percents: &[u8]) -> Vec<Sample> {
+    let numbered = percents.iter().enumerate();
+    numbered
+        .map(|(step, percent)| sample(MOMENT + step as u64 * 600, Reading::Online(*percent)))
+        .collect()
+}
+
+#[test]
+fn the_drain_is_read_from_the_latest_unbroken_stretch() {
+    // 60 % to 54 % in one hour: 6 % per hour, 9 hours left.
+    let samples = every_ten_minutes(&[60, 59, 58, 57, 56, 55, 54]);
+    let now = MOMENT + 3600 + 60;
+    let drain = estimate_drain(&samples, now).unwrap();
+    assert!((drain.percent_per_hour - 6.0).abs() < 1e-9);
+    assert!((drain.hours_left - 9.0).abs() < 1e-9);
+    assert_eq!((drain.span_seconds, drain.observations), (3600, 7));
+
+    // Charging in between: only the part after it counts.
+    let samples = every_ten_minutes(&[30, 20, 90, 88, 86, 84, 82]);
+    let drain = estimate_drain(&samples, now).unwrap();
+    assert_eq!((drain.span_seconds, drain.observations), (2400, 5));
+    assert!((drain.percent_per_hour - 12.0).abs() < 1e-9);
+}
+
+#[test]
+fn there_is_no_estimate_without_enough_to_go_by() {
+    let now = MOMENT + 3600;
+    assert_eq!(estimate_drain(&[], now), None);
+    // Too short, too few, too small a drop.
+    assert_eq!(estimate_drain(&every_ten_minutes(&[60, 55, 50]), now), None);
+    assert_eq!(
+        estimate_drain(&every_ten_minutes(&[60, 59, 59, 58, 58]), now),
+        None
+    );
+    // The latest line is too old, or lies in the future.
+    let samples = every_ten_minutes(&[60, 59, 58, 57, 56, 55, 54]);
+    assert_eq!(estimate_drain(&samples, MOMENT + 3600 + 16 * 60), None);
+    assert_eq!(estimate_drain(&samples, MOMENT), None);
+    // The latest line is not a measurement.
+    let mut asleep = samples.clone();
+    asleep.push(sample(MOMENT + 3700, Reading::Unavailable));
+    assert_eq!(estimate_drain(&asleep, MOMENT + 3700), None);
+    // A break of more than 15 minutes cuts the stretch.
+    let mut broken = every_ten_minutes(&[60, 59, 58, 57]);
+    broken.extend([
+        sample(MOMENT + 3000, Reading::Online(56)),
+        sample(MOMENT + 3600, Reading::Online(55)),
+    ]);
+    assert_eq!(estimate_drain(&broken, MOMENT + 3600), None);
 }
