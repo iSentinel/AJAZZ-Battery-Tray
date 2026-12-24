@@ -1,6 +1,6 @@
 using AjazzBatteryTray;
 
-// Dependency-free tests run on Windows, macOS or Linux with .NET 8.
+// Dependency-free tests run on Windows, macOS or Linux with .NET 11.
 int passed = 0;
 int failed = 0;
 

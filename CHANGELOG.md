@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Windows app: .NET 11
+- The Windows tray app, its tests and the Home Assistant preview now build
+  with .NET 11. Microsoft ended support for .NET 8 on 10 November 2026.
+  Nothing changes for users: the runtime is still inside the program.
+
 ## Unreleased — Rust tray: panel on the dock screen
 - New choice under "Charge on the dock screen": **Always, with date, CPU
   and RAM**. It shows the charge in large digits with a bar, the date, the
