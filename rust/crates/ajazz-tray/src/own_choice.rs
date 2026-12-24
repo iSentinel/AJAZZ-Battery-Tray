@@ -13,10 +13,11 @@
 //! A word without `=` means: like the other devices.
 
 use crate::names::{
-    change_file, cleaned, own_alerts, own_interval, turns_icon_off, with_changed_line,
+    change_file, cleaned, fits_file, own_alerts, own_interval, turns_icon_off, with_changed_line,
 };
 use crate::settings::alerts_text;
 use ajazz_core::alerts::Thresholds;
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// Start of the line with which the window sends a choice.
@@ -111,7 +112,12 @@ pub fn with_choice(text: &str, device: &str, choice: &OwnChoice) -> String {
     with_changed_line(text, device, |value| choice.put_into(value))
 }
 
-/// Make `choice` for `device` in the names file at `path`.
+/// Make `choice` for `device` in the names file at `path`. It is an
+/// error when the file cannot hold a device of this name; the file then
+/// stays as it is.
 pub fn save_choice(path: &Path, device: &str, choice: &OwnChoice) -> std::io::Result<()> {
+    if !fits_file(device) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
     change_file(path, |text| Some(with_choice(text, device, choice)))
 }

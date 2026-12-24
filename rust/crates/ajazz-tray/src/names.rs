@@ -124,6 +124,14 @@ pub fn split_line(line: &str) -> Option<(&str, &str)> {
     Some((device.trim(), value))
 }
 
+/// Whether the file can hold a line for a device of this name: reading
+/// the line must give the same name again. A Bluetooth name with `=` or
+/// with spaces around it, for example, does not fit.
+pub(crate) fn fits_file(device: &str) -> bool {
+    let line = format!("{device}=");
+    split_line(&line) == Some((device, "")) && !device.contains(char::is_control)
+}
+
 impl Names {
     /// Read the names from the text of a names file.
     ///
@@ -178,10 +186,10 @@ impl Names {
     /// The line of the names file with everything chosen for `device`,
     /// or `None` when the file cannot hold a device of this name.
     pub fn line(&self, device: &str) -> Option<String> {
-        let mut line = format!("{device}=");
-        if split_line(&line) != Some((device, "")) || device.contains(char::is_control) {
+        if !fits_file(device) {
             return None;
         }
+        let mut line = format!("{device}=");
         line += self.own(device);
         if let Some(levels) = self.alerts.get(device) {
             line += &format!(" | alerts={}", alerts_text(*levels));
