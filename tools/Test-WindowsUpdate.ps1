@@ -42,8 +42,11 @@
     Setup built from OldExe. Omit together with NewSetup to skip the setup part.
 .PARAMETER NewSetup
     Setup built from NewExe.
-.PARAMETER SetupOnly
-    Run only the setup part. Needs OldSetup and NewSetup.
+.PARAMETER SetupStep
+    Run only one step of the setup part: Upgrade, Blocked or Uninstall, in
+    this order; each needs the one before. Needs OldSetup and NewSetup. CI
+    runs them one by one: when a machine is lost, its log is lost too, and
+    only the name of the running step tells where it happened.
 
 .EXAMPLE
     ./tools/Test-WindowsUpdate.ps1 -OldExe dist/old/AJAZZBatteryTray.exe `
@@ -56,13 +59,15 @@ param(
     [Parameter(Mandatory)] [string] $NewExe,
     [string] $OldSetup,
     [string] $NewSetup,
-    [switch] $SetupOnly
+    [ValidateSet('Upgrade', 'Blocked', 'Uninstall')] [string] $SetupStep
 )
 $ErrorActionPreference = 'Stop'
-if ($SetupOnly -and -not ($OldSetup -and $NewSetup)) {
-    throw '-SetupOnly needs -OldSetup and -NewSetup'
+if ($SetupStep -and -not ($OldSetup -and $NewSetup)) {
+    throw '-SetupStep needs -OldSetup and -NewSetup'
 }
 $Name = 'AJAZZBatteryTray'
+$Installed = Join-Path $env:ProgramFiles "AJAZZ Battery Tray\$Name.exe"
+$Silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
 # The helper replaces the EXE once the old copy has closed, and the new copy
 # confirms its start after 10 more seconds; wait a little longer.
 $ConfirmWaitSeconds = 25
@@ -254,37 +259,40 @@ function Test-PortableInterruptedCopy {
 }
 
 function Test-SetupUpgrade {
-    $installed = Join-Path $env:ProgramFiles "AJAZZ Battery Tray\$Name.exe"
-    $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
-    Assert-True ((Invoke-Program $OldSetup $silent) -eq 0) 'old setup installed'
-    Assert-True ((Get-ProductVersion $installed) -eq (Get-ProductVersion $OldExe)) 'old version in Program Files'
-    Start-Process $installed | Out-Null
+    Assert-True ((Invoke-Program $OldSetup $Silent) -eq 0) 'old setup installed'
+    Assert-True ((Get-ProductVersion $Installed) -eq (Get-ProductVersion $OldExe)) 'old version in Program Files'
+    Start-Process $Installed | Out-Null
     Start-Sleep -Seconds 3
     # Same command line as the tray; the tray quits right after starting setup.
-    $setup = Start-Process $NewSetup -ArgumentList ($silent + @('/CLOSEAPPLICATIONS', '/relaunch=1')) -PassThru
-    Get-TrayProcesses $installed | Stop-Process -Force
+    $setup = Start-Process $NewSetup -ArgumentList ($Silent + @('/CLOSEAPPLICATIONS', '/relaunch=1')) -PassThru
+    Get-TrayProcesses $Installed | Stop-Process -Force
     if (-not $setup.WaitForExit(300000)) { throw 'New setup did not finish' }
     Assert-True ($setup.ExitCode -eq 0) 'new setup upgraded the old version'
     Start-Sleep -Seconds $ConfirmWaitSeconds
-    Assert-True ((Get-TrayProcesses $installed).Count -eq 1) 'upgraded tray started again and keeps running'
-    Assert-True ((Get-ProductVersion $installed) -eq (Get-ProductVersion $NewExe)) 'Program Files has the new version'
-    Test-SetupBlocked $installed $silent
+    Assert-True ((Get-TrayProcesses $Installed).Count -eq 1) 'upgraded tray started again and keeps running'
+    Assert-True ((Get-ProductVersion $Installed) -eq (Get-ProductVersion $NewExe)) 'Program Files has the new version'
     Stop-AllTrays
-    $uninstaller = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray\unins000.exe'
-    Assert-True ((Invoke-Program $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES')) -eq 0) 'uninstall succeeded'
-    Assert-True (-not (Test-Path $installed)) 'program removed by uninstall'
 }
 
-function Test-SetupBlocked([string] $Installed, [string[]] $Silent) {
+function Test-SetupUninstall {
+    $uninstaller = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray\unins000.exe'
+    Assert-True ((Invoke-Program $uninstaller @('/VERYSILENT', '/SUPPRESSMSGBOXES')) -eq 0) 'uninstall succeeded'
+    Assert-True (-not (Test-Path $Installed)) 'program removed by uninstall'
+}
+
+function Test-SetupBlocked {
     # The running tray keeps its EXE locked; setup must give up and roll back.
+    Start-Process $Installed | Out-Null
+    Start-Sleep -Seconds 3
     $code = Invoke-Program $OldSetup ($Silent + @('/NOCLOSEAPPLICATIONS', '/relaunch=1'))
     Assert-True ($code -ne 0) "blocked setup reports failure (exit $code)"
     Assert-True ((Get-ProductVersion $Installed) -eq (Get-ProductVersion $NewExe)) 'installed version unchanged after failed setup'
     Assert-True ((Get-TrayProcesses $Installed).Count -eq 1) 'installed tray still running after failed setup'
+    Stop-AllTrays
 }
 
 Stop-AllTrays
-if (-not $SetupOnly) {
+if (-not $SetupStep) {
     Test-PortableUpgrade
     Test-PortableRollback
     Test-PortableCrashRecovery
@@ -292,5 +300,9 @@ if (-not $SetupOnly) {
     Test-PortableInvalidProgram
     Test-PortableInterruptedCopy
 }
-if ($OldSetup -and $NewSetup) { Test-SetupUpgrade }
+if ($OldSetup -and $NewSetup) {
+    if ($SetupStep -in '', 'Upgrade') { Test-SetupUpgrade }
+    if ($SetupStep -in '', 'Blocked') { Test-SetupBlocked }
+    if ($SetupStep -in '', 'Uninstall') { Test-SetupUninstall }
+}
 Write-Host 'PASS: Windows update end-to-end tests'
