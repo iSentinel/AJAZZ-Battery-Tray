@@ -113,6 +113,8 @@ pub enum Text {
     EditNames,
     /// Notification: the names file could not be made ready.
     NamesFailed,
+    /// Notification: starting with the system could not be changed.
+    StartFailed,
     /// Title of the menu for the charge on the dock screen.
     ScreenMenu,
     /// Dock screen choice: never.
@@ -181,6 +183,7 @@ impl Text {
         Text::ReportFailed,
         Text::EditNames,
         Text::NamesFailed,
+        Text::StartFailed,
         Text::ScreenMenu,
         Text::ScreenOff,
         Text::ScreenLow,
@@ -280,6 +283,11 @@ fn report_texts(text: Text) -> Translations {
             "Diagnostic report saved:",
             "Отчёт диагностики сохранён:",
             "Звіт діагностики збережено:",
+        ),
+        Text::StartFailed => (
+            "Starting together with the system could not be changed.",
+            "Не удалось изменить запуск вместе с системой.",
+            "Не вдалося змінити запуск разом із системою.",
         ),
         Text::ReportFailed => (
             "The diagnostic report could not be saved.",

@@ -183,7 +183,10 @@ Differences from Windows:
   (package `libnotify-bin`). Without it the icon still changes.
 - "Start at sign-in" writes or removes the file
   `~/.config/autostart/ajazz-tray-rust.desktop` for the current user.
-  It points at the place the program was started from.
+  It points at the place the program was started from. The file is
+  put in place in one step and a link at that place is never
+  followed; if the change fails, a notification says so and nothing
+  is changed.
 - The settings file is `~/.config/ajazz-tray/settings.txt` (or under
   `$XDG_CONFIG_HOME`). Files and folders open through
   `/usr/bin/xdg-open`.

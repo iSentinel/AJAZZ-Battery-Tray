@@ -5,7 +5,7 @@
 
 use super::Message;
 use ajazz_tray::notice::{osascript_arguments, Notice};
-use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for};
+use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for, update_start_file};
 use ajazz_tray::texts::Text;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -82,21 +82,12 @@ pub(crate) fn starts_at_sign_in() -> Option<bool> {
 
 /// Write or remove this program's start-up file for the current user.
 /// It takes effect at the next sign-in; nothing is started or stopped
-/// now. A failure is ignored; the menu then keeps showing the real
-/// state.
-pub(crate) fn set_starts_at_sign_in(enabled: bool) {
+/// now. Returns false when it could not be done; then nothing was
+/// changed.
+pub(crate) fn set_starts_at_sign_in(enabled: bool) -> bool {
     let Some(agent) = agent_path() else {
-        return;
+        return false;
     };
-    match (enabled, program_path()) {
-        (true, Some(program)) => {
-            if let Some(folder) = agent.parent() {
-                let _ = std::fs::create_dir_all(folder);
-            }
-            let _ = std::fs::write(&agent, agent_plist(&program));
-        }
-        _ => {
-            let _ = std::fs::remove_file(&agent);
-        }
-    }
+    let plist = program_path().map(|program| agent_plist(&program));
+    update_start_file(&agent, enabled, plist).is_ok()
 }

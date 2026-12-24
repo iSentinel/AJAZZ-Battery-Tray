@@ -87,21 +87,28 @@ pub fn report_result(saved: Option<&str>, language: Language) -> Notice {
     }
 }
 
-/// The notification for a names file that could not be made ready.
-pub fn names_failed(language: Language) -> Notice {
+/// A notification of this program with one fixed text.
+fn plain(language: Language, body: Text) -> Notice {
     Notice {
         title: text(language, Text::ProgramName).to_owned(),
-        body: text(language, Text::NamesFailed).to_owned(),
+        body: text(language, body).to_owned(),
     }
+}
+
+/// The notification for a names file that could not be made ready.
+pub fn names_failed(language: Language) -> Notice {
+    plain(language, Text::NamesFailed)
+}
+
+/// The notification for a start-up setting that could not be changed.
+pub fn start_failed(language: Language) -> Notice {
+    plain(language, Text::StartFailed)
 }
 
 /// The notification for a dock screen that did not get its clock back
 /// before the program closed.
 pub fn screen_not_restored(language: Language) -> Notice {
-    Notice {
-        title: text(language, Text::ProgramName).to_owned(),
-        body: text(language, Text::ScreenNotRestored).to_owned(),
-    }
+    plain(language, Text::ScreenNotRestored)
 }
 
 /// The result of "set the dock clock now": how many of the `docks`

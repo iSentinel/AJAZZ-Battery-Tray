@@ -6,6 +6,10 @@
 //! Windows part of the program; the plain rules live here so they can be
 //! tested anywhere.
 
+use crate::report_file::replace_report;
+use std::io::{Error, ErrorKind};
+use std::path::Path;
+
 /// Registry key (under the current user) that lists start-up commands.
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -123,4 +127,31 @@ pub fn desktop_entry(program_path: &str) -> Option<String> {
 /// True when the stored start-up file starts exactly this program file.
 pub fn is_desktop_entry_for(stored: &str, program_path: &str) -> bool {
     desktop_entry(program_path).is_some_and(|entry| stored == entry)
+}
+
+/// Write or remove a start-up file (macOS and Linux).
+///
+/// With `enabled`, `content` takes the place of the file at `file` in
+/// one step: it is written in full to a new file next to it first, so
+/// an existing file or link at that place is never opened, emptied or
+/// followed. Without content (the program path cannot be written
+/// safely) nothing is changed and an error is returned: a failed
+/// "turn on" never removes an entry that is there.
+///
+/// Without `enabled` only the file itself is removed; a file that is
+/// not there counts as done.
+pub fn update_start_file(
+    file: &Path,
+    enabled: bool,
+    content: Option<String>,
+) -> std::io::Result<()> {
+    if !enabled {
+        return match std::fs::remove_file(file) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            other => other,
+        };
+    }
+    let no_content = "the program path cannot be written into a start-up file";
+    let content = content.ok_or_else(|| Error::new(ErrorKind::InvalidInput, no_content))?;
+    replace_report(file, content.as_bytes())
 }
