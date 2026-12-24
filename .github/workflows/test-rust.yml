@@ -103,6 +103,35 @@ jobs:
           (cd tools && python -m unittest test_check_windows_icon.py)
           python tools/check_windows_icon.py target/release/ajazz-tray.exe \
             --description "AJAZZ Battery Tray (Rust experiment)"
+      # Setup and program share a lock file in a way only Windows has.
+      - name: Test the lock file on Windows
+        if: runner.os == 'Windows'
+        run: cargo test -p ajazz-tray --release --locked --test single
+      - name: Build the Windows setup program
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object name -eq 'ajazz-tray' | Select-Object -ExpandProperty version
+          # The second one is for the test below only.
+          foreach ($options in @("/DAppVersion=$version"), @("/DAppVersion=$version", '/DTestGap')) {
+            & $iscc /Qp $options installer\ajazz-tray.iss
+            if ($LASTEXITCODE -ne 0) { throw 'The setup program was not built' }
+          }
+      - name: Install and remove the program with the setup program
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # A hidden question would wait forever; end as a failure instead.
+        timeout-minutes: 10
+        run: |
+          ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe `
+            -GapSetup target/installer/test-gap-setup.exe
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |
@@ -139,4 +168,10 @@ jobs:
         with:
           name: ajazz-cli-${{ matrix.name }}-experimental
           path: dist-ajazz/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ajazz-rust-setup-windows-x64
+          path: rust/target/installer/ajazz-rust-setup-windows-x64.exe
           if-no-files-found: error

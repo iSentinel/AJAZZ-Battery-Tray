@@ -1,0 +1,138 @@
+<#
+.SYNOPSIS
+    Checks the setup program of the Rust tray by using it.
+.DESCRIPTION
+    Installs the program silently into a temporary folder, checks what is
+    there, and removes it again. Also checks that nothing is removed or
+    replaced while the program runs, and that the start-up entry goes only
+    when it belongs to the installed copy.
+
+    Changes the start-up entry of the current user while it runs, so use it
+    on a build machine, not on a computer where the program is installed.
+    The program itself is started in the moment between the check "is it
+    running?" and the change of its files. It must refuse to run then.
+.PARAMETER Setup
+    The setup program to check.
+.PARAMETER GapSetup
+    The same setup built with /DTestGap, which waits in that moment.
+.EXAMPLE
+    ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe -GapSetup target/installer/test-gap-setup.exe
+#>
+param(
+    [Parameter(Mandatory)][string]$Setup,
+    [Parameter(Mandatory)][string]$GapSetup
+)
+
+$ErrorActionPreference = 'Stop'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runValue = 'AJAZZBatteryTrayRust'
+$folder = Join-Path ([IO.Path]::GetTempPath()) "ajazz setup $PID"
+$program = Join-Path $folder 'ajazz-tray.exe'
+$remover = Join-Path $folder 'unins000.exe'
+$lock = Join-Path $env:APPDATA 'ajazz-tray\running.lock'
+$gap = "$folder.gap"
+$silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+
+# Stop with a message when a check fails.
+function Assert([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw "Failed: $Message" }
+    Write-Host "OK: $Message"
+}
+
+# Run a program to its end and return its exit code.
+function Invoke-Program([string]$File, [string[]]$Arguments) {
+    (Start-Process $File -ArgumentList $Arguments -Wait -PassThru).ExitCode
+}
+
+# Install into the temporary folder and return the exit code.
+$installOptions = $silent + "/DIR=`"$folder`""
+function Install { Invoke-Program $Setup $installOptions }
+
+# Wait until a check gives true, at most 60 seconds. Returns its answer.
+function Wait-Until([scriptblock]$Check) {
+    for ($try = 0; $try -lt 120 -and -not (& $Check); $try++) { Start-Sleep -Milliseconds 500 }
+    [bool](& $Check)
+}
+
+# Run a setup or remover that stops in the gap, start the program there,
+# and let the setup go on. The program must be installed before. Returns
+# the exit code of the setup or remover.
+function Test-Gap([string]$File, [string[]]$Arguments, [string]$What) {
+    if (-not (Test-Path $program)) { throw "Nothing to start during $What" }
+    $null = New-Item $gap -ItemType File -Force
+    $env:AJAZZ_SETUP_TEST_GAP = $gap
+    try {
+        $changing = Start-Process $File -ArgumentList $Arguments -PassThru
+        # Read now, or the exit code is lost when the process ends.
+        $null = $changing.Handle
+        Assert (Wait-Until { Test-Path "$gap.reached" }) "$What has begun"
+        $started = Start-Process $program -PassThru
+        $null = $started.Handle
+        $ended = $started.WaitForExit(30000)
+        if (-not $ended) { $started.Kill() }
+        # A program that found no place for its icon would end with 1.
+        Assert ($ended -and $started.ExitCode -eq 0) "the program refuses to start during $What"
+    } finally {
+        Remove-Item $gap, "$gap.reached" -ErrorAction SilentlyContinue
+        $env:AJAZZ_SETUP_TEST_GAP = $null
+    }
+    Assert ($changing.WaitForExit(60000)) "$What ends"
+    $changing.ExitCode
+}
+
+# Whether nobody holds the lock file.
+function Test-LockFree {
+    try { [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None').Dispose(); $true } catch { $false }
+}
+
+# The remover goes on in a copy of itself, so wait until the folder is gone
+# and the lock is given back.
+function Uninstall {
+    $null = Invoke-Program $remover $silent
+    $null = Wait-Until { -not (Test-Path $folder) }
+    Assert (Wait-Until { Test-LockFree }) 'the lock is given back after the removal'
+}
+
+# The start-up command stored now, or nothing.
+function Get-StartCommand {
+    (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).$runValue
+}
+
+# Store a start-up command.
+function Set-StartCommand([string]$Command) {
+    if (-not (Test-Path $runKey)) { $null = New-Item $runKey }
+    Set-ItemProperty $runKey $runValue $Command
+}
+
+Assert ((Install) -eq 0) 'the program is installed'
+foreach ($name in 'ajazz-tray.exe', 'README-tray.md', 'LICENSE', 'LICENSE-Inter-font.txt') {
+    Assert (Test-Path (Join-Path $folder $name)) "$name is there"
+}
+Assert ((Install) -eq 0) 'it can be installed again over itself'
+
+# The running program holds its lock file open like this.
+$running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+try {
+    Assert ((Install) -ne 0) 'a running program is not replaced'
+    $null = Invoke-Program $remover $silent
+    Start-Sleep 3
+    Assert (Test-Path $remover) 'a running program is not removed'
+} finally { $running.Dispose() }
+
+Set-StartCommand '"C:\other\ajazz-tray.exe"'
+Uninstall
+Assert (-not (Test-Path $program)) 'the program is removed'
+Assert ($null -ne (Get-StartCommand)) 'the start-up entry of another copy stays'
+
+Assert ((Install) -eq 0) 'the program is installed again'
+Set-StartCommand "`"$program`""
+Uninstall
+Assert (-not (Test-Path $program)) 'the program is removed again'
+Assert ($null -eq (Get-StartCommand)) 'its own start-up entry is removed'
+
+Assert ((Install) -eq 0) 'the program is installed for the test of the gap'
+$code = Test-Gap $GapSetup $installOptions 'the update'
+Assert ($code -eq 0) 'the update reports success'
+Assert (Test-Path $program) 'the program is there after the update'
+$null = Test-Gap $remover $silent 'the removal'
+Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed after the gap'

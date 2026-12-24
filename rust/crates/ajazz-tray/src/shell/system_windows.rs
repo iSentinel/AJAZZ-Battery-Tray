@@ -152,7 +152,7 @@ pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
 /// notification switches.
 pub(crate) const CAN_NOTIFY: bool = true;
 
-/// Show a Windows notification. The program has no installer yet, so the
+/// Show a Windows notification. The program has no identity of its own yet, so the
 /// notification is sent under the identity of Windows PowerShell, which
 /// every Windows has; that name appears as the sender. A failure is
 /// ignored: the icon still shows the state.
