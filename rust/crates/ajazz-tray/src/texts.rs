@@ -244,6 +244,10 @@ pub enum Text {
     EachDeviceTitle,
     /// Whether the tray icon shows this device.
     OnIcon,
+    /// Whether the device has its own notification levels.
+    OwnLevels,
+    /// The device is read as often as the others.
+    UsualInterval,
     /// Shown in an empty field for a device name.
     NameHint,
     /// Window heading: general choices.
@@ -357,6 +361,8 @@ impl Text {
         Text::DevicesTitle,
         Text::EachDeviceTitle,
         Text::OnIcon,
+        Text::OwnLevels,
+        Text::UsualInterval,
         Text::NameHint,
         Text::GeneralTitle,
         Text::UpdatesTitle,
@@ -582,7 +588,7 @@ fn menu_texts(text: Text) -> Translations {
 
 /// The wording groups; each knows its own texts and gives empty
 /// wording for the others.
-const GROUPS: [fn(Text) -> Translations; 12] = [
+const GROUPS: [fn(Text) -> Translations; 13] = [
     state_texts,
     clock_texts,
     notice_texts,
@@ -595,6 +601,7 @@ const GROUPS: [fn(Text) -> Translations; 12] = [
     update_texts,
     chart_texts,
     window_texts,
+    own_choice_texts,
 ];
 
 /// The text in the given language.
@@ -860,17 +867,6 @@ fn window_texts(text: Text) -> Translations {
             "Як часто опитувати",
         ),
         Text::DevicesTitle => ("Devices", "Устройства", "Пристрої"),
-        Text::EachDeviceTitle => ("Each device", "Каждое устройство", "Кожен пристрій"),
-        Text::OnIcon => (
-            "Show on the tray icon",
-            "Показывать на значке",
-            "Показувати на значку",
-        ),
-        Text::NameHint => (
-            "type a name, then Enter",
-            "введите имя и нажмите Enter",
-            "введіть ім'я та натисніть Enter",
-        ),
         Text::GeneralTitle => ("General", "Общее", "Загальне"),
         Text::UpdatesTitle => ("New versions", "Новые версии", "Нові версії"),
         Text::FilesTitle => (
@@ -879,6 +875,35 @@ fn window_texts(text: Text) -> Translations {
             "Копія налаштувань і звіт",
         ),
         Text::OtherTitle => ("Other programs", "Другие программы", "Інші програми"),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts of the window about one device each. Other texts give empty
+/// strings here.
+fn own_choice_texts(text: Text) -> Translations {
+    match text {
+        Text::EachDeviceTitle => ("Each device", "Каждое устройство", "Кожен пристрій"),
+        Text::OnIcon => (
+            "Show on the tray icon",
+            "Показывать на значке",
+            "Показувати на значку",
+        ),
+        Text::OwnLevels => (
+            "Own notification levels",
+            "Свои уровни уведомлений",
+            "Власні рівні сповіщень",
+        ),
+        Text::UsualInterval => (
+            "Read as often as the others",
+            "Опрашивать как остальные",
+            "Опитувати як інші",
+        ),
+        Text::NameHint => (
+            "type a name, then Enter",
+            "введите имя и нажмите Enter",
+            "введіть ім'я та натисніть Enter",
+        ),
         _ => ("", "", ""),
     }
 }

@@ -174,11 +174,10 @@ impl Worker {
         let shown = (&mut self.names, bluetooth.as_slice());
         let (mut view, notices) = read_view(&mut self.service, &mut self.hid, shown, moment);
         let devices = self.service.states().into_iter().chain(bluetooth);
-        view.names = devices
-            .map(|(device, _)| (device.clone(), self.names.own(&device).to_owned()))
+        view.own_lines = devices
+            .filter_map(|(device, _)| self.names.line(&device))
             .collect();
         let off_icon = self.names.off_icon();
-        view.off_icon = off_icon.iter().cloned().collect();
         if !off_icon.is_empty() {
             let left_out: Vec<String> =
                 off_icon.iter().map(|name| self.names.shown(name)).collect();

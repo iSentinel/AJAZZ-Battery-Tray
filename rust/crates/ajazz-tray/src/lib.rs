@@ -19,6 +19,7 @@ pub mod local_api;
 pub mod local_server;
 pub mod names;
 pub mod notice;
+pub mod own_choice;
 pub mod report_file;
 pub mod request;
 pub mod settings;

@@ -33,12 +33,12 @@ use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
-use ajazz_tray::names::{rename, toggle_icon};
 use ajazz_tray::notice::{
     already_running, api_result, copy_restored, copy_saved, names_failed, save_failed,
     screen_not_restored, start_failed, update_result, update_waiting, window_failed, ComesBack,
     Notice,
 };
+use ajazz_tray::own_choice::{save_choice, OwnChoice};
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
@@ -50,7 +50,7 @@ use ajazz_tray::view::{build_view, silent_view, View};
 use ajazz_tray::window_link::{Snapshot, TO_FRONT};
 use commands::{choice_of, Choice};
 use menu::build_menu;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -529,25 +529,14 @@ impl Shell {
         false
     }
 
-    /// Change the names file with `change` and read again, so it shows at
-    /// once. Returns false: the program goes on.
-    fn change_names(&self, change: impl FnOnce(&Path) -> std::io::Result<()>) -> bool {
-        let written = names_path().is_some_and(|path| change(&path).is_ok());
+    /// Save a choice for one device and read again, so it shows at once.
+    /// Returns false: the program goes on.
+    fn choose_own(&self, device: &str, choice: &OwnChoice) -> bool {
+        let written = names_path().is_some_and(|path| save_choice(&path, device, choice).is_ok());
         if !written {
             system::notify(&names_failed(language_of(self.settings)));
         }
         self.ask(Request::Refresh)
-    }
-
-    /// Give a device an own name. Returns false: the program goes on.
-    fn rename(&self, device: &str, name: &str) -> bool {
-        self.change_names(|path| rename(path, device, name))
-    }
-
-    /// Show a device on the icon or leave it out. Returns false: the
-    /// program goes on.
-    fn toggle_on_icon(&self, device: &str) -> bool {
-        self.change_names(|path| toggle_icon(path, device))
     }
 
     /// Pass a request on to the worker. Returns false, the answer of
@@ -572,8 +561,7 @@ impl Shell {
             Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::ShowChart) => return self.ask(Request::ShowChart),
-            Some(Choice::Rename(device, name)) => return self.rename(&device, &name),
-            Some(Choice::ToggleOnIcon(device)) => return self.toggle_on_icon(&device),
+            Some(Choice::Own(device, choice)) => return self.choose_own(&device, &choice),
             Some(Choice::EditNames) => return self.ask(Request::EditNames),
             Some(Choice::ToggleApi) => return self.toggle_api(),
             Some(Choice::SaveCopy) => return save_copy(chosen),

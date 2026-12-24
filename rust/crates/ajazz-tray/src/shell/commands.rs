@@ -3,9 +3,9 @@
 
 use ajazz_core::screen::ScreenMode;
 use ajazz_tray::icon::IconColor;
+use ajazz_tray::own_choice::OwnChoice;
 use ajazz_tray::settings::{Settings, SCREEN_MODES};
 use ajazz_tray::texts::Language;
-use ajazz_tray::window_link::{split_name, ON_ICON_PREFIX, RENAME_PREFIX};
 
 pub(crate) const REFRESH_ID: &str = "refresh";
 pub(crate) const QUIT_ID: &str = "quit";
@@ -58,10 +58,8 @@ pub(crate) enum Choice {
     SaveReport,
     /// Open the file with the user's own device names.
     EditNames,
-    /// Give the first device the second text as its own name.
-    Rename(String, String),
-    /// Show this device on the tray icon, or leave it out.
-    ToggleOnIcon(String),
+    /// Use this choice for the device with this usual name.
+    Own(String, OwnChoice),
     /// Turn the local API for other programs on or off.
     ToggleApi,
     /// Save a copy of the settings and the device names.
@@ -90,11 +88,8 @@ pub(crate) enum Choice {
 
 /// The meaning of a click on the line or button with this id.
 pub(crate) fn choice_of(id: &str) -> Option<Choice> {
-    if let Some(renamed) = id.strip_prefix(RENAME_PREFIX) {
-        return split_name(renamed).map(|(device, name)| Choice::Rename(device, name));
-    }
-    if let Some(device) = id.strip_prefix(ON_ICON_PREFIX) {
-        return Some(Choice::ToggleOnIcon(device.to_owned()));
+    if let Some((device, choice)) = OwnChoice::from_line(id) {
+        return Some(Choice::Own(device, choice));
     }
     if let Some(seconds) = id.strip_prefix(INTERVAL_ID_PREFIX) {
         return seconds.parse().ok().map(Choice::Interval);
@@ -141,21 +136,15 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ajazz_tray::window_link::{on_icon_line, rename_line};
 
     #[test]
-    fn a_name_from_the_window_reaches_the_tray() {
-        let Some(Choice::Rename(device, name)) = choice_of(&rename_line("dock #1", "Desk")) else {
+    fn a_choice_for_one_device_reaches_the_tray() {
+        let sent = OwnChoice::Name("Desk".to_owned());
+        let Some(Choice::Own(device, choice)) = choice_of(&sent.to_line("dock #1")) else {
             panic!("the line must ask for a new name");
         };
-        assert_eq!((device.as_str(), name.as_str()), ("dock #1", "Desk"));
+        assert_eq!((device.as_str(), choice), ("dock #1", sent));
         // A line without a device changes nothing.
-        assert!(choice_of("rename-Desk").is_none());
-    }
-
-    #[test]
-    fn a_device_for_the_icon_reaches_the_tray() {
-        let choice = choice_of(&on_icon_line("dock #1"));
-        assert!(matches!(choice, Some(Choice::ToggleOnIcon(device)) if device == "dock #1"));
+        assert!(choice_of("own-name=Desk").is_none());
     }
 }

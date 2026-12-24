@@ -1,9 +1,6 @@
 //! Tests for the user's own device names.
 
-use ajazz_tray::names::{
-    cleaned, prepare_file, rename, toggle_icon, with_icon, with_missing_devices, with_name, Names,
-    HEADER, MAX_LENGTH,
-};
+use ajazz_tray::names::{prepare_file, with_missing_devices, Names, HEADER, MAX_LENGTH};
 
 const DOCK: &str = "2.4 GHz dock 3151:5007 #1";
 
@@ -164,45 +161,6 @@ fn a_known_model_is_shown_only_where_there_is_no_own_name() {
 }
 
 #[test]
-fn a_new_name_changes_only_the_name_of_that_device() {
-    let text = "# notes\nA=old | alerts=25 | interval=300\nB=other\nbroken line\n";
-    let expected = "# notes\nA=new | alerts=25 | interval=300\nB=other\nbroken line\n";
-    let changed = with_name(text, "A", "new");
-    assert_eq!(changed, expected);
-    let names = Names::parse(&changed);
-    assert_eq!((names.own("A"), names.own("B")), ("new", "other"));
-    assert_eq!(names.alerts(), Names::parse(text).alerts());
-    assert_eq!(names.intervals().get("A"), Some(&300));
-    // An empty name shows the device as usual again.
-    let emptied = Names::parse(&with_name(&changed, "A", " "));
-    assert_eq!(emptied.shown("A"), "A");
-    assert_eq!(emptied.intervals().get("A"), Some(&300));
-}
-
-#[test]
-fn a_typed_name_cannot_add_levels_or_lines() {
-    assert_eq!(cleaned("  a|b\nC=1\t "), "abC=1");
-    assert_eq!(cleaned(&"я".repeat(MAX_LENGTH + 5)), "я".repeat(MAX_LENGTH));
-    let names = Names::parse(&with_name("", DOCK, "x | alerts=\nB=y"));
-    assert_eq!(names.own(DOCK), "x  alerts=B=y");
-    assert!(names.alerts().is_empty() && names.own("B").is_empty());
-}
-
-#[test]
-fn a_name_is_written_to_a_new_and_to_an_existing_file() {
-    let folder = std::env::temp_dir().join(format!("ajazz-rename-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let path = folder.join("device-names.txt");
-    rename(&path, DOCK, "first").unwrap();
-    assert!(std::fs::read_to_string(&path).unwrap().starts_with(HEADER));
-    rename(&path, DOCK, "second").unwrap();
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(text.matches(DOCK).count(), 1);
-    assert_eq!(Names::load(&path).own(DOCK), "second");
-    std::fs::remove_dir_all(folder).unwrap();
-}
-
-#[test]
 fn a_model_is_not_taken_for_an_own_name() {
     let mut names = Names::default();
     names.add_models([(DOCK.to_owned(), "AJAZZ AJ159 APEX".to_owned())].into());
@@ -210,28 +168,13 @@ fn a_model_is_not_taken_for_an_own_name() {
 }
 
 #[test]
-fn a_device_is_left_off_the_icon_and_comes_back() {
-    let text = "# notes\nA=icon=off | alerts=25\nB=other\n";
-    assert!(Names::parse(text).off_icon().is_empty());
-    let off = with_icon(text, "A", false);
-    assert_eq!(off, "# notes\nA=icon=off | alerts=25 | icon=off\nB=other\n");
-    let names = Names::parse(&off);
-    assert!(names.off_icon().iter().eq(["A"]));
-    assert_eq!(names.alerts(), Names::parse(text).alerts());
-    // Giving a name keeps the choice; showing the device removes it.
-    let renamed = with_name(&off, "A", "new");
-    assert!(Names::parse(&renamed).off_icon().contains("A"));
-    assert_eq!(with_icon(&off, "A", true), text);
-}
-
-#[test]
-fn the_icon_choice_is_switched_in_the_file() {
-    let folder = std::env::temp_dir().join(format!("ajazz-icon-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let path = folder.join("device-names.txt");
-    toggle_icon(&path, DOCK).unwrap();
-    assert!(Names::load(&path).off_icon().contains(DOCK));
-    toggle_icon(&path, DOCK).unwrap();
-    assert!(Names::load(&path).off_icon().is_empty());
-    std::fs::remove_dir_all(folder).unwrap();
+fn a_line_holds_everything_chosen_for_a_device() {
+    let line = format!("{DOCK}=Desk mouse | alerts=25,10 | interval=300 | icon=off");
+    let names = Names::parse(&line);
+    assert_eq!(names.line(DOCK), Some(line));
+    assert_eq!(names.line("other"), Some("other=".to_owned()));
+    // Names the file cannot hold: they would not be found again.
+    for device in ["a=b", "#1", " a", "a\nb"] {
+        assert_eq!(names.line(device), None, "{device}");
+    }
 }

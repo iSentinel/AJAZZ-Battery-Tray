@@ -161,7 +161,7 @@ fn draft_path(path: &Path) -> PathBuf {
 
 /// The levels that are on, as stored in the file: `50,25,10`, or
 /// nothing when all are off.
-fn alerts_text(alerts: Thresholds) -> String {
+pub fn alerts_text(alerts: Thresholds) -> String {
     let limits = Thresholds::LIMITS.into_iter();
     let enabled: Vec<String> = limits
         .filter(|limit| alerts.is_enabled(*limit))

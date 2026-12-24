@@ -30,7 +30,7 @@
 //! to a device keep using the usual name.
 
 use crate::report_file::replace_report;
-use crate::settings::parse_alerts;
+use crate::settings::{alerts_text, parse_alerts};
 use ajazz_core::alerts::Thresholds;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
@@ -83,7 +83,7 @@ fn usable(value: &str) -> Option<&str> {
 /// nothing, and so does a list with anything that is not 50, 25 or
 /// 10: a typing mistake must not silence a device, so that device
 /// keeps the levels chosen in the menu.
-fn own_alerts(part: &str) -> Option<Thresholds> {
+pub(crate) fn own_alerts(part: &str) -> Option<Thresholds> {
     let (key, levels) = part.split_once('=')?;
     if key.trim() != "alerts" {
         return None;
@@ -102,21 +102,21 @@ pub const INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 15..=3600;
 /// The reading interval in one part of a line after the name:
 /// `interval=300`. Any other part, or a number out of range, gives
 /// nothing.
-fn own_interval(part: &str) -> Option<u32> {
+pub(crate) fn own_interval(part: &str) -> Option<u32> {
     let (key, seconds) = part.split_once('=')?;
     let seconds: u32 = seconds.trim().parse().ok()?;
     (key.trim() == "interval" && INTERVAL_RANGE.contains(&seconds)).then_some(seconds)
 }
 
 /// Whether one part of a line after the name is `icon=off`.
-fn is_icon_off(part: &str) -> bool {
+pub(crate) fn turns_icon_off(part: &str) -> bool {
     let setting = part.split_once('=');
     setting.is_some_and(|(key, value)| key.trim() == "icon" && value.trim() == "off")
 }
 
 /// Split one line of the file into the device and what follows `=`.
 /// Comment lines and lines without `=` give nothing.
-fn split_line(line: &str) -> Option<(&str, &str)> {
+pub fn split_line(line: &str) -> Option<(&str, &str)> {
     if line.trim_start().starts_with('#') {
         return None;
     }
@@ -143,7 +143,7 @@ impl Names {
                 if let Some(seconds) = own_interval(part) {
                     names.intervals.entry(device.to_owned()).or_insert(seconds);
                 }
-                if is_icon_off(part) {
+                if turns_icon_off(part) {
                     names.off_icon.insert(device.to_owned());
                 }
             }
@@ -173,6 +173,26 @@ impl Names {
     /// The usual names of the devices the tray icon leaves out.
     pub fn off_icon(&self) -> &BTreeSet<String> {
         &self.off_icon
+    }
+
+    /// The line of the names file with everything chosen for `device`,
+    /// or `None` when the file cannot hold a device of this name.
+    pub fn line(&self, device: &str) -> Option<String> {
+        let mut line = format!("{device}=");
+        if split_line(&line) != Some((device, "")) || device.contains(char::is_control) {
+            return None;
+        }
+        line += self.own(device);
+        if let Some(levels) = self.alerts.get(device) {
+            line += &format!(" | alerts={}", alerts_text(*levels));
+        }
+        if let Some(seconds) = self.intervals.get(device) {
+            line += &format!(" | interval={seconds}");
+        }
+        if self.off_icon.contains(device) {
+            line += " | icon=off";
+        }
+        Some(line)
     }
 
     /// Show the mouse model where the user gave no own name. `models`
@@ -241,7 +261,11 @@ pub fn cleaned(typed: &str) -> String {
 /// The text of the names file with what follows `=` on the line of
 /// `device` replaced by what `change` makes of it. The line is added
 /// when there is none; all other lines stay as they are.
-fn with_changed_line(text: &str, device: &str, change: impl Fn(&str) -> String) -> String {
+pub(crate) fn with_changed_line(
+    text: &str,
+    device: &str,
+    change: impl Fn(&str) -> String,
+) -> String {
     let device_line = [device.to_owned()];
     let text = with_missing_devices(text, &device_line).unwrap_or_else(|| text.to_owned());
     let changed = |line: &str| match split_line(line) {
@@ -249,47 +273,6 @@ fn with_changed_line(text: &str, device: &str, change: impl Fn(&str) -> String) 
         _ => format!("{line}\n"),
     };
     text.lines().map(changed).collect()
-}
-
-/// The text of the names file with `name` as the own name of `device`;
-/// an empty name means "as usual". What follows the name stays.
-pub fn with_name(text: &str, device: &str, name: &str) -> String {
-    let name = cleaned(name);
-    with_changed_line(text, device, |value| match value.split_once('|') {
-        Some((_, rest)) => format!("{name} |{rest}"),
-        None => name.clone(),
-    })
-}
-
-/// The text of the names file with `device` shown on the tray icon, or
-/// left out of it. Its name and its other choices stay.
-pub fn with_icon(text: &str, device: &str, shown: bool) -> String {
-    with_changed_line(text, device, |value| {
-        // The first part is the name, whatever it says.
-        let parts = value.split('|').enumerate();
-        let kept = parts.filter(|(place, part)| *place == 0 || !is_icon_off(part));
-        let kept = kept.map(|(_, part)| part).collect::<Vec<_>>().join("|");
-        let kept = kept.trim_end();
-        if shown {
-            kept.to_owned()
-        } else {
-            format!("{kept} | icon=off")
-        }
-    })
-}
-
-/// Show `device` on the tray icon when it was left out, and the other
-/// way round, in the names file at `path`.
-pub fn toggle_icon(path: &Path, device: &str) -> std::io::Result<()> {
-    change_file(path, |text| {
-        let is_off = Names::parse(text).off_icon().contains(device);
-        Some(with_icon(text, device, is_off))
-    })
-}
-
-/// Give `device` the own name `name` in the names file at `path`.
-pub fn rename(path: &Path, device: &str, name: &str) -> std::io::Result<()> {
-    change_file(path, |text| Some(with_name(text, device, name)))
 }
 
 /// Make the names file at `path` ready for editing: create it with the
@@ -305,7 +288,10 @@ pub fn prepare_file(path: &Path, devices: &[String]) -> std::io::Result<()> {
 /// A file that exists but cannot be read is left alone and reported as
 /// an error, so the user's names are never replaced by an empty file.
 /// The new text takes the place of the old file in one step.
-fn change_file(path: &Path, change: impl Fn(&str) -> Option<String>) -> std::io::Result<()> {
+pub(crate) fn change_file(
+    path: &Path,
+    change: impl Fn(&str) -> Option<String>,
+) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => String::new(),

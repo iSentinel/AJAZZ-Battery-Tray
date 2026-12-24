@@ -25,11 +25,9 @@ pub struct View {
     pub badge: Badge,
     /// The devices with their states, in the order of `lines`.
     pub devices: Vec<(String, BatteryState)>,
-    /// Every device with the name the user gave it (may be empty), so
-    /// the window can change the names.
-    pub names: Vec<(String, String)>,
-    /// The usual names of the devices the icon leaves out.
-    pub off_icon: Vec<String>,
+    /// What the user chose for each device, as lines of the names file
+    /// (see [`crate::names::Names::line`]), so the window can change it.
+    pub own_lines: Vec<String>,
     /// One line per device, then notes such as a problem, for the menu.
     pub lines: Vec<String>,
     /// Text shown when the pointer rests on the icon.
@@ -115,8 +113,7 @@ pub fn build_view(
     View {
         badge: pick_badge(states),
         devices: states.to_vec(),
-        names: Vec::new(),
-        off_icon: Vec::new(),
+        own_lines: Vec::new(),
         lines,
         tooltip,
     }

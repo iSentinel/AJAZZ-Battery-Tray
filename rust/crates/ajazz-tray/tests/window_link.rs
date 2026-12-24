@@ -5,7 +5,7 @@ use ajazz_core::screen::ScreenMode;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::Language;
 use ajazz_tray::view::build_view;
-use ajazz_tray::window_link::{rename_line, split_name, Snapshot, RENAME_PREFIX};
+use ajazz_tray::window_link::Snapshot;
 
 /// Two devices in every state, with names that need care.
 fn devices() -> Vec<(String, BatteryState)> {
@@ -29,8 +29,7 @@ fn everything_the_window_shows_arrives_unchanged() {
         ..Settings::default()
     };
     let mut view = build_view(&devices(), Some("busy"), Language::English);
-    view.off_icon = vec!["c".into()];
-    view.names = vec![("a | b #1".into(), "Стол".into()), ("c".into(), "".into())];
+    view.own_lines = vec!["a #1=Стол | alerts=25".into(), "c=".into()];
     for startup in [None, Some(false), Some(true)] {
         let sent = Snapshot::new(&view, settings, startup, true);
         assert_eq!(sent.devices.len(), 4);
@@ -59,13 +58,4 @@ fn a_damaged_block_gives_defaults() {
     let unknown = |name: &str| (name.to_owned(), BatteryState::Unknown);
     assert_eq!(arrived.devices, [unknown("a"), unknown("b")]);
     assert_eq!(arrived.settings, Settings::default());
-}
-
-#[test]
-fn a_new_name_arrives_with_its_device() {
-    let line = rename_line("dock | x #1", " Стол|\n2 ");
-    assert_eq!(line.lines().count(), 1);
-    let sent = line.strip_prefix(RENAME_PREFIX).and_then(split_name);
-    let expected = ("dock | x #1".to_owned(), "Стол2".to_owned());
-    assert_eq!(sent, Some(expected));
 }
