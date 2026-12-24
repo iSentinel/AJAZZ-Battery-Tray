@@ -3,7 +3,8 @@
 
 use ajazz_core::monitor::BatteryState;
 use ajazz_tray::bluetooth::{
-    device_from, device_paths, is_candidate_name, properties, states, BluetoothDevice, Property,
+    device_from, device_paths, is_candidate_name, known_device, merged, properties, states,
+    BluetoothDevice, Property,
 };
 
 #[test]
@@ -80,4 +81,22 @@ fn only_names_that_look_like_ajazz_are_shown() {
             ("Bluetooth AJAZZ AJ179".to_owned(), BatteryState::Unknown),
         ]
     );
+}
+
+#[test]
+fn a_device_listed_twice_is_shown_once_with_its_charge() {
+    let listed = vec![
+        known_device("B mouse", true, None),
+        known_device("A mouse", false, Some(50)),
+        known_device("B mouse", true, Some(71)),
+        known_device("A mouse", true, Some(200)),
+    ];
+    assert_eq!(
+        merged(listed),
+        vec![
+            known_device("A mouse", true, None),
+            known_device("B mouse", true, Some(71)),
+        ]
+    );
+    assert!(merged(Vec::new()).is_empty());
 }

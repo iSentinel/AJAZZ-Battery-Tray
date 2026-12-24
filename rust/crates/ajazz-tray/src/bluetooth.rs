@@ -102,14 +102,32 @@ pub fn device_from(identity: &str, battery: Option<&str>) -> Option<BluetoothDev
         return None;
     };
     let level = battery.map(properties).unwrap_or_default();
-    let percent = match level.as_slice() {
-        [Property::Number(percent)] if *connected && *percent <= 100 => Some(*percent),
+    let level = match level.as_slice() {
+        [Property::Number(percent)] => Some(*percent),
         _ => None,
     };
-    Some(BluetoothDevice {
-        name: name.clone(),
+    Some(known_device(name, *connected, level))
+}
+
+/// A device from what the system tells: its `name`, whether it is
+/// `connected` now and the charge `level` the system keeps. The charge
+/// counts only for a connected device and only from 0 to 100.
+pub fn known_device(name: &str, connected: bool, level: Option<u8>) -> BluetoothDevice {
+    let percent = level.filter(|percent| connected && *percent <= 100);
+    BluetoothDevice {
+        name: name.to_owned(),
         percent,
-    })
+    }
+}
+
+/// One entry per name, sorted by name. A system can list one device
+/// twice (once for each kind of Bluetooth); the entry with a charge
+/// is the one that stays.
+pub fn merged(mut devices: Vec<BluetoothDevice>) -> Vec<BluetoothDevice> {
+    let without_charge = |device: &BluetoothDevice| device.percent.is_none();
+    devices.sort_by(|a, b| (&a.name, without_charge(a)).cmp(&(&b.name, without_charge(b))));
+    devices.dedup_by(|later, kept| later.name == kept.name);
+    devices
 }
 
 /// The lines for the menu: one per device that looks like an AJAZZ

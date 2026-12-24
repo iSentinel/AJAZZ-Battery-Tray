@@ -2,15 +2,23 @@
 //! registry and the place of the settings file.
 
 use super::Message;
-use ajazz_tray::bluetooth::BluetoothDevice;
+use ajazz_tray::bluetooth::{known_device, merged, BluetoothDevice};
 use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
 use ajazz_tray::texts::Text;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
+use std::time::Duration;
 use tao::event_loop::EventLoop;
 use tauri_winrt_notification::Toast;
+use windows::core::{Interface, RuntimeType, HSTRING};
+use windows::Devices::Bluetooth::{BluetoothDevice as ClassicDevice, BluetoothLEDevice};
+use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
+use windows::Foundation::IReference;
+use windows_collections::IIterable;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 use winreg::RegKey;
 
@@ -27,13 +35,77 @@ pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("explorer").arg(folder).spawn();
 }
 
-/// False: this program cannot yet ask this system for the charge of
-/// Bluetooth devices, so the menu has no switch for it.
-pub(crate) const CAN_READ_BLUETOOTH: bool = false;
+/// True: Windows keeps the charge of paired Bluetooth devices, so the
+/// menu has the Bluetooth switch.
+pub(crate) const CAN_READ_BLUETOOTH: bool = true;
 
-/// No Bluetooth devices are read on this system yet.
+/// The value Windows keeps for the charge of a paired device.
+const BATTERY_KEY: &str = "System.Devices.BatteryLife";
+
+/// The value that tells whether a paired device is connected now.
+const CONNECTED_KEY: &str = "System.Devices.Aep.IsConnected";
+
+/// The longest wait for the list of Bluetooth devices.
+const BLUETOOTH_WAIT: Duration = Duration::from_secs(8);
+
+/// True while a question about Bluetooth devices is still running, so
+/// a slow answer never piles up more questions behind it.
+static BLUETOOTH_BUSY: AtomicBool = AtomicBool::new(false);
+
+/// One extra value of a listed device; `None` when Windows has none.
+fn extra<T: RuntimeType + 'static>(item: &DeviceInformation, key: &str) -> Option<T> {
+    let values = item.Properties().ok()?;
+    let found = values.Lookup(&HSTRING::from(key)).ok()?;
+    found.cast::<IReference<T>>().ok()?.Value().ok()
+}
+
+/// The paired devices that match `selector`, with the charge Windows
+/// keeps for each.
+fn paired(selector: &HSTRING) -> windows::core::Result<Vec<BluetoothDevice>> {
+    let keys = vec![HSTRING::from(BATTERY_KEY), HSTRING::from(CONNECTED_KEY)];
+    let wanted = IIterable::<HSTRING>::from(keys);
+    let kind = DeviceInformationKind::AssociationEndpoint;
+    let search = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(
+        selector, &wanted, kind,
+    )?;
+    let describe = |item: DeviceInformation| {
+        let name = item.Name().map(|name| name.to_string()).unwrap_or_default();
+        let connected = extra::<bool>(&item, CONNECTED_KEY).unwrap_or(false);
+        known_device(&name, connected, extra::<u8>(&item, BATTERY_KEY))
+    };
+    Ok(search.join()?.into_iter().map(describe).collect())
+}
+
+/// Paired devices of both kinds of Bluetooth. A kind Windows cannot
+/// list gives no devices.
+fn all_paired() -> Vec<BluetoothDevice> {
+    let selectors = [
+        BluetoothLEDevice::GetDeviceSelectorFromPairingState(true),
+        ClassicDevice::GetDeviceSelectorFromPairingState(true),
+    ];
+    let lists = selectors.into_iter().flatten();
+    merged(
+        lists
+            .flat_map(|selector| paired(&selector).unwrap_or_default())
+            .collect(),
+    )
+}
+
+/// The paired Bluetooth devices with the charge Windows already
+/// keeps. Nothing is sent to a device. Windows is asked on a helper
+/// thread and gets eight seconds; while an earlier question is still
+/// running, or when the time is over, the list is empty.
 pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
-    Vec::new()
+    if BLUETOOTH_BUSY.swap(true, Ordering::SeqCst) {
+        return Vec::new();
+    }
+    let (answer, waiting) = channel();
+    std::thread::spawn(move || {
+        let found = all_paired();
+        BLUETOOTH_BUSY.store(false, Ordering::SeqCst);
+        let _ = answer.send(found);
+    });
+    waiting.recv_timeout(BLUETOOTH_WAIT).unwrap_or_default()
 }
 
 /// True: this system can show notifications, so the menu has the
