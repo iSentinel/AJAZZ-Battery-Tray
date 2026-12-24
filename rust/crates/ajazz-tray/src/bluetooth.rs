@@ -132,29 +132,85 @@ pub fn identity(answer: &str) -> Option<Identity> {
 /// The charge counts only for a connected device and from 1 to 100.
 pub fn device_from(identity: Identity, battery: Option<&str>) -> BluetoothDevice {
     let level = battery.map(properties).unwrap_or_default();
-    let percent = match level.as_slice() {
-        [Property::Number(percent)] if identity.connected => Some(*percent),
+    let level = match level.as_slice() {
+        [Property::Number(percent)] => Some(*percent),
         _ => None,
     };
+    known_device(&identity.name, identity.connected, level)
+}
+
+/// A device from what the system tells: its `name`, whether it is
+/// `connected` now and the charge `level` the system keeps. The charge
+/// counts only for a connected device and only from 1 to 100.
+pub fn known_device(name: &str, connected: bool, level: Option<u8>) -> BluetoothDevice {
+    let percent = level.filter(|percent| connected && (1..=100).contains(percent));
     BluetoothDevice {
-        name: identity.name,
-        percent: percent.filter(|percent| (1..=100).contains(percent)),
+        name: name.to_owned(),
+        percent,
     }
 }
 
+/// Two entries of the same hardware as one: the name that looks like
+/// AJAZZ stays (the earlier one when both or neither do), and so does
+/// a charge, whichever entry had it.
+fn joined(earlier: &BluetoothDevice, later: BluetoothDevice) -> BluetoothDevice {
+    let later_named = is_candidate_name(&later.name) && !is_candidate_name(&earlier.name);
+    let name = if later_named {
+        later.name
+    } else {
+        earlier.name.clone()
+    };
+    BluetoothDevice {
+        name,
+        percent: earlier.percent.or(later.percent),
+    }
+}
+
+/// One entry per piece of hardware, sorted by name. Each device comes
+/// with the address the system knows it by; the address is only used
+/// here and never shown or stored. A system can list one device twice
+/// (once for each kind of Bluetooth, even under two names): entries
+/// with the same address become one that keeps the AJAZZ name and the
+/// charge. Two devices with the same name but different addresses
+/// both stay, and so does every entry without an address.
+pub fn merged(devices: Vec<(String, BluetoothDevice)>) -> Vec<BluetoothDevice> {
+    let mut kept: Vec<(String, BluetoothDevice)> = Vec::new();
+    for (address, device) in devices {
+        let same = |entry: &&mut (String, BluetoothDevice)| entry.0 == address;
+        match kept.iter_mut().find(same).filter(|_| !address.is_empty()) {
+            Some(earlier) => earlier.1 = joined(&earlier.1, device),
+            None => kept.push((address, device)),
+        }
+    }
+    let mut devices: Vec<BluetoothDevice> = kept.into_iter().map(|(_, device)| device).collect();
+    // A steady order; devices with the same name keep the order given.
+    devices.sort_by(|a, b| a.name.cmp(&b.name));
+    devices
+}
+
 /// The lines for the menu: one per device that looks like an AJAZZ
-/// device, named `Bluetooth <name>`. The charge is the value the
+/// device, named `Bluetooth <name>`. A name that is already taken by
+/// an earlier line gets ` #2`, ` #3` and so on, until it is free, so
+/// no two lines ever have the same name. The charge is the value the
 /// system keeps, not one this program measured, so it is shown as
 /// "last known"; a device without one has no value.
 pub fn states(devices: &[BluetoothDevice]) -> Vec<(String, BatteryState)> {
     let candidates = devices
         .iter()
         .filter(|device| is_candidate_name(&device.name));
-    let state = |device: &BluetoothDevice| match device.percent {
-        Some(percent) => BatteryState::Cached { percent },
-        None => BatteryState::Unknown,
-    };
-    candidates
-        .map(|device| (format!("Bluetooth {}", device.name), state(device)))
-        .collect()
+    let mut lines: Vec<(String, BatteryState)> = Vec::new();
+    for device in candidates {
+        let state = match device.percent {
+            Some(percent) => BatteryState::Cached { percent },
+            None => BatteryState::Unknown,
+        };
+        let plain = format!("Bluetooth {}", device.name);
+        let taken = |name: &String| lines.iter().any(|(used, _)| used == name);
+        let numbered = (2..).map(|number| format!("{plain} #{number}"));
+        let mut names = std::iter::once(plain.clone()).chain(numbered);
+        if let Some(name) = names.find(|name| !taken(name)) {
+            lines.push((name, state));
+        }
+    }
+    lines
 }

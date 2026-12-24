@@ -3,8 +3,8 @@
 
 use ajazz_core::monitor::BatteryState;
 use ajazz_tray::bluetooth::{
-    device_from, device_paths, identity, is_candidate_name, properties, states, BluetoothDevice,
-    Property, MAX_DEVICES,
+    device_from, device_paths, identity, is_candidate_name, known_device, merged, properties,
+    states, BluetoothDevice, Property, MAX_DEVICES,
 };
 
 #[test]
@@ -115,4 +115,118 @@ fn only_names_that_look_like_ajazz_are_shown() {
             ("Bluetooth AJAZZ AJ179".to_owned(), BatteryState::Unknown),
         ]
     );
+}
+
+#[test]
+fn a_device_listed_twice_is_shown_once_with_its_charge() {
+    let at = |address: &str, device| (address.to_owned(), device);
+    let listed = vec![
+        at("bb", known_device("B mouse", true, None)),
+        at("aa", known_device("A mouse", false, Some(50))),
+        at("bb", known_device("B mouse", true, Some(71))),
+        at("aa", known_device("A mouse", true, Some(200))),
+    ];
+    assert_eq!(
+        merged(listed),
+        vec![
+            known_device("A mouse", true, None),
+            known_device("B mouse", true, Some(71)),
+        ]
+    );
+    assert!(merged(Vec::new()).is_empty());
+}
+
+#[test]
+fn two_devices_with_the_same_name_both_stay() {
+    let at = |address: &str, percent| (address.to_owned(), known_device("AJ159", true, percent));
+    // Two mice of one model; the first is also listed a second time.
+    let listed = vec![at("11", Some(80)), at("22", Some(9)), at("11", None)];
+    let kept = merged(listed);
+    assert_eq!(
+        kept,
+        vec![
+            known_device("AJ159", true, Some(80)),
+            known_device("AJ159", true, Some(9)),
+        ]
+    );
+    // Both get their own menu line, so the low one is not hidden.
+    assert_eq!(
+        states(&kept),
+        vec![
+            (
+                "Bluetooth AJ159".to_owned(),
+                BatteryState::Cached { percent: 80 }
+            ),
+            (
+                "Bluetooth AJ159 #2".to_owned(),
+                BatteryState::Cached { percent: 9 }
+            ),
+        ]
+    );
+}
+
+#[test]
+fn one_device_under_two_names_keeps_its_ajazz_name_and_charge() {
+    let at = |address: &str, name: &str, percent| {
+        (address.to_owned(), known_device(name, true, percent))
+    };
+    let middle = || at("22", "Middle AJAZZ", Some(40));
+    let shown = vec![
+        (
+            "Bluetooth AJ159".to_owned(),
+            BatteryState::Cached { percent: 63 },
+        ),
+        (
+            "Bluetooth Middle AJAZZ".to_owned(),
+            BatteryState::Cached { percent: 40 },
+        ),
+    ];
+    // The same address appears as "AJ159" without a charge and as
+    // "Zeta mouse" with one, with another device between them. In
+    // both orders the menu shows the AJAZZ name with the charge.
+    let orders = [
+        vec![
+            at("11", "AJ159", None),
+            middle(),
+            at("11", "Zeta mouse", Some(63)),
+        ],
+        vec![
+            at("11", "Zeta mouse", Some(63)),
+            middle(),
+            at("11", "AJ159", None),
+        ],
+    ];
+    for listed in orders {
+        let kept = merged(listed);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(states(&kept), shown);
+    }
+    // A later entry without a charge never takes a charge away.
+    let listed = vec![at("11", "AJ159", Some(63)), at("11", "Zeta mouse", None)];
+    assert_eq!(merged(listed), vec![known_device("AJ159", true, Some(63))]);
+}
+
+#[test]
+fn a_numbered_line_never_gets_the_name_of_another_device() {
+    let device = |name: &str| known_device(name, true, Some(50));
+    // One device is really called "AJ159 #2".
+    let lines = states(&[device("AJ159"), device("AJ159 #2"), device("AJ159")]);
+    let names: Vec<&str> = lines.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "Bluetooth AJ159",
+            "Bluetooth AJ159 #2",
+            "Bluetooth AJ159 #3"
+        ]
+    );
+}
+
+#[test]
+fn entries_without_an_address_are_never_put_together() {
+    let unknown = |percent| (String::new(), known_device("AJ159", true, percent));
+    let kept = merged(vec![unknown(Some(80)), unknown(None), unknown(Some(12))]);
+    assert_eq!(kept.len(), 3);
+    assert_eq!(states(&kept).len(), 3);
+    assert_eq!(states(&kept)[2].0, "Bluetooth AJ159 #3");
 }

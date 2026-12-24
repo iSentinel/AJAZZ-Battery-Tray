@@ -164,6 +164,18 @@ and not tried on a real desktop yet. Please report what you see.
   Linux the package `curl`) and holds nothing about you or your
   devices. No Rust version is published yet, so for now the answer is
   "No newer version was found".
+- "Also show AJAZZ Bluetooth devices" (Windows and Linux, off until
+  you tick it) adds one line per paired Bluetooth device whose name
+  contains AJAZZ, AJ159 or AJ179. The program sends nothing to the
+  device: it shows the charge the system already keeps (on Windows
+  the value from the list of paired devices). The number is shown as
+  "last known", because this program did not measure it. A device
+  that is not connected, or for which the system keeps no charge,
+  has a line without a number. Two devices with the same name each
+  get a line (the second one ends with `#2`). These lines count for the icon and
+  the menu only; they raise no notifications and are not in the
+  history or the local API. Not tried with a real Bluetooth device
+  yet. macOS has no such switch yet.
 
 It sends only the battery status requests, the same ones the existing
 apps send, and changes no setting of the mouse. The only file it writes
@@ -243,19 +255,11 @@ Differences from Windows:
   put in place in one step and a link at that place is never
   followed; if the change fails, a notification says so and nothing
   is changed.
-- "Also show AJAZZ Bluetooth devices" (Linux only for now, off until
-  you tick it) adds one line per paired Bluetooth device whose name
-  contains AJAZZ, AJ159 or AJ179. The program sends nothing to the
-  device: it reads the charge the system already keeps, through the
+- "Also show AJAZZ Bluetooth devices" reads the charge through the
   system tool `/usr/bin/busctl` and BlueZ. Devices that are not
-  paired are left out. The number is shown as "last known", because
-  it is the value the system keeps and not one this program
-  measured. A device that is not connected, or tells no charge, has
-  a line without a number. These lines count for the icon and the
-  menu only; they raise no notifications and are not in the history
-  or the local API. One look at Bluetooth takes at most about five
-  seconds and 32 devices; what does not fit is left out that time.
-  Not tried with a real Bluetooth device yet.
+  paired are left out. One look at Bluetooth takes at most about
+  five seconds and 32 devices; what does not fit is left out that
+  time.
 - The settings file is `~/.config/ajazz-tray/settings.txt` (or under
   `$XDG_CONFIG_HOME`). Files and folders open through
   `/usr/bin/xdg-open`.
