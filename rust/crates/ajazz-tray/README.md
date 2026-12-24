@@ -166,7 +166,9 @@ and not tried on a real desktop yet. Please report what you see.
   so, and warns when the keyboard switch would come back on after a
   restart.
 - Hover over the icon to see one line per device.
-- Right-click (or left-click) for the menu: device lines, "Also read
+- Windows: double-click the icon to read the battery now, as in the
+  C# app. Not tried on a real desktop yet.
+- Right-click for the menu (macOS: left-click works too): device lines, "Also read
   AULA L99 keyboard", "Refresh now" and "Quit".
 - AULA L99 keyboard (2.4 GHz dongle `05AC:024F`): tick "Also read AULA
   L99 keyboard" in the menu. It is off until you tick it, because other
