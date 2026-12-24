@@ -26,7 +26,7 @@ use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, with_number, Language, Text};
-use ajazz_tray::view::{build_view, View};
+use ajazz_tray::view::{build_view, IconChoices, View};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -39,10 +39,13 @@ fn notices(updates: &[DeviceUpdate], names: &Names, settings: Settings) -> Vec<N
     let language = language_of(settings);
     for update in updates {
         let name = names.shown(&update.name);
-        let events = update
-            .events
-            .iter()
-            .filter(|event| is_wanted(**event, settings));
+        let quiet = names.quiet_unplug().contains(&update.name);
+        let own = Settings {
+            unplug_alert: settings.unplug_alert && !quiet,
+            ..settings
+        };
+        let events = update.events.iter();
+        let events = events.filter(|event| is_wanted(**event, own));
         found.extend(events.filter_map(|event| notice_for(&name, *event, language)));
     }
     found
@@ -179,11 +182,12 @@ impl Worker {
         view.own_lines = usual_names
             .filter_map(|device| self.names.line(device))
             .collect();
-        view.arrange_icons(
-            self.names.off_icon(),
-            settings.device_icons,
-            language_of(settings),
-        );
+        let choices = IconChoices {
+            left_out: self.names.off_icon().clone(),
+            colors: self.names.colors().clone(),
+            separate: settings.device_icons,
+        };
+        view.arrange_icons(&choices, language_of(settings));
         (view, notices)
     }
 
@@ -462,6 +466,7 @@ pub(crate) fn poll_forever(
 mod tests {
     use super::*;
     use ajazz_core::history::{format_row, Sample, HEADER};
+    use ajazz_core::monitor::Event;
     use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
     use std::path::Path;
 
@@ -560,5 +565,21 @@ mod tests {
         assert!(worker.record_history(with_history(false)).is_empty());
         assert_eq!(read(), written);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_device_can_be_quiet_when_it_is_unplugged() {
+        let update = |name: &str| DeviceUpdate {
+            name: name.to_owned(),
+            events: vec![Event::ReceiverDisconnected, Event::LowBattery { below: 10 }],
+        };
+        let updates = [update("dock #1"), update("dock #2")];
+        let names = Names::parse("dock #1= | unplug=off");
+        assert_eq!(notices(&updates, &names, Settings::default()).len(), 3);
+        let off = Settings {
+            unplug_alert: false,
+            ..Settings::default()
+        };
+        assert_eq!(notices(&updates, &names, off).len(), 2);
     }
 }

@@ -1,5 +1,6 @@
 //! Tests for the choices the window makes for one device.
 
+use ajazz_tray::icon::IconColor;
 use ajazz_tray::names::{Names, HEADER, MAX_LENGTH};
 use ajazz_tray::own_choice::{save_choice, with_choice, OwnChoice};
 use ajazz_tray::settings::parse_alerts;
@@ -23,6 +24,10 @@ fn every_choice_arrives_with_its_device() {
         OwnChoice::Interval(None),
         OwnChoice::OnIcon(true),
         OwnChoice::OnIcon(false),
+        OwnChoice::Color(Some(IconColor::Teal)),
+        OwnChoice::Color(None),
+        OwnChoice::UnplugAlert(true),
+        OwnChoice::UnplugAlert(false),
     ];
     for choice in choices {
         let line = choice.to_line("dock | x\n#1");
@@ -34,6 +39,7 @@ fn every_choice_arrives_with_its_device() {
         "own-alerts=7|a",
         "own-interval=1|a",
         "own-icon=on|a",
+        "own-color=red|a",
         "own-name=a",
         "x",
     ] {

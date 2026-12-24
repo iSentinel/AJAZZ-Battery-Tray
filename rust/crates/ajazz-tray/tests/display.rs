@@ -11,7 +11,16 @@ use ajazz_tray::startup::{
 };
 use ajazz_tray::texts::Language::{self, English, Russian, Ukrainian};
 use ajazz_tray::texts::{text, with_number, Text};
-use ajazz_tray::view::{build_view, Badge};
+use ajazz_tray::view::{build_view, Badge, IconChoices};
+
+/// Choices about the icons, without own colors.
+fn choices(left_out: &[&str], separate: bool) -> IconChoices {
+    IconChoices {
+        left_out: left_out.iter().map(|name| (*name).to_owned()).collect(),
+        separate,
+        ..IconChoices::default()
+    }
+}
 
 /// A named device state.
 fn device(name: &str, state: BatteryState) -> (String, BatteryState) {
@@ -331,7 +340,7 @@ fn a_device_left_off_the_icon_stays_in_the_list() {
     ];
     let mut view = build_view(&states, Some("busy"), Language::English);
     let lines = view.lines.clone();
-    view.arrange_icons(&["keyboard".to_owned()].into(), false, Language::English);
+    view.arrange_icons(&choices(&["keyboard"], false), Language::English);
     assert_eq!(view.badge, Badge::Fresh(70));
     assert!(view.tooltip.contains("mouse") && view.tooltip.contains("busy"));
     assert!(!view.tooltip.contains("keyboard"));
@@ -342,7 +351,7 @@ fn a_device_left_off_the_icon_stays_in_the_list() {
 fn an_icon_without_devices_shows_no_number() {
     let states = [("mouse".to_owned(), BatteryState::Fresh { percent: 70 })];
     let mut view = build_view(&states, None, Language::English);
-    view.arrange_icons(&["mouse".to_owned()].into(), false, Language::English);
+    view.arrange_icons(&choices(&["mouse"], false), Language::English);
     assert_eq!(view.badge, Badge::Unknown);
 }
 
@@ -355,15 +364,14 @@ fn every_plugged_in_device_can_have_its_own_icon() {
         device("keyboard", BatteryState::Cached { percent: 20 }),
     ];
     let mut view = build_view(&states, None, Language::English);
-    let left_out = ["spare".to_owned()].into();
-    view.arrange_icons(&left_out, true, Language::English);
+    view.arrange_icons(&choices(&["spare"], true), Language::English);
     let icons = view.icons();
     let badges: Vec<Badge> = icons.iter().map(|icon| icon.badge).collect();
     assert_eq!(badges, [Badge::Fresh(70), Badge::Cached(20)]);
     assert!(icons[0].tooltip.ends_with("\nmouse: 70%"));
     assert!(icons[1].tooltip.contains("\nkeyboard: "));
     // One icon for all again.
-    view.arrange_icons(&left_out, false, Language::English);
+    view.arrange_icons(&choices(&["spare"], false), Language::English);
     assert_eq!(view.icons().len(), 1);
 }
 
@@ -371,20 +379,47 @@ fn every_plugged_in_device_can_have_its_own_icon() {
 fn one_icon_stays_when_nothing_is_plugged_in() {
     let states = [device("dock", BatteryState::Disconnected)];
     let mut view = build_view(&states, None, Language::English);
-    view.arrange_icons(&[].into(), true, Language::English);
+    view.arrange_icons(&choices(&[], true), Language::English);
     assert_eq!(view.icons().len(), 1);
     assert!(view.tooltip.contains("dock"));
 }
 
 #[test]
-fn only_the_chosen_one_of_two_devices_with_the_same_name_is_left_out() {
+fn an_icon_has_the_color_of_the_device_it_shows() {
     let states = [
-        device("AJ159", BatteryState::Fresh { percent: 10 }),
-        device("AJ159", BatteryState::Fresh { percent: 20 }),
+        device("mouse", BatteryState::Fresh { percent: 70 }),
+        device("keyboard", BatteryState::Fresh { percent: 60 }),
     ];
     let mut view = build_view(&states, None, Language::English);
-    view.usual_names = vec!["dock #1".to_owned(), "dock #2".to_owned()];
-    view.arrange_icons(&["dock #1".to_owned()].into(), true, Language::English);
-    let badges: Vec<Badge> = view.icons().iter().map(|icon| icon.badge).collect();
-    assert_eq!(badges, [Badge::Fresh(20)]);
+    let mut choices = choices(&[], false);
+    choices.colors = [("keyboard".to_owned(), IconColor::Teal)].into();
+    // One icon: the keyboard has the lowest charge.
+    view.arrange_icons(&choices, Language::English);
+    assert_eq!(view.icons()[0].color, Some(IconColor::Teal));
+    choices.separate = true;
+    view.arrange_icons(&choices, Language::English);
+    let colors: Vec<_> = view.icons().iter().map(|icon| icon.color).collect();
+    assert_eq!(colors, [None, Some(IconColor::Teal)]);
+}
+
+#[test]
+fn devices_with_the_same_name_keep_their_own_choices() {
+    let states = [10, 20, 30].map(|percent| device("AJ159", BatteryState::Fresh { percent }));
+    let mut view = build_view(&states, None, Language::English);
+    view.usual_names = ["dock #1", "dock #2", "dock #3"].map(str::to_owned).into();
+    let mut choices = choices(&["dock #1"], true);
+    let color = |dock: &str, color| (dock.to_owned(), color);
+    choices.colors = [
+        color("dock #1", IconColor::Pink),
+        color("dock #3", IconColor::Teal),
+    ]
+    .into();
+    view.arrange_icons(&choices, Language::English);
+    let icons = view.icons();
+    let shown: Vec<_> = icons.iter().map(|icon| (icon.badge, icon.color)).collect();
+    let expected = [
+        (Badge::Fresh(20), None),
+        (Badge::Fresh(30), Some(IconColor::Teal)),
+    ];
+    assert_eq!(shown, expected);
 }

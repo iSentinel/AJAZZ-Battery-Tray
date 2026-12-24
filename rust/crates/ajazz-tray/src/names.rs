@@ -21,6 +21,9 @@
 //! With `| icon=off` the tray icon and its tooltip leave this device
 //! out. It is still read, listed and watched for a low battery.
 //!
+//! `| color=teal` gives the device its own icon color, and with
+//! `| unplug=off` it raises no notification when it is unplugged.
+//!
 //! A name belongs to the usual device name, which numbers devices of
 //! the same kind in the order the system lists them (`#1`, `#2`). It
 //! is not tied to one piece of hardware: two identical receivers can
@@ -29,6 +32,7 @@
 //! The names are for display only. History files and everything sent
 //! to a device keep using the usual name.
 
+use crate::icon::IconColor;
 use crate::report_file::replace_report;
 use crate::settings::{alerts_text, parse_alerts};
 use ajazz_core::alerts::Thresholds;
@@ -53,6 +57,9 @@ pub const HEADER: &str = "\
 # The device is then read less often than the others.
 # With \"icon=off\" the tray icon does not show this device:
 #   My keyboard | icon=off
+# With \"color=teal\" its icon has this color while the battery is
+# fine (green, blue, purple, teal, pink or slate), and \"unplug=off\"
+# means no notification when it is unplugged.
 # So a name cannot contain the sign \"|\".
 # A name belongs to a place in the list (\"#1\", \"#2\"), not to one
 # piece of hardware: two receivers of the same kind can swap places
@@ -68,6 +75,8 @@ pub struct Names {
     alerts: BTreeMap<String, Thresholds>,
     intervals: BTreeMap<String, u32>,
     off_icon: BTreeSet<String>,
+    colors: BTreeMap<String, IconColor>,
+    quiet_unplug: BTreeSet<String>,
 }
 
 /// The own name in `value` if it can be used: not empty, not longer
@@ -108,10 +117,20 @@ pub(crate) fn own_interval(part: &str) -> Option<u32> {
     (key.trim() == "interval" && INTERVAL_RANGE.contains(&seconds)).then_some(seconds)
 }
 
-/// Whether one part of a line after the name is `icon=off`.
-pub(crate) fn turns_icon_off(part: &str) -> bool {
+/// The icon color in one part of a line after the name: `color=teal`.
+/// Any other part, or a color that does not exist, gives nothing.
+pub(crate) fn own_color(part: &str) -> Option<IconColor> {
+    let (key, code) = part.split_once('=')?;
+    let mut all = IconColor::ALL.iter();
+    let found = all.find(|(_, known, _)| *known == code.trim())?;
+    (key.trim() == "color").then_some(found.0)
+}
+
+/// Whether one part of a line after the name turns `key` off, such as
+/// `icon=off`.
+pub(crate) fn turns_off(part: &str, key: &str) -> bool {
     let setting = part.split_once('=');
-    setting.is_some_and(|(key, value)| key.trim() == "icon" && value.trim() == "off")
+    setting.is_some_and(|(found, value)| found.trim() == key && value.trim() == "off")
 }
 
 /// Split one line of the file into the device and what follows `=`.
@@ -145,18 +164,27 @@ impl Names {
                 names.by_device.insert(device.to_owned(), name.to_owned());
             }
             for part in parts {
-                if let Some(levels) = own_alerts(part) {
-                    names.alerts.entry(device.to_owned()).or_insert(levels);
-                }
-                if let Some(seconds) = own_interval(part) {
-                    names.intervals.entry(device.to_owned()).or_insert(seconds);
-                }
-                if turns_icon_off(part) {
-                    names.off_icon.insert(device.to_owned());
-                }
+                names.take_part(device, part);
             }
         }
         names
+    }
+
+    /// Remember what one part of a line after the name says. The first
+    /// of several levels, intervals or colors counts.
+    fn take_part(&mut self, device: &str, part: &str) {
+        let device = device.to_owned();
+        if let Some(levels) = own_alerts(part) {
+            self.alerts.entry(device).or_insert(levels);
+        } else if let Some(seconds) = own_interval(part) {
+            self.intervals.entry(device).or_insert(seconds);
+        } else if let Some(color) = own_color(part) {
+            self.colors.entry(device).or_insert(color);
+        } else if turns_off(part, "icon") {
+            self.off_icon.insert(device);
+        } else if turns_off(part, "unplug") {
+            self.quiet_unplug.insert(device);
+        }
     }
 
     /// Read the names file at `path`; no names when there is no
@@ -183,6 +211,18 @@ impl Names {
         &self.off_icon
     }
 
+    /// The own icon colors, by usual device name. A device that is not
+    /// listed has the color chosen for the program.
+    pub fn colors(&self) -> &BTreeMap<String, IconColor> {
+        &self.colors
+    }
+
+    /// The usual names of the devices that raise no notification when
+    /// they are unplugged.
+    pub fn quiet_unplug(&self) -> &BTreeSet<String> {
+        &self.quiet_unplug
+    }
+
     /// The line of the names file with everything chosen for `device`,
     /// or `None` when the file cannot hold a device of this name.
     pub fn line(&self, device: &str) -> Option<String> {
@@ -200,6 +240,12 @@ impl Names {
         if self.off_icon.contains(device) {
             line += " | icon=off";
         }
+        if let Some(color) = self.colors.get(device) {
+            line += &format!(" | color={}", color.code());
+        }
+        if self.quiet_unplug.contains(device) {
+            line += " | unplug=off";
+        }
         Some(line)
     }
 
@@ -216,6 +262,8 @@ impl Names {
 
     /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`
     /// with an own name or a known mouse model, else the usual name alone.
+    /// The usual name is always part of it, so two devices with the same
+    /// own name are still told apart.
     pub fn shown(&self, device: &str) -> String {
         let own = self.by_device.get(device);
         match own.or_else(|| self.models.get(device)) {

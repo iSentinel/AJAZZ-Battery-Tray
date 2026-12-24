@@ -99,7 +99,8 @@ impl Icons {
 
 impl<T: TrayEntry> Icons<T> {
     /// Make the icons match `faces`: change those that are there, add
-    /// missing ones and hide the rest. Each gets a menu from `menu`.
+    /// missing ones and hide the rest. Each gets a menu from `menu`,
+    /// and the color `usual` unless its device has its own.
     /// Returns false when a part failed; drawing again tries it again.
     ///
     /// Hidden icons are kept and used again: on Linux a removed icon
@@ -107,12 +108,13 @@ impl<T: TrayEntry> Icons<T> {
     fn draw(
         &mut self,
         faces: &[IconFace],
-        color: IconColor,
+        usual: IconColor,
         menu: impl Fn() -> Option<T::Menu>,
     ) -> bool {
         // First, because Windows changes only icons that are visible.
         let mut complete = self.show_first(faces.len());
         for (place, face) in faces.iter().enumerate() {
+            let color = face.color.unwrap_or(usual);
             let Some(menu) = menu() else {
                 return false;
             };
@@ -205,6 +207,7 @@ mod tests {
         let face = |name: &&str| IconFace {
             badge: Badge::Unknown,
             tooltip: (*name).to_owned(),
+            color: None,
         };
         let faces: Vec<IconFace> = names.iter().map(face).collect();
         icons.draw(&faces, IconColor::Green, || Some(()))
@@ -257,6 +260,7 @@ mod tests {
         let face = IconFace {
             badge: Badge::Unknown,
             tooltip: "e".to_owned(),
+            color: None,
         };
         assert!(!icons.draw(&[face], IconColor::Green, || None));
     }

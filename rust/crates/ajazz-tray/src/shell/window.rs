@@ -12,7 +12,7 @@ use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
 use ajazz_tray::names::{cleaned, split_line, Names, MAX_LENGTH};
 use ajazz_tray::own_choice::OwnChoice;
 use ajazz_tray::settings::Settings;
-use ajazz_tray::texts::{text, with_number, Language, Text};
+use ajazz_tray::texts::{text, with_number, Language, Text, COLOR_TEXTS};
 use ajazz_tray::view::{describe_state, Badge};
 use ajazz_tray::window_link::{Snapshot, TO_FRONT};
 use eframe::egui;
@@ -163,6 +163,26 @@ fn draw_levels(
     chosen
 }
 
+/// Draw a list to choose one of `all` from; `chosen` is marked. Returns
+/// the entry that was clicked.
+fn draw_list<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id: &str,
+    chosen: T,
+    (mut all, label): (impl Iterator<Item = T>, impl Fn(T) -> String),
+) -> Option<T> {
+    let list = egui::ComboBox::from_id_salt(id)
+        .selected_text(label(chosen))
+        .width(LIST_WIDTH);
+    let opened = list.show_ui(ui, |ui| {
+        all.find(|entry| {
+            let line = ui.selectable_label(chosen == *entry, label(*entry));
+            line.clicked()
+        })
+    });
+    opened.inner.flatten()
+}
+
 /// Draw the list with the own reading intervals. Only longer ones than
 /// `usual` are offered, because a device is never read more often than
 /// the program reads.
@@ -176,28 +196,59 @@ fn draw_interval(
         None => text(language, Text::UsualInterval).to_owned(),
     };
     let longer = OWN_INTERVALS.into_iter().filter(|seconds| *seconds > usual);
-    let list = egui::ComboBox::from_id_salt("interval")
-        .selected_text(label(own))
-        .width(LIST_WIDTH);
-    let opened = list.show_ui(ui, |ui| {
-        let mut all = std::iter::once(None).chain(longer.map(Some));
-        all.find(|choice| {
-            ui.selectable_label(own == *choice, label(*choice))
-                .clicked()
-        })
-    });
-    opened.inner.flatten().map(OwnChoice::Interval)
+    let all = std::iter::once(None).chain(longer.map(Some));
+    draw_list(ui, "interval", own, (all, label)).map(OwnChoice::Interval)
+}
+
+/// Draw the list with the icon colors for one device.
+fn draw_color(ui: &mut egui::Ui, own: Option<IconColor>, language: Language) -> Option<OwnChoice> {
+    let known = || IconColor::ALL.into_iter().map(|(color, _, _)| color);
+    let label = |own: Option<IconColor>| {
+        let mut named = known().zip(COLOR_TEXTS);
+        let found = named.find(|(color, _)| Some(*color) == own);
+        let name = found.map_or(Text::UsualColor, |(_, name)| name);
+        let title = text(language, Text::ColorMenu);
+        format!("{title}: {}", text(language, name))
+    };
+    let all = std::iter::once(None).chain(known().map(Some));
+    draw_list(ui, "color", own, (all, label)).map(OwnChoice::Color)
+}
+
+/// Draw what the program does for `device` when it reads it: warnings
+/// and the interval. Returns a new choice.
+fn draw_reading(
+    ui: &mut egui::Ui,
+    device: &str,
+    own: &Names,
+    settings: Settings,
+) -> Option<OwnChoice> {
+    let language = language_of(settings);
+    let levels = own.alerts().get(device).copied();
+    let levels = draw_levels(ui, levels, (settings.alerts, language));
+    // Without the notification of the program there is nothing to turn
+    // off for one device.
+    let mut unplug = None;
+    if settings.unplug_alert {
+        let on = !own.quiet_unplug().contains(device);
+        let clicked = draw_switch(ui, on, text(language, Text::NotifyUnplugged));
+        unplug = clicked.then_some(OwnChoice::UnplugAlert(!on));
+    }
+    let interval = own.intervals().get(device).copied();
+    let interval = draw_interval(ui, interval, (settings.interval, language));
+    levels.or(unplug).or(interval)
 }
 
 /// Draw every choice for `device` except its name. Returns a new choice.
 fn draw_own(ui: &mut egui::Ui, device: &str, own: &Names, settings: Settings) -> Option<OwnChoice> {
     let language = language_of(settings);
     let on_icon = draw_on_icon(ui, device, own, language);
-    let levels = own.alerts().get(device).copied();
-    let levels = draw_levels(ui, levels, (settings.alerts, language));
-    let interval = own.intervals().get(device).copied();
-    let interval = draw_interval(ui, interval, (settings.interval, language));
-    on_icon.or(levels).or(interval)
+    let color = own.colors().get(device).copied();
+    let color = draw_color(ui, color, language);
+    // The system reads Bluetooth devices, so there is nothing to choose
+    // about reading them.
+    let is_read_here = !device.starts_with(LINE_START);
+    let reading = is_read_here.then(|| draw_reading(ui, device, own, settings));
+    on_icon.or(color).or(reading.flatten())
 }
 
 /// What the window remembers.
@@ -243,15 +294,8 @@ impl Window {
             let own = Names::parse(line);
             ui.label(device);
             self.draw_name(ui, (device, own.own(device)), language);
-            // The system reads Bluetooth devices, so there are no levels
-            // and no interval for them.
-            let choice = if device.starts_with(LINE_START) {
-                draw_on_icon(ui, device, &own, language)
-            } else {
-                ui.push_id(device, |ui| draw_own(ui, device, &own, now.settings))
-                    .inner
-            };
-            if let Some(choice) = choice {
+            let choices = ui.push_id(device, |ui| draw_own(ui, device, &own, now.settings));
+            if let Some(choice) = choices.inner {
                 send_line(&choice.to_line(device));
             }
             ui.add_space(GAP);
