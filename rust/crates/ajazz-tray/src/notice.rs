@@ -114,6 +114,11 @@ pub fn names_failed(language: Language) -> Notice {
     plain(language, Text::NamesFailed)
 }
 
+/// The notification for a battery chart that could not be made.
+pub fn chart_failed(language: Language) -> Notice {
+    plain(language, Text::ChartFailed)
+}
+
 /// The result of turning the local API on: the path of the file with
 /// the address and the token, or `None` when it could not be started.
 pub fn api_result(access_file: Option<&str>, language: Language) -> Notice {

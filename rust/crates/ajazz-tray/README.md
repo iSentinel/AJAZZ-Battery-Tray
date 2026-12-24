@@ -132,6 +132,13 @@ and not tried on a real desktop yet. Please report what you see.
   percent or more, the menu also says about how many hours are left
   at that rate. This is what was seen lately, not a statement about
   the health of the battery.
+- "Show battery chart" in the menu draws this history: one page with
+  the last 24 hours, 7 days and 30 days of every device seen since the
+  program started, opened in your browser. Hold the pointer over the
+  line to see the time and the charge. The line has a gap where
+  nothing was measured. The page is the file `battery-chart.html` next
+  to the settings file; it is made anew at each click, holds no
+  scripts and loads nothing from the internet.
 - "Save diagnostic report" in the menu writes a report for support and
   opens it in Notepad (macOS: the default text editor). It lists every
   AJAZZ interface with its USB revision, the battery replies of
@@ -186,7 +193,7 @@ new version".
 
 ## Not there yet
 
-No choice of alert levels, no settings window, no installer.
+No settings window, no installer.
 
 ## macOS (Intel, 10.13 High Sierra or newer)
 
@@ -247,6 +254,9 @@ Differences from Windows:
 
 - The tray shows no text when the pointer rests on the icon; open the
   menu to read the lines.
+- "Show battery chart" may fail to open in a browser installed as a
+  Snap or Flatpak package, because such browsers cannot read hidden
+  folders. Copy `battery-chart.html` out of the settings folder then.
 - Notifications go through the desktop's `/usr/bin/notify-send` tool
   (package `libnotify-bin`). Without it the icon still changes.
 - "Start at sign-in" writes or removes the file

@@ -104,6 +104,12 @@ pub(crate) fn names_path() -> Option<PathBuf> {
     Some(settings_path()?.with_file_name("device-names.txt"))
 }
 
+/// Where the page with the battery chart is saved: next to the settings
+/// file.
+pub(crate) fn chart_path() -> Option<PathBuf> {
+    Some(settings_path()?.with_file_name("battery-chart.html"))
+}
+
 /// `count` random bytes from the system as hexadecimal letters, or
 /// `None` when the system gives none.
 pub(crate) fn random_hex(count: usize) -> Option<String> {
@@ -402,6 +408,7 @@ impl Shell {
             }
             Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
+            Some(Choice::ShowChart) => return self.ask(Request::ShowChart),
             Some(Choice::EditNames) => return self.ask(Request::EditNames),
             Some(Choice::ToggleApi) => return self.toggle_api(),
             Some(Choice::SaveCopy) => return save_copy(chosen),
