@@ -85,3 +85,15 @@ pub fn build_view(
         tooltip,
     }
 }
+
+/// The view for the time when no reading ends any more: `last` is what
+/// was shown until now. Its number stays as an older value (gray) and
+/// one line explains what to do.
+pub fn silent_view(last: &View, language: Language) -> View {
+    let badge = match last.badge {
+        Badge::Fresh(percent) => Badge::Cached(percent),
+        other => other,
+    };
+    let explained = build_view(&[], Some(text(language, Text::NoAnswer)), language);
+    View { badge, ..explained }
+}

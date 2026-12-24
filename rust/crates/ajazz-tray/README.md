@@ -14,6 +14,10 @@ and not tried on a real desktop yet. Please report what you see.
 - Green above 25 %, orange from 11 to 25 %, red at 10 % and below.
 - Gray number: a "last known" value, for example while the mouse sleeps.
   Gray `--`: no value (no dock found, or nothing read yet).
+- When no reading ends for two minutes longer than the chosen interval
+  (a device can block the program), the number turns gray and the menu
+  says "no answer". Plug the dock in again or restart the program; the
+  number comes back by itself once a reading ends.
 - Reads the battery every 30 seconds in the background. The menu offers
   15, 30, 60 and 120 seconds.
 - Shows a Windows notification when a fresh value falls below 50, 25
