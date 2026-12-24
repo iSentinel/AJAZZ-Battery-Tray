@@ -76,8 +76,8 @@ fn paired(selector: &HSTRING) -> windows::core::Result<Vec<BluetoothDevice>> {
     Ok(search.join()?.into_iter().map(describe).collect())
 }
 
-/// Paired devices of both kinds of Bluetooth. A kind Windows cannot
-/// list gives no devices.
+/// Paired AJAZZ devices of both kinds of Bluetooth. A kind Windows
+/// cannot list gives no devices.
 fn all_paired() -> Vec<BluetoothDevice> {
     let selectors = [
         BluetoothLEDevice::GetDeviceSelectorFromPairingState(true),
