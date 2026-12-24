@@ -141,6 +141,11 @@ pub enum Text {
     CheckUpdates,
     /// Notification: there is a newer version; its number follows.
     UpdateFound,
+    /// Notification of the daily look: there is a newer version; its
+    /// number follows.
+    UpdateWaiting,
+    /// Menu switch: look for a newer version once a day.
+    DailyUpdates,
     /// Notification: there is no newer version.
     NoUpdate,
     /// Notification: looking for a newer version failed.
@@ -263,6 +268,8 @@ impl Text {
         Text::NoCopy,
         Text::CheckUpdates,
         Text::UpdateFound,
+        Text::UpdateWaiting,
+        Text::DailyUpdates,
         Text::NoUpdate,
         Text::UpdateFailed,
         Text::CopyPartial,
@@ -544,6 +551,16 @@ fn update_texts(text: Text) -> Translations {
             "A new version is available, its page is opened:",
             "Есть новая версия, открыта её страница:",
             "Є нова версія, відкрито її сторінку:",
+        ),
+        Text::UpdateWaiting => (
+            "A new version is available. \"Check for a new version\" in the menu opens its page:",
+            "Есть новая версия. Её страницу откроет пункт меню «Проверить новую версию»:",
+            "Є нова версія. Її сторінку відкриє пункт меню «Перевірити нову версію»:",
+        ),
+        Text::DailyUpdates => (
+            "Check for a new version every day",
+            "Проверять новую версию каждый день",
+            "Перевіряти нову версію щодня",
         ),
         Text::NoUpdate => (
             "No newer version was found.",

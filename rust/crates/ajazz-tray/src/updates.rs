@@ -1,9 +1,9 @@
-//! Looks for a newer version of this program when the user asks for it.
+//! Looks for a newer version of this program: when the user asks for
+//! it, and once a day if the user turned that on.
 //!
-//! The list of published releases is read from GitHub, once per click
-//! in the menu and never by itself. The program only says what it
-//! found and opens the page of the new version; it downloads and
-//! installs nothing.
+//! The list of published releases is read from GitHub. The program only
+//! says what it found and, after a click in the menu, opens the page of
+//! the new version; it downloads and installs nothing.
 //!
 //! The list is fetched by `curl`, a tool that is part of Windows and
 //! macOS and common on Linux, so this program needs no network code of
@@ -13,6 +13,7 @@
 use serde_json::Value;
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// Where GitHub lists the newest releases of the project, of all its
 /// apps. A list of tags would be shorter, but a tag can exist without a
@@ -128,4 +129,49 @@ pub fn fetch(mut curl: Command) -> Option<Vec<u8>> {
     let finished = running.wait().ok()?;
     let is_whole = read.is_ok() && answer.len() as u64 <= MAX_ANSWER;
     (finished.success() && is_whole).then_some(answer)
+}
+
+/// The first daily look comes this long after the program started or
+/// the switch was turned on.
+pub const FIRST_WAIT: Duration = Duration::from_secs(60);
+/// The wait after a look that worked: a day.
+pub const NEXT_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
+/// The wait after a look that failed: an hour.
+pub const FAILED_WAIT: Duration = Duration::from_secs(60 * 60);
+
+/// Decides when the daily look for a newer version is due and which of
+/// its results the user has not been told yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DailyLook {
+    /// When to look next; `None` while the switch is off.
+    due: Option<Instant>,
+    /// The version the user was told about last.
+    told: Option<String>,
+}
+
+impl DailyLook {
+    /// True when it is time to look at `now`. `enabled` is the state of
+    /// the switch in the menu.
+    pub fn is_due(&mut self, enabled: bool, now: Instant) -> bool {
+        if !enabled {
+            self.due = None;
+            return false;
+        }
+        now >= *self.due.get_or_insert(now + FIRST_WAIT)
+    }
+
+    /// A look ended at `now` with `outcome`, whoever asked for it: plan
+    /// the next one. Returns true when it found a version the user was
+    /// not told about since the program started.
+    pub fn is_news(&mut self, outcome: &Outcome, now: Instant) -> bool {
+        let wait = match outcome {
+            Outcome::Failed => FAILED_WAIT,
+            _ => NEXT_WAIT,
+        };
+        self.due = self.due.map(|_| now + wait);
+        let Outcome::Newer { version, .. } = outcome else {
+            return false;
+        };
+        self.told.replace(version.clone()).as_ref() != Some(version)
+    }
 }

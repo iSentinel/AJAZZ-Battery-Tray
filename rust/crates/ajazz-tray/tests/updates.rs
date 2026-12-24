@@ -1,7 +1,8 @@
 //! Tests for the look for a newer version. No network is used.
 
-use ajazz_tray::updates::{compare, fetch, Outcome};
+use ajazz_tray::updates::{compare, fetch, DailyLook, Outcome, FAILED_WAIT, FIRST_WAIT, NEXT_WAIT};
 use std::process::Command;
+use std::time::Instant;
 
 /// A list as GitHub sends it: tag and "is a draft" of each release.
 fn listing_with_drafts(releases: &[(&str, bool)]) -> Vec<u8> {
@@ -132,4 +133,48 @@ fn only_a_whole_answer_of_a_tool_that_succeeded_counts() {
     assert_eq!(fetch(stand_in("printf '[]'; exit 22")), None);
     // An answer without an end is cut off instead of read forever.
     assert_eq!(fetch(stand_in("exec cat /dev/zero")), None);
+}
+
+/// An outcome with this newer version.
+fn found(version: &str) -> Outcome {
+    let (version, page) = (version.to_owned(), String::new());
+    Outcome::Newer { version, page }
+}
+
+#[test]
+fn the_daily_look_runs_only_while_it_is_turned_on() {
+    let start = Instant::now();
+    let mut daily = DailyLook::default();
+    assert!(!daily.is_due(false, start + NEXT_WAIT));
+    // The wait starts when the switch is turned on, and starts again
+    // after it was off.
+    assert!(!daily.is_due(true, start));
+    assert!(daily.is_due(true, start + FIRST_WAIT));
+    assert!(!daily.is_due(false, start + FIRST_WAIT));
+    assert!(!daily.is_due(true, start + FIRST_WAIT));
+}
+
+#[test]
+fn the_next_look_comes_after_a_day_or_an_hour_after_a_failure() {
+    for (outcome, wait) in [
+        (Outcome::NoNewer, NEXT_WAIT),
+        (Outcome::Failed, FAILED_WAIT),
+    ] {
+        let start = Instant::now();
+        let mut daily = DailyLook::default();
+        daily.is_due(true, start);
+        assert!(!daily.is_news(&outcome, start));
+        assert!(!daily.is_due(true, start + wait - FIRST_WAIT));
+        assert!(daily.is_due(true, start + wait));
+    }
+}
+
+#[test]
+fn each_new_version_is_told_once() {
+    let now = Instant::now();
+    let mut daily = DailyLook::default();
+    assert!(daily.is_news(&found("0.3.0"), now));
+    assert!(!daily.is_news(&found("0.3.0"), now));
+    assert!(!daily.is_news(&Outcome::NoNewer, now));
+    assert!(daily.is_news(&found("0.4.0"), now));
 }

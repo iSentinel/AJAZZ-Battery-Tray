@@ -11,6 +11,7 @@
 //! interval=60
 //! language=auto
 //! alerts=50,25,10
+//! daily_updates=false
 //! ```
 
 use crate::icon::IconColor;
@@ -42,11 +43,13 @@ pub struct Settings {
     pub language: Option<Language>,
     /// Which low battery levels raise a notification.
     pub alerts: Thresholds,
+    /// Look for a newer version of this program once a day.
+    pub daily_updates: bool,
 }
 
 impl Default for Settings {
     /// Keyboard off, dock clock and dock screen left alone, one reading every 30 seconds, language of Windows,
-    /// notifications at all three levels.
+    /// notifications at all three levels, no daily look for a new version.
     fn default() -> Self {
         Self {
             aula_l99: false,
@@ -57,6 +60,7 @@ impl Default for Settings {
             interval: DEFAULT_INTERVAL,
             language: None,
             alerts: Thresholds::default(),
+            daily_updates: false,
         }
     }
 }
@@ -84,6 +88,7 @@ impl Settings {
                     settings.interval = normalize_interval(seconds);
                 }
                 ("language", value) => settings.language = Language::from_code(value),
+                ("daily_updates", value) => settings.daily_updates = value == "true",
                 ("alerts", value) => settings.alerts = parse_alerts(value),
                 _ => {}
             }
@@ -95,14 +100,15 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\nbluetooth={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\n",
+            "aula_l99={}\nbluetooth={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\ndaily_updates={}\n",
             self.aula_l99,
             self.bluetooth,
             self.dock_clock,
             screen_code(self.dock_screen),
             self.icon_color.code(),
             self.interval,
-            alerts_text(self.alerts)
+            alerts_text(self.alerts),
+            self.daily_updates
         )
     }
 
