@@ -155,6 +155,17 @@ fn the_dock_clock_switch_is_off_by_default_and_saved() {
 }
 
 #[test]
+fn the_daily_look_for_a_new_version_is_off_by_default_and_saved() {
+    assert!(!Settings::default().daily_updates);
+    assert!(!Settings::parse("daily_updates=yes\n").daily_updates);
+    let on = Settings {
+        daily_updates: true,
+        ..Settings::default()
+    };
+    assert_eq!(Settings::parse(&on.to_text()), on);
+}
+
+#[test]
 fn the_dock_screen_choice_is_off_by_default_and_saved() {
     assert_eq!(Settings::default().dock_screen, ScreenMode::Off);
     for wrong in ["dock_screen=on\n", "dock_screen=ALWAYS\n", "dock_screen=\n"] {

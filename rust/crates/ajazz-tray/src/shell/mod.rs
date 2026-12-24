@@ -28,7 +28,7 @@ use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
     already_running, api_result, copy_restored, copy_saved, save_failed, screen_not_restored,
-    start_failed, update_result, ComesBack, Notice,
+    start_failed, update_result, update_waiting, ComesBack, Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
@@ -36,7 +36,7 @@ use ajazz_tray::settings::Settings;
 use ajazz_tray::silence::Silence;
 use ajazz_tray::single::{claim, Claim};
 use ajazz_tray::texts::{text, Language, Text};
-use ajazz_tray::updates::{compare, fetch, Outcome};
+use ajazz_tray::updates::{compare, fetch, DailyLook, Outcome};
 use ajazz_tray::view::{build_view, silent_view, View};
 use menu::{build_menu, Choice};
 use std::path::PathBuf;
@@ -231,6 +231,10 @@ struct Shell {
     messages: EventLoopProxy<Message>,
     /// True while a look for a newer version is running.
     checking: bool,
+    /// True when the user asked for the look that is running.
+    asked: bool,
+    /// Plans the daily look for a newer version.
+    daily: DailyLook,
 }
 
 impl Shell {
@@ -316,9 +320,11 @@ impl Shell {
                 self.closing.timed_out(Instant::now()) && self.finish(false)
             }
             Event::UserEvent(Message::Update(view)) => {
-                self.silence.end(Instant::now());
+                let now = Instant::now();
+                self.silence.end(now);
                 self.update(view);
-                false
+                let due = self.daily.is_due(self.settings.daily_updates, now);
+                due && self.check_updates(false)
             }
             Event::UserEvent(Message::Notify(notice)) => {
                 system::notify(&notice);
@@ -391,8 +397,10 @@ impl Shell {
 
     /// Look for a newer version on a helper thread, so a slow network
     /// never holds up the menu. A click while one look is still running
-    /// changes nothing. Returns false: the program goes on.
-    fn check_updates(&mut self) -> bool {
+    /// starts no second one. `asked` is false for the daily look.
+    /// Returns false: the program goes on.
+    fn check_updates(&mut self, asked: bool) -> bool {
+        self.asked |= asked;
         if !self.checking {
             self.checking = true;
             let messages = self.messages.clone();
@@ -406,15 +414,26 @@ impl Shell {
     }
 
     /// Say what the look for a newer version found and open the page
-    /// of a newer one. Returns false: the program goes on.
+    /// of a newer one. The daily look only tells about a version that
+    /// is new to the user and opens nothing. Returns false: the program
+    /// goes on.
     fn show_update(&mut self, outcome: &Outcome) -> bool {
         self.checking = false;
+        let asked = std::mem::take(&mut self.asked);
+        let is_news = self.daily.is_news(outcome, Instant::now());
         if self.closing.is_closing() {
             return false;
         }
-        system::notify(&update_result(outcome, language_of(self.settings)));
-        if let Outcome::Newer { page, .. } = outcome {
-            system::open_page(page);
+        let language = language_of(self.settings);
+        if asked {
+            system::notify(&update_result(outcome, language));
+        }
+        match outcome {
+            Outcome::Newer { page, .. } if asked => system::open_page(page),
+            Outcome::Newer { version, .. } if is_news && self.settings.daily_updates => {
+                system::notify(&update_waiting(version, language));
+            }
+            _ => {}
         }
         false
     }
@@ -443,8 +462,9 @@ impl Shell {
             Some(Choice::ToggleApi) => return self.toggle_api(),
             Some(Choice::SaveCopy) => return save_copy(chosen),
             Some(Choice::RestoreCopy) => return self.restore_copy(),
-            Some(Choice::CheckUpdates) => return self.check_updates(),
+            Some(Choice::CheckUpdates) => return self.check_updates(true),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
+            Some(Choice::ToggleDailyUpdates) => chosen.daily_updates = !chosen.daily_updates,
             Some(Choice::ToggleBluetooth) => chosen.bluetooth = !chosen.bluetooth,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
@@ -527,6 +547,8 @@ fn run_event_loop() {
         api: None,
         messages: event_loop.create_proxy(),
         checking: false,
+        asked: false,
+        daily: DailyLook::default(),
     };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = match (shell.on_event(event), shell.deadline()) {

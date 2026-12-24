@@ -109,6 +109,15 @@ pub fn update_result(outcome: &Outcome, language: Language) -> Notice {
     }
 }
 
+/// The notification when the daily look found the newer `version`. Its
+/// page is not opened, because the user did not ask for it just now.
+pub fn update_waiting(version: &str, language: Language) -> Notice {
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body: format!("{} {version}", text(language, Text::UpdateWaiting)),
+    }
+}
+
 /// The notification of a second copy, which closes at once.
 pub fn already_running(language: Language) -> Notice {
     plain(language, Text::AlreadyRunning)

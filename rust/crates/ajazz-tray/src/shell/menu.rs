@@ -20,6 +20,7 @@ const NAMES_ID: &str = "device-names";
 const API_ID: &str = "local-api";
 const COPY_ID: &str = "save-copy";
 const RESTORE_ID: &str = "restore-copy";
+const DAILY_ID: &str = "daily-updates";
 const UPDATE_ID: &str = "check-updates";
 
 /// The plain commands at the end of the menu, in their order.
@@ -72,6 +73,8 @@ pub(crate) enum Choice {
     RestoreCopy,
     /// Look for a newer version of this program.
     CheckUpdates,
+    /// Turn the daily look for a newer version on or off.
+    ToggleDailyUpdates,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
     /// Turn the Bluetooth devices on or off.
@@ -125,6 +128,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         COPY_ID => Some(Choice::SaveCopy),
         RESTORE_ID => Some(Choice::RestoreCopy),
         UPDATE_ID => Some(Choice::CheckUpdates),
+        DAILY_ID => Some(Choice::ToggleDailyUpdates),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         BLUETOOTH_ID => Some(Choice::ToggleBluetooth),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
@@ -273,6 +277,8 @@ pub(crate) fn build_menu(
     append_languages(&menu, settings)?;
     append_colors(&menu, settings)?;
     append_check(&menu, API_ID, text(language, Text::LocalApi), api_on)?;
+    let daily = text(language, Text::DailyUpdates);
+    append_check(&menu, DAILY_ID, daily, settings.daily_updates)?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     append_commands(&menu, language)?;
     Some(menu)
