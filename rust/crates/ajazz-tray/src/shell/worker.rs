@@ -18,7 +18,7 @@ use ajazz_tray::local_api::{Publisher, Source};
 use ajazz_tray::local_server::Store;
 use ajazz_tray::names::{prepare_file, Names};
 use ajazz_tray::notice::{
-    chart_failed, clock_result, names_failed, notice_for, report_result, Notice,
+    chart_failed, clock_result, is_wanted, names_failed, notice_for, report_result, Notice,
 };
 use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
@@ -30,12 +30,17 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::event_loop::EventLoopProxy;
 
-/// The pop-ups for everything one poll changed.
-fn notices(updates: &[DeviceUpdate], names: &Names, language: Language) -> Vec<Notice> {
+/// The pop-ups for everything one poll changed, without those the user
+/// turned off.
+fn notices(updates: &[DeviceUpdate], names: &Names, settings: Settings) -> Vec<Notice> {
     let mut found = Vec::new();
+    let language = language_of(settings);
     for update in updates {
         let name = names.shown(&update.name);
-        let events = update.events.iter();
+        let events = update
+            .events
+            .iter()
+            .filter(|event| is_wanted(**event, settings));
         found.extend(events.filter_map(|event| notice_for(&name, *event, language)));
     }
     found
@@ -74,8 +79,9 @@ fn read_view(
     service: &mut Service,
     hid: &mut Option<SystemHid>,
     (names, bluetooth): (&Names, &[Line]),
-    (language, now): (Language, Duration),
+    (settings, now): (Settings, Duration),
 ) -> (View, Vec<Notice>) {
+    let language = language_of(settings);
     let problem = |service: &Service, detail: &str| {
         let view = build_view(
             &named_states(service, names, bluetooth),
@@ -96,7 +102,7 @@ fn read_view(
     match service.poll_at(backend, &std::thread::sleep, now) {
         Ok(updates) => {
             let view = build_view(&named_states(service, names, bluetooth), None, language);
-            (view, notices(&updates, names, language))
+            (view, notices(&updates, names, settings))
         }
         Err(error) => problem(service, &error.to_string()),
     }
@@ -129,6 +135,22 @@ struct Worker {
 }
 
 impl Worker {
+    /// A worker that has read nothing yet.
+    fn new(history: Option<History>, api: Option<(Publisher, Store)>) -> Self {
+        Self {
+            service: Service::new(),
+            hid: None,
+            screens: ScreenKeeper::default(),
+            clock: ClockSchedule::default(),
+            started: Instant::now(),
+            history,
+            clock_note: None,
+            report_note: None,
+            names: Names::default(),
+            api,
+        }
+    }
+
     /// Read the battery once. Returns what to show and the pop-ups.
     fn read(&mut self, settings: Settings) -> (View, Vec<Notice>) {
         self.service.set_aula_l99(settings.aula_l99);
@@ -141,7 +163,7 @@ impl Worker {
         };
         let own_intervals = self.names.intervals().iter().map(seconds).collect();
         self.service.set_device_intervals(own_intervals);
-        let moment = (language_of(settings), self.started.elapsed());
+        let moment = (settings, self.started.elapsed());
         let bluetooth = bluetooth_lines(settings);
         let shown = (&self.names, bluetooth.as_slice());
         read_view(&mut self.service, &mut self.hid, shown, moment)
@@ -201,7 +223,12 @@ impl Worker {
     /// Write the state of every device to its history file. Returns
     /// the menu lines that come from the history: how long each device
     /// still runs, and a warning when a file could not be written.
-    fn record_history(&mut self, language: Language) -> Vec<String> {
+    /// Does nothing while the user has the history turned off.
+    fn record_history(&mut self, settings: Settings) -> Vec<String> {
+        if !settings.history {
+            return Vec::new();
+        }
+        let language = language_of(settings);
         let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
         let (Some(history), Ok(since_1970)) = (self.history.as_mut(), since_1970) else {
             return Vec::new();
@@ -335,7 +362,7 @@ impl Worker {
         self.publish();
         self.update_screens(wake.settings);
         let language = language_of(wake.settings);
-        view.lines.extend(self.record_history(language));
+        view.lines.extend(self.record_history(wake.settings));
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
         if wake.save_report {
             notices.push(self.save_report(wake.settings));
@@ -374,18 +401,8 @@ pub(crate) fn poll_forever(
     start: Settings,
     (history, store): (Option<History>, Store),
 ) {
-    let mut worker = Worker {
-        service: Service::new(),
-        hid: None,
-        screens: ScreenKeeper::default(),
-        clock: ClockSchedule::default(),
-        started: Instant::now(),
-        clock_note: None,
-        history,
-        report_note: None,
-        names: Names::default(),
-        api: random_hex(16).map(|epoch| (Publisher::new(epoch), store)),
-    };
+    let api = random_hex(16).map(|epoch| (Publisher::new(epoch), store));
+    let mut worker = Worker::new(history, api);
     let mut wake = Wake::plain(start);
     loop {
         for message in worker.round(wake) {
@@ -405,5 +422,110 @@ pub(crate) fn poll_forever(
             Some(next) => wake = next,
             None => return,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ajazz_core::history::{format_row, Sample, HEADER};
+    use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+    use std::path::Path;
+
+    /// Fake system with one dock whose mouse is awake at 54 %.
+    struct OneDock;
+
+    impl FeatureDevice for OneDock {
+        fn send_feature(&mut self, _report: &[u8]) -> Result<(), HidError> {
+            Ok(())
+        }
+
+        fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
+            let mut reply = vec![report_id, 0, 0, 54, 1, 0, 1, 2];
+            reply.resize(length, 0);
+            Ok(reply)
+        }
+    }
+
+    impl HidBackend for OneDock {
+        fn interfaces(&self) -> Result<Vec<InterfaceInfo>, HidError> {
+            Ok(vec![InterfaceInfo {
+                position: 0,
+                identity: DeviceId::of(b"dock"),
+                vendor_id: 0x3151,
+                product_id: 0x5007,
+                usage_page: 0xFFFF,
+                usage: 0x02,
+                interface_number: 2,
+                product: None,
+            }])
+        }
+
+        fn open(&self, _position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+            Ok(Box::new(OneDock))
+        }
+    }
+
+    /// Settings with the history turned on or off.
+    fn with_history(history: bool) -> Settings {
+        Settings {
+            history,
+            ..Settings::default()
+        }
+    }
+
+    /// A worker that has just read [`OneDock`] and keeps its history in
+    /// `folder`.
+    fn worker(folder: &Path) -> (Worker, PathBuf) {
+        let _ = std::fs::remove_dir_all(folder);
+        let mut worker = Worker::new(Some(History::new(folder.to_owned())), None);
+        worker.service.poll(&OneDock, &|_| {}).unwrap();
+        let device = worker.service.states()[0].0.clone();
+        (worker, folder.join(file_name(&device)))
+    }
+
+    /// A history text from 60 % to 55 % that ends ten minutes ago.
+    fn last_hour() -> String {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let row = |step: u8| {
+            let time = now.as_secs() - 600 * u64::from(6 - step);
+            let reading = Reading::Online(60 - step);
+            format_row(Sample { time, reading }) + "\n"
+        };
+        format!("{HEADER}\n{}", (0..6).map(row).collect::<String>())
+    }
+
+    /// A folder name of its own for one test.
+    fn folder(test: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("ajazz-worker-{test}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn with_the_history_off_nothing_is_written_at_all() {
+        let folder = folder("off");
+        let (mut worker, _) = worker(&folder);
+        assert!(worker.record_history(with_history(false)).is_empty());
+        assert!(!folder.exists());
+    }
+
+    #[test]
+    fn turning_the_history_off_and_on_stops_and_resumes_it() {
+        let folder = folder("switch");
+        let (mut worker, file) = worker(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let before = last_hour();
+        std::fs::write(&file, &before).unwrap();
+        let read = || std::fs::read_to_string(&file).unwrap();
+
+        assert!(worker.record_history(with_history(false)).is_empty());
+        assert_eq!(read(), before);
+        // On: the new value is written and the time left is shown.
+        assert_eq!(worker.record_history(with_history(true)).len(), 1);
+        let written = read();
+        assert!(written.starts_with(&before) && written.contains(",54,online"));
+        // Off again: no estimate from the values kept in memory either.
+        assert!(worker.record_history(with_history(false)).is_empty());
+        assert_eq!(read(), written);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

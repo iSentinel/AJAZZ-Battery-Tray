@@ -12,6 +12,8 @@
 //! language=auto
 //! alerts=50,25,10
 //! daily_updates=false
+//! unplug_alert=true
+//! history=true
 //! ```
 
 use crate::icon::IconColor;
@@ -45,11 +47,15 @@ pub struct Settings {
     pub alerts: Thresholds,
     /// Look for a newer version of this program once a day.
     pub daily_updates: bool,
+    /// Raise a notification when a working receiver is unplugged.
+    pub unplug_alert: bool,
+    /// Write the battery history files.
+    pub history: bool,
 }
 
 impl Default for Settings {
     /// Keyboard off, dock clock and dock screen left alone, one reading every 30 seconds, language of Windows,
-    /// notifications at all three levels, no daily look for a new version.
+    /// all notifications, battery history written, no daily look for a new version.
     fn default() -> Self {
         Self {
             aula_l99: false,
@@ -61,6 +67,8 @@ impl Default for Settings {
             language: None,
             alerts: Thresholds::default(),
             daily_updates: false,
+            unplug_alert: true,
+            history: true,
         }
     }
 }
@@ -89,6 +97,9 @@ impl Settings {
                 }
                 ("language", value) => settings.language = Language::from_code(value),
                 ("daily_updates", value) => settings.daily_updates = value == "true",
+                // On unless turned off, as in the defaults.
+                ("unplug_alert", value) => settings.unplug_alert = value != "false",
+                ("history", value) => settings.history = value != "false",
                 ("alerts", value) => settings.alerts = parse_alerts(value),
                 _ => {}
             }
@@ -100,7 +111,7 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\nbluetooth={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\ndaily_updates={}\n",
+            "aula_l99={}\nbluetooth={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\ndaily_updates={}\nunplug_alert={}\nhistory={}\n",
             self.aula_l99,
             self.bluetooth,
             self.dock_clock,
@@ -108,7 +119,9 @@ impl Settings {
             self.icon_color.code(),
             self.interval,
             alerts_text(self.alerts),
-            self.daily_updates
+            self.daily_updates,
+            self.unplug_alert,
+            self.history
         )
     }
 

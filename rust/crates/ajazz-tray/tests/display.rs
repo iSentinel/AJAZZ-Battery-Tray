@@ -131,6 +131,8 @@ fn settings_survive_saving_and_loading() {
         aula_l99: true,
         bluetooth: true,
         daily_updates: true,
+        unplug_alert: false,
+        history: false,
         dock_clock: true,
         dock_screen: ScreenMode::Always,
         icon_color: IconColor::Teal,

@@ -129,6 +129,10 @@ and not tried on a real desktop yet. Please report what you see.
   after a restart or after plugging them in again. The names
   stay on this computer and change nothing else: history files keep
   the usual device name.
+- "Notify when a receiver is unplugged" and "Keep battery history" in
+  the menu turn these two off; both are on at first. With the history
+  off nothing is written, earlier lines stay in the files, and the
+  menu does not say how many hours are left.
 - Keeps a battery history on this computer only: one small text file
   per device in the folder `history` next to the settings file
   ("Open battery history folder" in the menu shows it). The format is

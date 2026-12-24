@@ -20,6 +20,8 @@ const NAMES_ID: &str = "device-names";
 const API_ID: &str = "local-api";
 const COPY_ID: &str = "save-copy";
 const RESTORE_ID: &str = "restore-copy";
+const UNPLUG_ID: &str = "unplug-alert";
+const KEEP_HISTORY_ID: &str = "keep-history";
 const DAILY_ID: &str = "daily-updates";
 const UPDATE_ID: &str = "check-updates";
 
@@ -51,6 +53,9 @@ const SCREEN_ID_PREFIX: &str = "dock-screen-";
 const COLOR_ID_PREFIX: &str = "icon-color-";
 const AUTOMATIC: &str = "auto";
 
+/// Finds one on/off choice in the settings.
+type Switch = fn(&mut Settings) -> &mut bool;
+
 /// What a click on a menu line asks for.
 pub(crate) enum Choice {
     /// Read the battery now.
@@ -73,16 +78,10 @@ pub(crate) enum Choice {
     RestoreCopy,
     /// Look for a newer version of this program.
     CheckUpdates,
-    /// Turn the daily look for a newer version on or off.
-    ToggleDailyUpdates,
-    /// Turn reading of the AULA L99 keyboard on or off.
-    ToggleKeyboard,
-    /// Turn the Bluetooth devices on or off.
-    ToggleBluetooth,
+    /// Turn this choice in the settings on or off.
+    Toggle(Switch),
     /// Set the clock on the dock screen now.
     SyncClockNow,
-    /// Turn keeping the dock clock set on or off.
-    ToggleAutoClock,
     /// Turn starting together with Windows on or off.
     ToggleStartWithWindows,
     /// Turn notifications below this level (50, 25 or 10) on or off.
@@ -128,11 +127,13 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         COPY_ID => Some(Choice::SaveCopy),
         RESTORE_ID => Some(Choice::RestoreCopy),
         UPDATE_ID => Some(Choice::CheckUpdates),
-        DAILY_ID => Some(Choice::ToggleDailyUpdates),
-        KEYBOARD_ID => Some(Choice::ToggleKeyboard),
-        BLUETOOTH_ID => Some(Choice::ToggleBluetooth),
+        DAILY_ID => Some(Choice::Toggle(|chosen| &mut chosen.daily_updates)),
+        UNPLUG_ID => Some(Choice::Toggle(|chosen| &mut chosen.unplug_alert)),
+        KEEP_HISTORY_ID => Some(Choice::Toggle(|chosen| &mut chosen.history)),
+        KEYBOARD_ID => Some(Choice::Toggle(|chosen| &mut chosen.aula_l99)),
+        BLUETOOTH_ID => Some(Choice::Toggle(|chosen| &mut chosen.bluetooth)),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
-        CLOCK_AUTO_ID => Some(Choice::ToggleAutoClock),
+        CLOCK_AUTO_ID => Some(Choice::Toggle(|chosen| &mut chosen.dock_clock)),
         STARTUP_ID => Some(Choice::ToggleStartWithWindows),
         _ => None,
     }
@@ -212,6 +213,8 @@ fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
         let label = with_number(language, Text::NotifyBelow, limit.into());
         append_check(menu, &id, &label, settings.alerts.is_enabled(limit))?;
     }
+    let unplugged = text(language, Text::NotifyUnplugged);
+    append_check(menu, UNPLUG_ID, unplugged, settings.unplug_alert)?;
     menu.append(&PredefinedMenuItem::separator()).ok()
 }
 
@@ -277,6 +280,8 @@ pub(crate) fn build_menu(
     append_languages(&menu, settings)?;
     append_colors(&menu, settings)?;
     append_check(&menu, API_ID, text(language, Text::LocalApi), api_on)?;
+    let keep = text(language, Text::KeepHistory);
+    append_check(&menu, KEEP_HISTORY_ID, keep, settings.history)?;
     let daily = text(language, Text::DailyUpdates);
     append_check(&menu, DAILY_ID, daily, settings.daily_updates)?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;

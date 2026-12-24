@@ -1,9 +1,10 @@
 //! Tests for saving the settings file safely and for taking queued
 //! menu requests together.
 
+use ajazz_core::monitor::Event;
 use ajazz_core::screen::ScreenMode;
 use ajazz_tray::notice::{
-    clock_result, osascript_arguments, report_result, save_failed, ComesBack, Notice,
+    clock_result, is_wanted, osascript_arguments, report_result, save_failed, ComesBack, Notice,
 };
 use ajazz_tray::report_file::{draft_path, replace_report};
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
@@ -163,6 +164,19 @@ fn the_daily_look_for_a_new_version_is_off_by_default_and_saved() {
         ..Settings::default()
     };
     assert_eq!(Settings::parse(&on.to_text()), on);
+}
+
+#[test]
+fn unplug_alert_and_history_are_on_until_turned_off() {
+    let start = Settings::parse("");
+    assert!(start.unplug_alert && start.history);
+    let off = Settings::parse("unplug_alert=false\nhistory=false\n");
+    assert!(!off.unplug_alert && !off.history);
+    assert_eq!(Settings::parse(&off.to_text()), off);
+
+    let low = Event::LowBattery { below: 10 };
+    assert!(is_wanted(Event::ReceiverDisconnected, start) && is_wanted(low, start));
+    assert!(!is_wanted(Event::ReceiverDisconnected, off) && is_wanted(low, off));
 }
 
 #[test]
