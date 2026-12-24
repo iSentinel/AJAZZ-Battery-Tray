@@ -47,6 +47,8 @@ fn named_states(service: &Service, names: &Names) -> Vec<(String, BatteryState)>
 
 /// Read the battery once. Returns what to show and the pop-ups to raise.
 /// Devices are named with the user's own `names` where there are any.
+/// `now` is the time since the program started; it makes the devices'
+/// own reading intervals work.
 ///
 /// `hid` is opened on first use and kept; if opening fails, it is tried
 /// again at the next reading.
@@ -54,7 +56,7 @@ fn read_view(
     service: &mut Service,
     hid: &mut Option<SystemHid>,
     names: &Names,
-    language: Language,
+    (language, now): (Language, Duration),
 ) -> (View, Vec<Notice>) {
     let problem = |service: &Service, detail: &str| {
         let view = build_view(&named_states(service, names), Some(detail), language);
@@ -69,7 +71,7 @@ fn read_view(
     let Some(backend) = hid.as_ref() else {
         return problem(service, "HID system is not available");
     };
-    match service.poll(backend, &std::thread::sleep) {
+    match service.poll_at(backend, &std::thread::sleep, now) {
         Ok(updates) => {
             let view = build_view(&named_states(service, names), None, language);
             (view, notices(&updates, names, language))
@@ -112,8 +114,13 @@ impl Worker {
         self.names = names_path().map_or_else(Names::default, |path| Names::load(&path));
         let own_levels = self.names.alerts().clone();
         self.service.set_device_thresholds(own_levels);
-        let language = language_of(settings);
-        read_view(&mut self.service, &mut self.hid, &self.names, language)
+        let seconds = |(device, seconds): (&String, &u32)| {
+            (device.clone(), Duration::from_secs(u64::from(*seconds)))
+        };
+        let own_intervals = self.names.intervals().iter().map(seconds).collect();
+        self.service.set_device_intervals(own_intervals);
+        let moment = (language_of(settings), self.started.elapsed());
+        read_view(&mut self.service, &mut self.hid, &self.names, moment)
     }
 
     /// Send the local time `time` to each of `docks`. Returns how many
@@ -177,7 +184,10 @@ impl Worker {
         };
         let now = since_1970.as_secs();
         let (mut lines, mut all_written) = (Vec::new(), true);
-        for (name, state) in self.service.states() {
+        // A device that rested was not measured now: nothing to write.
+        let rested = self.service.rested();
+        let measured = |(name, _): &(String, BatteryState)| !rested.contains(name);
+        for (name, state) in self.service.states().into_iter().filter(measured) {
             let recorded = history.record(&name, now, Reading::of(state));
             all_written &= recorded.is_ok();
             if let Ok(Some(hours)) = recorded {
@@ -230,9 +240,19 @@ impl Worker {
             true => Source::AulaReceiver,
             false => Source::ApexReceiver,
         };
+        // A device that rested was not measured now: its value is
+        // handed over as "last known", with the time it was measured.
+        let rested = self.service.rested();
+        let as_known = |name: &str, state| match state {
+            BatteryState::Fresh { percent } if rested.iter().any(|rested| rested == name) => {
+                BatteryState::Cached { percent }
+            }
+            other => other,
+        };
         let states = self.service.states().into_iter();
         let devices: Vec<_> = states
-            .map(|(name, state)| (source(&name), name, state))
+            .map(|(name, state)| (source(&name), as_known(&name, state), name))
+            .map(|(source, state, name)| (source, name, state))
             .collect();
         let snapshot = publisher.snapshot(since_1970.as_secs(), &devices);
         if let Ok(mut latest) = store.lock() {

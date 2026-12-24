@@ -14,6 +14,10 @@
 //! place of the levels chosen in the menu for this device only; an
 //! empty list keeps the device silent.
 //!
+//! A line can also carry the device's own reading interval:
+//! `| interval=300` reads this device every 300 seconds at most, while
+//! the others follow the menu. From 15 to 3600 seconds.
+//!
 //! A name belongs to the usual device name, which numbers devices of
 //! the same kind in the order the system lists them (`#1`, `#2`). It
 //! is not tied to one piece of hardware: two identical receivers can
@@ -41,6 +45,9 @@ pub const HEADER: &str = "\
 # Own notification levels for one device go after the name, like
 #   My mouse | alerts=25,10
 # (a list out of 50, 25 and 10; \"alerts=\" alone means none).
+# An own reading interval in seconds (15 to 3600) goes there too:
+#   My keyboard | interval=300
+# The device is then read less often than the others.
 # So a name cannot contain the sign \"|\".
 # A name belongs to a place in the list (\"#1\", \"#2\"), not to one
 # piece of hardware: two receivers of the same kind can swap places
@@ -52,6 +59,7 @@ pub const HEADER: &str = "\
 pub struct Names {
     by_device: BTreeMap<String, String>,
     alerts: BTreeMap<String, Thresholds>,
+    intervals: BTreeMap<String, u32>,
 }
 
 /// The own name in `value` if it can be used: not empty, not longer
@@ -80,6 +88,18 @@ fn own_alerts(part: &str) -> Option<Thresholds> {
     usable.then(|| parse_alerts(levels))
 }
 
+/// The shortest and the longest own reading interval, in seconds.
+pub const INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 15..=3600;
+
+/// The reading interval in one part of a line after the name:
+/// `interval=300`. Any other part, or a number out of range, gives
+/// nothing.
+fn own_interval(part: &str) -> Option<u32> {
+    let (key, seconds) = part.split_once('=')?;
+    let seconds: u32 = seconds.trim().parse().ok()?;
+    (key.trim() == "interval" && INTERVAL_RANGE.contains(&seconds)).then_some(seconds)
+}
+
 /// Split one line of the file into the device and what follows `=`.
 /// Comment lines and lines without `=` give nothing.
 fn split_line(line: &str) -> Option<(&str, &str)> {
@@ -102,8 +122,13 @@ impl Names {
             if let Some(name) = parts.next().and_then(usable) {
                 names.by_device.insert(device.to_owned(), name.to_owned());
             }
-            if let Some(levels) = parts.find_map(own_alerts) {
-                names.alerts.insert(device.to_owned(), levels);
+            for part in parts {
+                if let Some(levels) = own_alerts(part) {
+                    names.alerts.entry(device.to_owned()).or_insert(levels);
+                }
+                if let Some(seconds) = own_interval(part) {
+                    names.intervals.entry(device.to_owned()).or_insert(seconds);
+                }
             }
         }
         names
@@ -120,6 +145,12 @@ impl Names {
     /// that is not listed uses the levels chosen in the menu.
     pub fn alerts(&self) -> &BTreeMap<String, Thresholds> {
         &self.alerts
+    }
+
+    /// The own reading intervals in seconds, by usual device name. A
+    /// device that is not listed is read as often as the menu says.
+    pub fn intervals(&self) -> &BTreeMap<String, u32> {
+        &self.intervals
     }
 
     /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`

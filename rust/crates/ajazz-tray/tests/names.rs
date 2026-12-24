@@ -124,6 +124,18 @@ fn a_line_can_give_a_device_its_own_notification_levels() {
 }
 
 #[test]
+fn a_line_can_give_a_device_its_own_reading_interval() {
+    let text = "A=Mouse | interval=300 | alerts=10\nB= | interval = 15\nC=x | interval=14\nD=x | interval=3601\nE=x | interval=soon\n";
+    let names = Names::parse(text);
+    let intervals = names.intervals();
+    assert_eq!(intervals.len(), 2);
+    assert_eq!((intervals["A"], intervals["B"]), (300, 15));
+    // Both extras on one line work together.
+    assert!(names.alerts().contains_key("A"));
+    assert_eq!(names.shown("A"), "Mouse (A)");
+}
+
+#[test]
 fn a_mistyped_list_of_levels_does_not_silence_a_device() {
     for wrong in [
         "100", "typo", "25,soon", "25,,10", "25,", "0", "-10", "25;10",
