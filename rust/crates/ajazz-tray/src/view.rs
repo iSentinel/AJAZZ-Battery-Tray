@@ -3,7 +3,7 @@
 use crate::icon::IconColor;
 use crate::texts::{text, with_number, Language, Text};
 use ajazz_core::monitor::BatteryState;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Longest tooltip Windows shows for a tray icon, in characters.
 const TOOLTIP_LIMIT: usize = 127;
@@ -31,12 +31,12 @@ pub struct IconFace {
     pub color: Option<IconColor>,
 }
 
-/// What the user chose about the icons. Devices are named as in
-/// [`View::devices`].
+/// What the user chose about the icons. Devices are given by
+/// their usual names (see [`View::usual_names`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct IconChoices {
     /// Devices that are on no icon.
-    pub left_out: Vec<String>,
+    pub left_out: BTreeSet<String>,
     /// The own colors of devices.
     pub colors: BTreeMap<String, IconColor>,
     /// True when every plugged-in device gets an icon of its own.
@@ -66,6 +66,9 @@ pub struct View {
     pub badge: Badge,
     /// The devices with their states, in the order of `lines`.
     pub devices: Vec<(String, BatteryState)>,
+    /// The usual name of each of the `devices`, in the same order. The
+    /// user's choices belong to it, whatever name is shown.
+    pub usual_names: Vec<String>,
     /// What the user chose for each device, as lines of the names file
     /// (see [`crate::names::Names::line`]), so the window can change it.
     pub own_lines: Vec<String>,
@@ -91,25 +94,27 @@ impl View {
     /// With separate icons every plugged-in device gets an icon of its own:
     /// the first one is the icon that is always there.
     pub fn arrange_icons(&mut self, choices: &IconChoices, language: Language) {
-        let all = self.devices.iter().zip(&self.lines);
-        let mut kept: Vec<_> = all
+        let states = self.devices.iter().map(|(_, state)| *state);
+        let devices = self.usual_names.iter().cloned().zip(states);
+        let mut kept: Vec<_> = devices
+            .zip(&self.lines)
             .filter(|((name, _), _)| !choices.left_out.contains(name))
             .collect();
         let mut others = Vec::new();
-        let plugged_in = |((_, state), _): &(&(String, BatteryState), &String)| {
+        let plugged_in = |((_, state), _): &((String, BatteryState), &String)| {
             *state != BatteryState::Disconnected
         };
         if choices.separate && kept.iter().any(plugged_in) {
             kept.retain(plugged_in);
             others = kept.split_off(1);
         }
-        let states: Vec<_> = kept.iter().map(|(device, _)| (*device).clone()).collect();
+        let states: Vec<_> = kept.iter().map(|(device, _)| device.clone()).collect();
         let lines = kept.iter().map(|(_, line)| *line).chain(self.notes());
         let tooltip = tooltip(lines.map(String::as_str), language);
         let first = choices.face(&states, tooltip);
         let more_icons = others.into_iter().map(|(device, line)| {
             let tooltip = self::tooltip(std::iter::once(line.as_str()), language);
-            choices.face(std::slice::from_ref(device), tooltip)
+            choices.face(std::slice::from_ref(&device), tooltip)
         });
         self.more_icons = more_icons.collect();
         (self.badge, self.tooltip, self.color) = (first.badge, first.tooltip, first.color);
@@ -187,6 +192,7 @@ pub fn build_view(
     View {
         badge: pick_badge(states),
         devices: states.to_vec(),
+        usual_names: states.iter().map(|(name, _)| name.clone()).collect(),
         own_lines: Vec::new(),
         lines,
         tooltip,

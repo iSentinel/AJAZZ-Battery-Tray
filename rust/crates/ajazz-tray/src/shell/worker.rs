@@ -16,7 +16,6 @@ use ajazz_tray::bluetooth::states;
 use ajazz_tray::chart::{page, Series};
 use ajazz_tray::dock_panel::panel;
 use ajazz_tray::history::{file_name, read_samples, History};
-use ajazz_tray::icon::IconColor;
 use ajazz_tray::local_api::{Publisher, Source};
 use ajazz_tray::local_server::Store;
 use ajazz_tray::names::{prepare_file, Names};
@@ -178,18 +177,14 @@ impl Worker {
         let shown = (&mut self.names, bluetooth.as_slice());
         let (mut view, notices) = read_view(&mut self.service, &mut self.hid, shown, moment);
         let devices = self.service.states().into_iter().chain(bluetooth);
-        view.own_lines = devices
-            .filter_map(|(device, _)| self.names.line(&device))
+        view.usual_names = devices.map(|(device, _)| device).collect();
+        let usual_names = view.usual_names.iter();
+        view.own_lines = usual_names
+            .filter_map(|device| self.names.line(device))
             .collect();
-        let names = &self.names;
-        let color = |(name, color): (&String, &IconColor)| (names.shown(name), *color);
         let choices = IconChoices {
-            left_out: names
-                .off_icon()
-                .iter()
-                .map(|name| names.shown(name))
-                .collect(),
-            colors: names.colors().iter().map(color).collect(),
+            left_out: self.names.off_icon().clone(),
+            colors: self.names.colors().clone(),
             separate: settings.device_icons,
         };
         view.arrange_icons(&choices, language_of(settings));
