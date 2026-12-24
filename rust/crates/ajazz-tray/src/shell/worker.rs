@@ -177,12 +177,9 @@ impl Worker {
         view.own_lines = devices
             .filter_map(|(device, _)| self.names.line(&device))
             .collect();
-        let off_icon = self.names.off_icon();
-        if !off_icon.is_empty() {
-            let left_out: Vec<String> =
-                off_icon.iter().map(|name| self.names.shown(name)).collect();
-            view.leave_off_icon(&left_out, language_of(settings));
-        }
+        let off_icon = self.names.off_icon().iter();
+        let left_out: Vec<String> = off_icon.map(|name| self.names.shown(name)).collect();
+        view.arrange_icons(&left_out, settings.device_icons, language_of(settings));
         (view, notices)
     }
 

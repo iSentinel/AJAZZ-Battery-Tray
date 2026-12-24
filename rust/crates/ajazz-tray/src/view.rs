@@ -18,6 +18,15 @@ pub enum Badge {
     Unknown,
 }
 
+/// What one icon shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IconFace {
+    /// What to draw on the icon.
+    pub badge: Badge,
+    /// Text shown when the pointer rests on the icon.
+    pub tooltip: String,
+}
+
 /// Everything the tray shows at one moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
@@ -32,6 +41,8 @@ pub struct View {
     pub lines: Vec<String>,
     /// Text shown when the pointer rests on the icon.
     pub tooltip: String,
+    /// The further icons when every device has its own.
+    pub more_icons: Vec<IconFace>,
 }
 
 impl View {
@@ -40,16 +51,44 @@ impl View {
         self.lines.get(self.devices.len()..).unwrap_or_default()
     }
 
-    /// Leave the devices `left_out`, named as in `devices`, out of the
-    /// number on the icon and its tooltip. They stay in the lines.
-    pub fn leave_off_icon(&mut self, left_out: &[String], language: Language) {
-        let mut states = self.devices.clone();
-        states.retain(|(name, _)| !left_out.contains(name));
+    /// Decide what the icons show. The devices `left_out`, named as in
+    /// `devices`, are on no icon; they stay in the lines.
+    ///
+    /// With `separate` every plugged-in device gets an icon of its own:
+    /// the first one is the icon that is always there.
+    pub fn arrange_icons(&mut self, left_out: &[String], separate: bool, language: Language) {
+        let all = self.devices.iter().zip(&self.lines);
+        let mut kept: Vec<_> = all
+            .filter(|((name, _), _)| !left_out.contains(name))
+            .collect();
+        let mut others = Vec::new();
+        let plugged_in = |((_, state), _): &(&(String, BatteryState), &String)| {
+            *state != BatteryState::Disconnected
+        };
+        if separate && kept.iter().any(plugged_in) {
+            kept.retain(plugged_in);
+            others = kept.split_off(1);
+        }
+        let states: Vec<_> = kept.iter().map(|(device, _)| (*device).clone()).collect();
+        let lines = kept.iter().map(|(_, line)| *line).chain(self.notes());
+        let tooltip = tooltip(lines.map(String::as_str), language);
+        let more_icons = others.into_iter().map(|(device, line)| IconFace {
+            badge: pick_badge(std::slice::from_ref(device)),
+            tooltip: self::tooltip(std::iter::once(line.as_str()), language),
+        });
+        self.more_icons = more_icons.collect();
         self.badge = pick_badge(&states);
-        let of_devices = self.devices.iter().zip(&self.lines);
-        let kept = of_devices.filter(|((name, _), _)| !left_out.contains(name));
-        let lines = kept.map(|(_, line)| line).chain(self.notes());
-        self.tooltip = tooltip(lines.map(String::as_str), language);
+        self.tooltip = tooltip;
+    }
+
+    /// What each icon shows; the first is the one that is always there.
+    pub fn icons(&self) -> Vec<IconFace> {
+        let first = IconFace {
+            badge: self.badge,
+            tooltip: self.tooltip.clone(),
+        };
+        let more = self.more_icons.iter().cloned();
+        std::iter::once(first).chain(more).collect()
     }
 }
 
@@ -116,6 +155,7 @@ pub fn build_view(
         own_lines: Vec::new(),
         lines,
         tooltip,
+        more_icons: Vec::new(),
     }
 }
 

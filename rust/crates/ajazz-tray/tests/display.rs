@@ -133,6 +133,7 @@ fn settings_survive_saving_and_loading() {
         daily_updates: true,
         unplug_alert: false,
         history: false,
+        device_icons: true,
         dock_clock: true,
         dock_screen: ScreenMode::Always,
         icon_color: IconColor::Teal,
@@ -330,7 +331,7 @@ fn a_device_left_off_the_icon_stays_in_the_list() {
     ];
     let mut view = build_view(&states, Some("busy"), Language::English);
     let lines = view.lines.clone();
-    view.leave_off_icon(&["keyboard".to_owned()], Language::English);
+    view.arrange_icons(&["keyboard".to_owned()], false, Language::English);
     assert_eq!(view.badge, Badge::Fresh(70));
     assert!(view.tooltip.contains("mouse") && view.tooltip.contains("busy"));
     assert!(!view.tooltip.contains("keyboard"));
@@ -341,6 +342,36 @@ fn a_device_left_off_the_icon_stays_in_the_list() {
 fn an_icon_without_devices_shows_no_number() {
     let states = [("mouse".to_owned(), BatteryState::Fresh { percent: 70 })];
     let mut view = build_view(&states, None, Language::English);
-    view.leave_off_icon(&["mouse".to_owned()], Language::English);
+    view.arrange_icons(&["mouse".to_owned()], false, Language::English);
     assert_eq!(view.badge, Badge::Unknown);
+}
+
+#[test]
+fn every_plugged_in_device_can_have_its_own_icon() {
+    let states = [
+        device("old dock", BatteryState::Disconnected),
+        device("mouse", BatteryState::Fresh { percent: 70 }),
+        device("spare", BatteryState::Fresh { percent: 50 }),
+        device("keyboard", BatteryState::Cached { percent: 20 }),
+    ];
+    let mut view = build_view(&states, None, Language::English);
+    let left_out = ["spare".to_owned()];
+    view.arrange_icons(&left_out, true, Language::English);
+    let icons = view.icons();
+    let badges: Vec<Badge> = icons.iter().map(|icon| icon.badge).collect();
+    assert_eq!(badges, [Badge::Fresh(70), Badge::Cached(20)]);
+    assert!(icons[0].tooltip.ends_with("\nmouse: 70%"));
+    assert!(icons[1].tooltip.contains("\nkeyboard: "));
+    // One icon for all again.
+    view.arrange_icons(&left_out, false, Language::English);
+    assert_eq!(view.icons().len(), 1);
+}
+
+#[test]
+fn one_icon_stays_when_nothing_is_plugged_in() {
+    let states = [device("dock", BatteryState::Disconnected)];
+    let mut view = build_view(&states, None, Language::English);
+    view.arrange_icons(&[], true, Language::English);
+    assert_eq!(view.icons().len(), 1);
+    assert!(view.tooltip.contains("dock"));
 }
