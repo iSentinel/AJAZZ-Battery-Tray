@@ -27,13 +27,14 @@ use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
-    api_result, copy_restored, copy_saved, save_failed, screen_not_restored, start_failed,
-    update_result, ComesBack, Notice,
+    already_running, api_result, copy_restored, copy_saved, save_failed, screen_not_restored,
+    start_failed, update_result, ComesBack, Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::silence::Silence;
+use ajazz_tray::single::{claim, Claim};
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::updates::{compare, fetch, Outcome};
 use ajazz_tray::view::{build_view, silent_view, View};
@@ -484,8 +485,22 @@ impl Shell {
     }
 }
 
-/// Run the tray until the user picks "Exit".
+/// Run the tray until the user picks "Exit". A second copy only says
+/// that the program is running already, and ends.
 pub fn run() {
+    // Kept until the program ends: it holds the lock.
+    let _only = match settings_path().map(|path| claim(&path.with_file_name("running.lock"))) {
+        Some(Claim::AlreadyRunning) => {
+            system::notify(&already_running(language_of(load_settings())));
+            return;
+        }
+        other => other,
+    };
+    run_event_loop();
+}
+
+/// Start the worker and the window system loop; never returns.
+fn run_event_loop() {
     let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
     system::prepare(&mut event_loop);
     let menu_proxy = event_loop.create_proxy();

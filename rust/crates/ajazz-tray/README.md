@@ -18,6 +18,9 @@ and not tried on a real desktop yet. Please report what you see.
   (a device can block the program), the number turns gray and the menu
   says "no answer". Plug the dock in again or restart the program; the
   number comes back by itself once a reading ends.
+- Runs once for each user: a second start only shows a notification
+  and closes, so two copies never ask the dock at the same time. It
+  does not notice the other AJAZZ Battery Tray app; quit that yourself.
 - Reads the battery every 30 seconds in the background. The menu offers
   15, 30, 60 and 120 seconds.
 - Shows a Windows notification when a fresh value falls below 50, 25

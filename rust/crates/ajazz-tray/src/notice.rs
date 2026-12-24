@@ -109,6 +109,11 @@ pub fn update_result(outcome: &Outcome, language: Language) -> Notice {
     }
 }
 
+/// The notification of a second copy, which closes at once.
+pub fn already_running(language: Language) -> Notice {
+    plain(language, Text::AlreadyRunning)
+}
+
 /// The notification for a names file that could not be made ready.
 pub fn names_failed(language: Language) -> Notice {
     plain(language, Text::NamesFailed)
