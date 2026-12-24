@@ -133,6 +133,8 @@ pub enum Text {
     CopyFailed,
     /// Notification: there is no copy to bring back.
     NoCopy,
+    /// Notification: only a part of the copy was written.
+    CopyPartial,
     /// Menu: the list of icon colors.
     ColorMenu,
     /// Icon color: green.
@@ -225,6 +227,7 @@ impl Text {
         Text::CopyRestored,
         Text::CopyFailed,
         Text::NoCopy,
+        Text::CopyPartial,
         Text::ColorMenu,
         Text::ColorGreen,
         Text::ColorBlue,
@@ -601,6 +604,11 @@ fn copy_texts(text: Text) -> Translations {
             "There is no copy of the settings to restore.",
             "Копии настроек для восстановления нет.",
             "Копії налаштувань для відновлення немає.",
+        ),
+        Text::CopyPartial => (
+            "Only a part of the settings was written and the earlier files could not be put back. Please check the settings.",
+            "Записана только часть настроек, и прежние файлы вернуть не удалось. Проверьте настройки.",
+            "Записано лише частину налаштувань, і попередні файли повернути не вдалося. Перевірте налаштування.",
         ),
         _ => ("", "", ""),
     }

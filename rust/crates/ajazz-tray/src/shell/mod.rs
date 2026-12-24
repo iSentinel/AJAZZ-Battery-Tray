@@ -20,7 +20,7 @@ mod menu;
 mod system;
 mod worker;
 
-use ajazz_tray::backup::copy_files;
+use ajazz_tray::backup::{copy_files, CopyError};
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, IconColor, SIZE};
@@ -115,10 +115,12 @@ fn api_access_path() -> Option<PathBuf> {
     Some(settings_path()?.with_file_name("local-api.txt"))
 }
 
-/// Where the copy of the settings is kept: the folder `settings-copy`
-/// next to the settings file.
-fn copy_folder() -> Option<PathBuf> {
-    Some(settings_path()?.with_file_name("settings-copy"))
+/// The folder of the settings in use and, inside it, the folder
+/// `settings-copy` where their copy is kept.
+fn live_and_copy() -> Option<(PathBuf, PathBuf)> {
+    let live = settings_path()?.parent()?.to_path_buf();
+    let copy = live.join("settings-copy");
+    Some((live, copy))
 }
 
 /// Save a copy of the settings and the device names, show its folder
@@ -127,16 +129,17 @@ fn copy_folder() -> Option<PathBuf> {
 /// Returns false: the program goes on.
 fn save_copy(settings: Settings) -> bool {
     let written = save_settings(settings);
-    let folders = settings_path().zip(copy_folder());
-    let saved = folders.filter(|_| written).and_then(|(live, copy)| {
-        let files = copy_files(live.parent()?, &copy).ok()?;
-        (files > 0).then_some(copy)
-    });
-    if let Some(folder) = &saved {
+    let folders = live_and_copy().filter(|_| written);
+    // The settings were just written, so there is always a file.
+    let saved = folders
+        .ok_or(CopyError::Unchanged)
+        .and_then(|(live, copy)| copy_files(&live, &copy).map(|_| copy));
+    if let Ok(folder) = &saved {
         system::open_folder(folder);
     }
-    let shown = saved.as_ref().map(|folder| folder.display().to_string());
-    system::notify(&copy_saved(shown.as_deref(), language_of(settings)));
+    let shown = saved.map(|folder| folder.display().to_string());
+    let shown = shown.as_deref().map_err(|error| *error);
+    system::notify(&copy_saved(shown, language_of(settings)));
     false
 }
 
@@ -331,9 +334,11 @@ impl Shell {
     /// use them at once and say how it went. Returns false: the
     /// program goes on.
     fn restore_copy(&mut self) -> bool {
-        let folders = settings_path().zip(copy_folder());
-        let files = folders.and_then(|(live, copy)| copy_files(&copy, live.parent()?).ok());
-        if files.is_some_and(|files| files > 0) {
+        let folders = live_and_copy().ok_or(CopyError::Unchanged);
+        let files = folders.and_then(|(live, copy)| copy_files(&copy, &live));
+        // After a change, also one that stopped half-way, the files
+        // are read again so the program uses what is on the disk.
+        if !matches!(files, Ok(0) | Err(CopyError::Unchanged)) {
             self.apply(load_settings());
         }
         system::notify(&copy_restored(files, language_of(self.settings)));
