@@ -56,6 +56,7 @@ dependencies = [
  "ajazz-hid",
  "ajazz-service",
  "getrandom",
+ "serde_json",
  "sys-locale",
  "tao",
  "tauri-winrt-notification",

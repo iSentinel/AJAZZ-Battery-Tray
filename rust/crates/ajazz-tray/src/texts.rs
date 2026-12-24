@@ -135,6 +135,14 @@ pub enum Text {
     CopyFailed,
     /// Notification: there is no copy to bring back.
     NoCopy,
+    /// Menu: look for a newer version of this program.
+    CheckUpdates,
+    /// Notification: there is a newer version; its number follows.
+    UpdateFound,
+    /// Notification: there is no newer version.
+    NoUpdate,
+    /// Notification: looking for a newer version failed.
+    UpdateFailed,
     /// Notification: only a part of the copy was written.
     CopyPartial,
     /// Menu: the list of icon colors.
@@ -230,6 +238,10 @@ impl Text {
         Text::CopyRestored,
         Text::CopyFailed,
         Text::NoCopy,
+        Text::CheckUpdates,
+        Text::UpdateFound,
+        Text::NoUpdate,
+        Text::UpdateFailed,
         Text::CopyPartial,
         Text::ColorMenu,
         Text::ColorGreen,
@@ -458,7 +470,7 @@ fn menu_texts(text: Text) -> Translations {
 
 /// The wording groups; each knows its own texts and gives empty
 /// wording for the others.
-const GROUPS: [fn(Text) -> Translations; 9] = [
+const GROUPS: [fn(Text) -> Translations; 10] = [
     state_texts,
     clock_texts,
     notice_texts,
@@ -468,6 +480,7 @@ const GROUPS: [fn(Text) -> Translations; 9] = [
     file_texts,
     color_texts,
     copy_texts,
+    update_texts,
 ];
 
 /// The text in the given language.
@@ -477,6 +490,34 @@ pub fn text(language: Language, text: Text) -> &'static str {
     let mut wordings = GROUPS.iter().map(|group| group(text));
     let translations = wordings.find(|known| !known.0.is_empty());
     in_language(language, translations.unwrap_or(("", "", "")))
+}
+
+/// Texts about newer versions of this program. Other texts give empty
+/// strings here.
+fn update_texts(text: Text) -> Translations {
+    match text {
+        Text::CheckUpdates => (
+            "Check for a new version",
+            "Проверить новую версию",
+            "Перевірити нову версію",
+        ),
+        Text::UpdateFound => (
+            "A new version is available, its page is opened:",
+            "Есть новая версия, открыта её страница:",
+            "Є нова версія, відкрито її сторінку:",
+        ),
+        Text::NoUpdate => (
+            "No newer version was found.",
+            "Более новой версии нет.",
+            "Новішої версії немає.",
+        ),
+        Text::UpdateFailed => (
+            "Could not check for a new version. Is there an internet connection?",
+            "Не удалось проверить новую версию. Есть ли подключение к интернету?",
+            "Не вдалося перевірити нову версію. Чи є підключення до інтернету?",
+        ),
+        _ => ("", "", ""),
+    }
 }
 
 /// Texts about the files this program keeps, its name, and the

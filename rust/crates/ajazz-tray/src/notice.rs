@@ -3,6 +3,7 @@
 use crate::backup::CopyError;
 use crate::settings::Settings;
 use crate::texts::{text, with_number, Language, Text};
+use crate::updates::Outcome;
 use ajazz_core::monitor::Event;
 use ajazz_core::screen::ScreenMode;
 
@@ -93,6 +94,18 @@ fn plain(language: Language, body: Text) -> Notice {
     Notice {
         title: text(language, Text::ProgramName).to_owned(),
         body: text(language, body).to_owned(),
+    }
+}
+
+/// The result of "check for a new version".
+pub fn update_result(outcome: &Outcome, language: Language) -> Notice {
+    match outcome {
+        Outcome::Newer { version, .. } => Notice {
+            title: text(language, Text::ProgramName).to_owned(),
+            body: format!("{} {version}", text(language, Text::UpdateFound)),
+        },
+        Outcome::NoNewer => plain(language, Text::NoUpdate),
+        Outcome::Failed => plain(language, Text::UpdateFailed),
     }
 }
 

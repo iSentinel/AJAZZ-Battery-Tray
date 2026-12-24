@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 ajazz-core = { path = "../ajazz-core" }
+# Reads the list of versions when the user looks for a newer version.
+serde_json = "1"
 
 # The tray icon exists for Windows, macOS and Linux. On other systems
 # the crate still builds, so its display rules can be tested.

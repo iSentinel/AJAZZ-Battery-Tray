@@ -156,6 +156,14 @@ and not tried on a real desktop yet. Please report what you see.
   devices the icon shows the lowest fresh value; the tooltip and the
   menu list all of them.
 
+- "Check for a new version" in the menu asks GitHub for the list of
+  versions of this Rust program, only when you click it. It says what
+  it found and opens the page of a newer version in the browser;
+  nothing is downloaded or installed by itself. The request is made by
+  the system tool `curl` (part of macOS and of Windows 10 and newer; on
+  Linux the package `curl`) and holds nothing about you or your
+  devices. No Rust version is published yet, so for now the answer is
+  "No newer version was found".
 - "Also show AJAZZ Bluetooth devices" (Windows and Linux, off until
   you tick it) adds one line per paired Bluetooth device whose name
   contains AJAZZ, AJ159 or AJ179. The program sends nothing to the
@@ -172,7 +180,9 @@ and not tried on a real desktop yet. Please report what you see.
 It sends only the battery status requests, the same ones the existing
 apps send, and changes no setting of the mouse. The only file it writes
 is its own settings file; the only registry value it touches is its own
-start-up entry, and only when you use that menu line. It uses no network and shows no serial numbers.
+start-up entry, and only when you use that menu line. It shows no
+serial numbers. It uses the internet only when you pick "Check for a
+new version".
 
 ## Not there yet
 

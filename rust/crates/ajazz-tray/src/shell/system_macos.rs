@@ -29,6 +29,16 @@ pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("open").arg(folder).spawn();
 }
 
+/// Show a web page in the usual browser.
+pub(crate) fn open_page(address: &str) {
+    let _ = Command::new("/usr/bin/open").arg(address).spawn();
+}
+
+/// The tool that fetches the list of versions; part of macOS.
+pub(crate) fn curl() -> Option<Command> {
+    Some(Command::new("/usr/bin/curl"))
+}
+
 /// False: this program cannot yet ask this system for the charge of
 /// Bluetooth devices, so the menu has no switch for it.
 pub(crate) const CAN_READ_BLUETOOTH: bool = false;
