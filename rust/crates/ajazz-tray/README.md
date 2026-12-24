@@ -21,11 +21,11 @@ and not tried on a real desktop yet. Please report what you see.
 - Runs once for each user: a second start only shows a notification
   and closes, so two copies never ask the dock at the same time. It
   does not notice the other AJAZZ Battery Tray app; quit that yourself.
-- Reads the battery every 30 seconds in the background. The menu offers
+- Reads the battery every 30 seconds in the background. The window offers
   15, 30, 60 and 120 seconds.
 - Shows a Windows notification when a fresh value falls below 50, 25
   or 10 % and when a receiver that worked is unplugged. Each of the
-  three levels can be turned off in the menu ("Notify below 50%" and
+  three levels can be turned off in the window ("Notify below 50%" and
   so on). A level turned on while the battery is already below it
   notifies once at the next reading, unless that level was already
   passed together with a more urgent notification (then it waits until
@@ -33,9 +33,9 @@ and not tried on a real desktop yet. Please report what you see.
   PowerShell", because the program has no installer of its own yet. Notifications follow the Windows settings (Focus
   assist can hide them).
 - Texts in English, Russian and Ukrainian. The language follows Windows;
-  the "Language" menu overrides it. Device names and error details stay
+  the choice "Language" in the window overrides it. Device names and error details stay
   in English.
-- "Start with Windows" in the menu adds or removes a start-up entry for
+- "Start with Windows" in the window adds or removes a start-up entry for
   the current user (registry value `AJAZZBatteryTrayRust` under
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). It points at
   the place the program was started from, so tick it again after moving
@@ -53,7 +53,7 @@ and not tried on a real desktop yet. Please report what you see.
   update was turned off, a warning says that it comes back after a
   restart.
 - Shows the mouse charge on the dock screen ("Charge on the dock
-  screen" in the menu): "At 25% and below" puts the number (red below
+  screen" in the window): "At 25% and below" puts the number (red below
   10 %, yellow otherwise) in place of the dock's clock while the charge
   is low and brings the clock back after charging; "Always" keeps the
   number there all the time (white above 25 %). Off by default. Only a
@@ -71,11 +71,11 @@ and not tried on a real desktop yet. Please report what you see.
   another way leaves the last number on the dock. If
   the settings cannot be saved after "Off" was chosen, a warning says
   that the charge is shown again after a restart.
-- "Icon color" in the menu offers six colors for the icon while the
+- "Icon color" in the window offers six colors for the icon while the
   battery is fine: green, blue, purple, teal, pink and slate. Orange
   (25 % and below), red (10 % and below) and gray (old or no value)
   stay as they are, so a warning always looks the same.
-- "Local API for other programs (this computer only)" in the menu
+- "Local API for other programs (this computer only)" in the window
   lets another program on this computer read the battery values, for
   example the Home Assistant bridge in `integrations/home-assistant`.
   It is off at every start and stays on only until it is turned off
@@ -90,7 +90,7 @@ and not tried on a real desktop yet. Please report what you see.
   device a kind, a number that is valid until the program closes, a
   status, the value and when it was measured. It never holds device
   names, paths or serial numbers. Nothing is sent to a device for it.
-- "Save a copy of the settings" in the menu copies the settings file
+- "Save a copy of the settings" in the window copies the settings file
   and the file with the device names into the folder `settings-copy`
   next to them and shows that folder. "Restore the settings from the
   copy" brings both back and uses them at once. There is one copy; a
@@ -104,7 +104,7 @@ and not tried on a real desktop yet. Please report what you see.
   the files again. Take the folder along to move your choices to
   another computer.
 - Lets you give devices your own names: "Edit device names" in the
-  menu opens the text file `device-names.txt` (next to the settings
+  window opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.
   Write a name after `=`, for example
   `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next
@@ -114,12 +114,12 @@ and not tried on a real desktop yet. Please report what you see.
   can also give one device its own notification levels: add
   `| alerts=25,10` after the name (a list out of 50, 25 and 10;
   `alerts=` alone keeps that device silent). They take the place of
-  the levels chosen in the menu for that device only. A list with
+  the levels chosen in the window for that device only. A list with
   anything else in it, such as `alerts=100` or `alerts=25,soon`, is
-  not used at all: that device keeps the levels from the menu. In the
+  not used at all: that device keeps the levels from the window. In the
   same way `| interval=300` gives one device its own reading interval
   in seconds (15 to 3600): it is then read at most that often, while
-  the others follow the menu. Between its readings the device keeps
+  the others follow the window. Between its readings the device keeps
   its value in the menu, nothing is written to its history, and the
   local API reports the value as last known. A name itself cannot
   contain the sign `|`. A name
@@ -130,12 +130,12 @@ and not tried on a real desktop yet. Please report what you see.
   stay on this computer and change nothing else: history files keep
   the usual device name.
 - "Notify when a receiver is unplugged" and "Keep battery history" in
-  the menu turn these two off; both are on at first. With the history
+  the window turn these two off; both are on at first. With the history
   off nothing is written, earlier lines stay in the files, and the
   menu does not say how many hours are left.
 - Keeps a battery history on this computer only: one small text file
   per device in the folder `history` next to the settings file
-  ("Open battery history folder" in the menu shows it). The format is
+  ("Open battery history folder" in the window shows it). The format is
   the one of the Windows app (`utc_timestamp,percent,state`); a line
   is added when the value changes or five minutes pass, and lines
   older than 30 days are removed. Delete the folder to start over.
@@ -143,14 +143,14 @@ and not tried on a real desktop yet. Please report what you see.
   percent or more, the menu also says about how many hours are left
   at that rate. This is what was seen lately, not a statement about
   the health of the battery.
-- "Show battery chart" in the menu draws this history: one page with
+- "Show battery chart" in the window draws this history: one page with
   the last 24 hours, 7 days and 30 days of every device seen since the
   program started, opened in your browser. Hold the pointer over the
   line to see the time and the charge. The line has a gap where
   nothing was measured. The page is the file `battery-chart.html` next
   to the settings file; it is made anew at each click, holds no
   scripts and loads nothing from the internet.
-- "Save diagnostic report" in the menu writes a report for support and
+- "Save diagnostic report" in the window writes a report for support and
   opens it in Notepad (macOS: the default text editor). It lists every
   AJAZZ interface with its USB revision, the battery replies of
   supported docks and the connected models that are not supported yet.
@@ -168,15 +168,24 @@ and not tried on a real desktop yet. Please report what you see.
 - Hover over the icon to see one line per device.
 - Windows: double-click the icon to read the battery now, as in the
   C# app. Not tried on a real desktop yet.
-- Right-click for the menu (macOS: left-click works too): device lines, "Also read
-  AULA L99 keyboard", "Refresh now" and "Quit".
+- Right-click for the menu (macOS: left-click works too). It is short:
+  the device lines, "Open the window", "Refresh now", "Sync dock time
+  now", "Charge on the dock screen" and "Exit".
+- "Open the window" shows the devices with their charge and every
+  setting, on four pages: Battery, Dock, Notifications and Program. A
+  change works at once. Closing the window does not stop the program.
+  The window is a second process of the same file and never talks to
+  a device itself. It needs OpenGL 2.0 or newer. Where it cannot be
+  shown (for example in some virtual machines), a notification says so
+  and the menu then holds every setting. Tried in a Linux test session
+  so far, not on a real desktop.
 - AULA L99 keyboard (2.4 GHz dongle `05AC:024F`): tick "Also read AULA
-  L99 keyboard" in the menu. It is off until you tick it, because other
+  L99 keyboard" in the window. It is off until you tick it, because other
   AULA keyboards use the same USB IDs and were not tested. With several
   devices the icon shows the lowest fresh value; the tooltip and the
   menu list all of them.
 
-- "Check for a new version" in the menu asks GitHub for the list of
+- "Check for a new version" in the window asks GitHub for the list of
   versions of this Rust program when you click it. It says what
   it found and opens the page of a newer version in the browser;
   nothing is downloaded or installed by itself. The request is made by
@@ -211,7 +220,7 @@ new version" or turned the daily check on.
 
 ## Not there yet
 
-No settings window, no installer.
+No installer.
 
 ## macOS (Intel, 10.13 High Sierra or newer)
 
@@ -226,7 +235,7 @@ Differences from Windows:
 - notifications are shown through the system's `osascript` tool, so
   macOS lists them under "Script Editor"; allow notifications for it
   in System Settings if nothing appears;
-- "Start at sign-in" in the menu writes or removes the start-up file
+- "Start at sign-in" in the window writes or removes the start-up file
   `~/Library/LaunchAgents/io.github.isentinel.ajazz-tray-rust.plist`.
   It takes effect at the next sign-in and points at the place the
   program was started from, so tick it again after moving the file;
@@ -264,6 +273,8 @@ What it needs:
   KStatusNotifierItem Support" extension.
 - The libraries GTK 3 and Ayatana AppIndicator. On Debian and Ubuntu:
   `sudo apt install libgtk-3-0 libayatana-appindicator3-1`.
+- For the window: OpenGL (Mesa) and, on X11, the package
+  `libxkbcommon-x11-0`. Without them the menu holds every setting.
 - The right to read the dock without `sudo`: install the udev rule
   from `linux/udev/70-ajazz-dock.rules` as described in
   `linux/README.md`, then plug the dock in again.
@@ -306,7 +317,7 @@ the Python tray app, and start the program from a terminal:
    one program at a time should talk to the dock.
 3. Double-click `ajazz-tray.exe`. No window opens; look for a new square
    icon in the tray (it may be hidden behind the `^` arrow).
-4. To close it, use "Quit" in its menu.
+4. To close it, use "Exit" in its menu.
 
 Windows may warn about an unknown publisher because test builds are not
 signed.

@@ -222,6 +222,30 @@ pub enum Text {
     ChartEmpty,
     /// Menu command to close the program.
     Quit,
+    /// Menu command: open the program window.
+    OpenWindow,
+    /// Notification: the window could not be opened.
+    WindowFailed,
+    /// Window page: devices and how they are read.
+    PageBattery,
+    /// Window page: clock and screen of the dock.
+    PageDock,
+    /// Window page: notifications.
+    PageAlerts,
+    /// Window page: the program itself.
+    PageProgram,
+    /// Window heading: how often to read.
+    IntervalTitle,
+    /// Window heading: which devices to read.
+    DevicesTitle,
+    /// Window heading: general choices.
+    GeneralTitle,
+    /// Window heading: new versions.
+    UpdatesTitle,
+    /// Window heading: copy of the settings and the report.
+    FilesTitle,
+    /// Window heading: other programs.
+    OtherTitle,
     /// Word after the version in the menu.
     Experiment,
 }
@@ -314,6 +338,18 @@ impl Text {
         Text::ChartHighest,
         Text::ChartEmpty,
         Text::Quit,
+        Text::OpenWindow,
+        Text::WindowFailed,
+        Text::PageBattery,
+        Text::PageDock,
+        Text::PageAlerts,
+        Text::PageProgram,
+        Text::IntervalTitle,
+        Text::DevicesTitle,
+        Text::GeneralTitle,
+        Text::UpdatesTitle,
+        Text::FilesTitle,
+        Text::OtherTitle,
         Text::Experiment,
     ];
 }
@@ -529,7 +565,7 @@ fn menu_texts(text: Text) -> Translations {
 
 /// The wording groups; each knows its own texts and gives empty
 /// wording for the others.
-const GROUPS: [fn(Text) -> Translations; 11] = [
+const GROUPS: [fn(Text) -> Translations; 12] = [
     state_texts,
     clock_texts,
     notice_texts,
@@ -541,6 +577,7 @@ const GROUPS: [fn(Text) -> Translations; 11] = [
     copy_texts,
     update_texts,
     chart_texts,
+    window_texts,
 ];
 
 /// The text in the given language.
@@ -567,9 +604,9 @@ fn update_texts(text: Text) -> Translations {
             "Є нова версія, відкрито її сторінку:",
         ),
         Text::UpdateWaiting => (
-            "A new version is available. \"Check for a new version\" in the menu opens its page:",
-            "Есть новая версия. Её страницу откроет пункт меню «Проверить новую версию»:",
-            "Є нова версія. Її сторінку відкриє пункт меню «Перевірити нову версію»:",
+            "A new version is available. \"Check for a new version\" in the program window opens its page:",
+            "Есть новая версия. Её страницу откроет «Проверить новую версию» в окне программы:",
+            "Є нова версія. Її сторінку відкриє «Перевірити нову версію» у вікні програми:",
         ),
         Text::DailyUpdates => (
             "Check for a new version every day",
@@ -697,6 +734,10 @@ pub fn with_number(language: Language, key: Text, number: u32) -> String {
         .replace("{count}", &number)
 }
 
+/// The texts of the dock screen choices, in the order of
+/// `settings::SCREEN_MODES`.
+pub const SCREEN_TEXTS: [Text; 3] = [Text::ScreenOff, Text::ScreenLow, Text::ScreenAlways];
+
 /// The texts of the icon colors, in the order of `IconColor::ALL`.
 pub const COLOR_TEXTS: [Text; 6] = [
     Text::ColorGreen,
@@ -774,6 +815,37 @@ fn copy_texts(text: Text) -> Translations {
             "Записана только часть настроек, и прежние файлы вернуть не удалось. Проверьте настройки.",
             "Записано лише частину налаштувань, і попередні файли повернути не вдалося. Перевірте налаштування.",
         ),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts of the program window. Other texts give empty strings here.
+fn window_texts(text: Text) -> Translations {
+    match text {
+        Text::OpenWindow => ("Open the window", "Открыть окно", "Відкрити вікно"),
+        Text::WindowFailed => (
+            "The program window could not be opened. All settings are in the icon menu now.",
+            "Не удалось открыть окно программы. Все настройки теперь в меню значка.",
+            "Не вдалося відкрити вікно програми. Усі налаштування тепер у меню значка.",
+        ),
+        Text::PageBattery => ("Battery", "Заряд", "Заряд"),
+        Text::PageDock => ("Dock", "Док", "Док"),
+        Text::PageAlerts => ("Notifications", "Уведомления", "Сповіщення"),
+        Text::PageProgram => ("Program", "Программа", "Програма"),
+        Text::IntervalTitle => (
+            "How often to read",
+            "Как часто опрашивать",
+            "Як часто опитувати",
+        ),
+        Text::DevicesTitle => ("Devices", "Устройства", "Пристрої"),
+        Text::GeneralTitle => ("General", "Общее", "Загальне"),
+        Text::UpdatesTitle => ("New versions", "Новые версии", "Нові версії"),
+        Text::FilesTitle => (
+            "Settings copy and report",
+            "Копия настроек и отчёт",
+            "Копія налаштувань і звіт",
+        ),
+        Text::OtherTitle => ("Other programs", "Другие программы", "Інші програми"),
         _ => ("", "", ""),
     }
 }

@@ -139,6 +139,11 @@ pub fn chart_failed(language: Language) -> Notice {
     plain(language, Text::ChartFailed)
 }
 
+/// The notification for a program window that could not be shown.
+pub fn window_failed(language: Language) -> Notice {
+    plain(language, Text::WindowFailed)
+}
+
 /// The result of turning the local API on: the path of the file with
 /// the address and the token, or `None` when it could not be started.
 pub fn api_result(access_file: Option<&str>, language: Language) -> Notice {

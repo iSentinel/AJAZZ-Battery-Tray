@@ -11,6 +11,10 @@ mod shell;
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn main() {
+    // The tray starts this program a second time to show its window.
+    if std::env::args().nth(1).as_deref() == Some(shell::WINDOW_ARGUMENT) {
+        std::process::exit(i32::from(!shell::run_window()));
+    }
     shell::run();
 }
 

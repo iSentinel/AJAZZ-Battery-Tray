@@ -13,12 +13,19 @@
 //! (what to show) are made by `ajazz-service`, `ajazz-core` and the
 //! display rules of this crate, which are tested without Windows.
 
+mod commands;
 mod menu;
+mod pages;
 #[cfg_attr(windows, path = "system_windows.rs")]
 #[cfg_attr(target_os = "macos", path = "system_macos.rs")]
 #[cfg_attr(target_os = "linux", path = "system_linux.rs")]
 mod system;
+mod window;
+mod window_host;
 mod worker;
+
+pub(crate) use window::run as run_window;
+pub(crate) use window_host::WINDOW_ARGUMENT;
 
 use ajazz_tray::backup::{copy_files, CopyError};
 use ajazz_tray::closing::Closing;
@@ -28,7 +35,7 @@ use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
     already_running, api_result, copy_restored, copy_saved, save_failed, screen_not_restored,
-    start_failed, update_result, update_waiting, ComesBack, Notice,
+    start_failed, update_result, update_waiting, window_failed, ComesBack, Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
@@ -38,7 +45,9 @@ use ajazz_tray::single::{claim, Claim};
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::updates::{compare, fetch, DailyLook, Outcome};
 use ajazz_tray::view::{build_view, silent_view, View};
-use menu::{build_menu, Choice};
+use ajazz_tray::window_link::{Snapshot, TO_FRONT};
+use commands::{choice_of, Choice};
+use menu::build_menu;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -47,6 +56,7 @@ use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::MenuEvent;
 use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use window_host::WindowHost;
 
 /// Messages delivered to the main thread.
 pub(crate) enum Message {
@@ -56,6 +66,13 @@ pub(crate) enum Message {
     Notify(Notice),
     /// The user picked a menu command.
     Menu(MenuEvent),
+    /// The user clicked the line or button with this id in the window.
+    Chosen(String),
+    /// The window is gone; `failed` when it could not be shown.
+    WindowClosed {
+        /// False when the user closed it.
+        failed: bool,
+    },
     /// The user double-clicked the icon (only Windows reports this).
     DoubleClicked,
     /// The look for a newer version has ended.
@@ -183,13 +200,21 @@ fn build_icon(view: &View, color: IconColor) -> Option<Icon> {
 
 /// Put a new view on the tray icon. Parts that fail are left as they
 /// were; the next update tries again.
-fn show(tray: &TrayIcon, view: &View, settings: Settings, api_on: bool) {
-    if let Some(icon) = build_icon(view, settings.icon_color) {
+fn show(tray: &TrayIcon, view: &View, now: &Snapshot, all_settings: bool) {
+    if let Some(icon) = build_icon(view, now.settings.icon_color) {
         let _ = tray.set_icon(Some(icon));
     }
     let _ = tray.set_tooltip(Some(&view.tooltip));
-    if let Some(menu) = build_menu(view, settings, system::starts_at_sign_in(), api_on) {
+    if let Some(menu) = build_menu(&view.lines, now, all_settings) {
         tray.set_menu(Some(Box::new(menu)));
+    }
+}
+
+/// Turn starting at sign-in on or off, and say so when that failed.
+fn toggle_startup(language: Language) {
+    let now = system::starts_at_sign_in().unwrap_or(false);
+    if !system::set_starts_at_sign_in(!now) {
+        system::notify(&start_failed(language));
     }
 }
 
@@ -197,7 +222,11 @@ fn show(tray: &TrayIcon, view: &View, settings: Settings, api_on: bool) {
 fn create_tray(settings: Settings) -> Option<TrayIcon> {
     let language = language_of(settings);
     let first = build_view(&[], Some(text(language, Text::Reading)), language);
-    let menu = build_menu(&first, settings, system::starts_at_sign_in(), false)?;
+    let menu = build_menu(
+        &first.lines,
+        &Snapshot::new(&first, settings, None, false),
+        false,
+    )?;
     let tray = TrayIconBuilder::new()
         .with_icon(build_icon(&first, settings.icon_color)?)
         .with_menu(Box::new(menu))
@@ -215,6 +244,13 @@ struct Shell {
     tray: Option<TrayIcon>,
     /// The view on screen now, to skip redrawing when nothing changed.
     shown: Option<View>,
+    /// True when the next view is drawn even if it is the same one.
+    redraw: bool,
+    /// The program window while it is open.
+    window: Option<WindowHost>,
+    /// Set once the window could not be shown: the icon menu then holds
+    /// every setting.
+    all_in_menu: bool,
     /// The choices made in the menu; saved to a file on every change.
     settings: Settings,
     /// Sends menu requests to the worker thread.
@@ -244,13 +280,56 @@ struct Shell {
 impl Shell {
     /// Show a new view, unless the same one is already on screen.
     fn update(&mut self, view: View) {
-        if self.shown.as_ref() == Some(&view) {
+        if self.shown.as_ref() == Some(&view) && !self.redraw {
             return;
         }
+        self.redraw = false;
         if let Some(tray) = &self.tray {
-            show(tray, &view, self.settings, self.api.is_some());
+            show(tray, &view, &self.snapshot(&view), self.all_in_menu);
         }
         self.shown = Some(view);
+        self.tell_window();
+    }
+
+    /// Everything the menu and the window show for `view`.
+    fn snapshot(&self, view: &View) -> Snapshot {
+        let startup = system::starts_at_sign_in();
+        Snapshot::new(view, self.settings, startup, self.api.is_some())
+    }
+
+    /// Send the present state to the window, if it is open.
+    fn tell_window(&self) {
+        if let (Some(window), Some(view)) = (&self.window, &self.shown) {
+            window.send(self.snapshot(view).to_block());
+        }
+    }
+
+    /// Open the window, or bring the open one to the front. Returns
+    /// false: the program goes on.
+    fn open_window(&mut self) -> bool {
+        if let Some(window) = &self.window {
+            window.send(TO_FRONT.to_owned());
+            return false;
+        }
+        match WindowHost::open(self.messages.clone()) {
+            Ok(window) => self.window = Some(window),
+            Err(_) => return self.window_closed(true),
+        }
+        self.tell_window();
+        false
+    }
+
+    /// The window is gone. When it could not be shown, the settings
+    /// move into the icon menu. Returns false: the program goes on.
+    fn window_closed(&mut self, failed: bool) -> bool {
+        self.window = None;
+        if !failed || self.closing.is_closing() {
+            return false;
+        }
+        self.all_in_menu = true;
+        self.redraw = true;
+        system::notify(&window_failed(language_of(self.settings)));
+        self.ask(Request::Refresh)
     }
 
     /// The time between two readings, as chosen in the menu.
@@ -286,6 +365,7 @@ impl Shell {
         }
         // Dropping the icon removes it from the tray at once.
         self.tray = None;
+        self.window = None;
         self.stop_api();
         // Close only after the worker gave the dock screens their
         // clock back; at once when the worker is gone.
@@ -336,7 +416,10 @@ impl Shell {
             }
             // Menu commands that were waiting behind "Exit" are dropped.
             Event::UserEvent(Message::Menu(_)) if self.closing.is_closing() => false,
-            Event::UserEvent(Message::Menu(event)) => self.on_menu(&event),
+            Event::UserEvent(Message::Chosen(_)) if self.closing.is_closing() => false,
+            Event::UserEvent(Message::Menu(event)) => self.choose(event.id.as_ref()),
+            Event::UserEvent(Message::Chosen(id)) => self.choose(&id),
+            Event::UserEvent(Message::WindowClosed { failed }) => self.window_closed(failed),
             Event::UserEvent(Message::DoubleClicked) => self.ask(Request::Refresh),
             Event::UserEvent(Message::UpdateChecked(outcome)) => self.show_update(&outcome),
             Event::UserEvent(Message::Finished { restored }) => self.finish(restored),
@@ -381,7 +464,8 @@ impl Shell {
             system::notify(&api_result(shown.as_deref(), language_of(self.settings)));
         }
         // Draw the menu again with the new mark.
-        self.shown = None;
+        self.redraw = true;
+        self.tell_window();
         self.ask(Request::Refresh)
     }
 
@@ -444,17 +528,19 @@ impl Shell {
     }
 
     /// Pass a request on to the worker. Returns false, the answer of
-    /// [`Shell::on_menu`] for "the program goes on".
+    /// [`Shell::choose`] for "the program goes on".
     fn ask(&self, request: Request) -> bool {
         let _ = self.ask_worker.send(request);
         false
     }
 
-    /// React to a menu command. Returns true when the program must stop.
-    fn on_menu(&mut self, event: &MenuEvent) -> bool {
+    /// React to a click in the menu or the window. Returns true when the
+    /// program must stop.
+    fn choose(&mut self, id: &str) -> bool {
         let mut chosen = self.settings;
-        match menu::choice_of(event.id.as_ref()) {
+        match choice_of(id) {
             Some(Choice::Quit) => return self.close(),
+            Some(Choice::OpenWindow) => return self.open_window(),
             Some(Choice::Refresh) => return self.ask(Request::Refresh),
             Some(Choice::OpenHistory) => {
                 open_history();
@@ -480,12 +566,7 @@ impl Shell {
                 chosen.alerts = chosen.alerts.with(limit, !enabled);
             }
             Some(Choice::Language(language)) => chosen.language = language,
-            Some(Choice::ToggleStartWithWindows) => {
-                let now = system::starts_at_sign_in().unwrap_or(false);
-                if !system::set_starts_at_sign_in(!now) {
-                    system::notify(&start_failed(language_of(chosen)));
-                }
-            }
+            Some(Choice::ToggleStartWithWindows) => toggle_startup(language_of(chosen)),
             None => return false,
         }
         self.apply(chosen);
@@ -496,8 +577,9 @@ impl Shell {
     fn apply(&mut self, chosen: Settings) {
         // The menu is rebuilt even when nothing changed: Windows has
         // already flipped the mark of the clicked line by itself.
-        self.shown = None;
+        self.redraw = true;
         self.settings = chosen;
+        self.tell_window();
         if save_settings(chosen) {
             self.saved = chosen;
         } else {
@@ -560,6 +642,9 @@ fn run_event_loop() {
     let mut shell = Shell {
         tray: None,
         shown: None,
+        redraw: false,
+        window: None,
+        all_in_menu: false,
         settings,
         ask_worker,
         saved: settings,

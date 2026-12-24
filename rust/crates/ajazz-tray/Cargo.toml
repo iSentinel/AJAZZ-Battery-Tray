@@ -19,6 +19,7 @@ serde_json = "1"
 ajazz-cli = { path = "../ajazz-cli" }
 ajazz-hid = { path = "../ajazz-hid" }
 ajazz-service = { path = "../ajazz-service" }
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 # Random bytes for the secret of the local API.
 getrandom = "0.4"
 sys-locale = "0.3"
