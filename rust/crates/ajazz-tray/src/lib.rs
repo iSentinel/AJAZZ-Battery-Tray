@@ -9,6 +9,7 @@
 #![warn(missing_docs)]
 
 pub mod backup;
+pub mod bluetooth;
 pub mod closing;
 pub mod history;
 pub mod icon;

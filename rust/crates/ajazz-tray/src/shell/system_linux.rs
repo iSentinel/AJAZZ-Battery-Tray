@@ -3,6 +3,7 @@
 //! sign-in through a file in the user's `autostart` folder.
 
 use super::Message;
+use ajazz_tray::bluetooth::{device_from, device_paths, identity, BluetoothDevice};
 use ajazz_tray::notice::{notify_send_arguments, Notice};
 use ajazz_tray::startup::{
     desktop_entry, is_desktop_entry_for, update_start_file, DESKTOP_FILE_NAME,
@@ -10,6 +11,7 @@ use ajazz_tray::startup::{
 use ajazz_tray::texts::Text;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 use tao::event_loop::EventLoop;
 
 /// The desktop's tool that opens a file or folder with its usual program.
@@ -50,6 +52,59 @@ pub(crate) fn open_folder(folder: &Path) {
 /// the file is.
 pub(crate) fn open_text_file(path: &Path) {
     start(Command::new(OPEN_TOOL).arg(path));
+}
+
+/// The system tool that asks other system parts for their values.
+const BUS_TOOL: &str = "/usr/bin/busctl";
+
+/// Name of the system's Bluetooth part (BlueZ).
+const BLUEZ: &str = "org.bluez";
+
+/// True: BlueZ tells the charge of Bluetooth devices, so the menu has
+/// the Bluetooth switch.
+pub(crate) const CAN_READ_BLUETOOTH: bool = true;
+
+/// Ask BlueZ a question and return what the tool printed; `None` when
+/// the tool is missing or BlueZ gave an error. BlueZ gets at most two
+/// seconds for each answer.
+fn ask_bluez(question: &[&str]) -> Option<String> {
+    let mut tool = Command::new(BUS_TOOL);
+    tool.args(["--system", "--timeout=2"]).args(question);
+    let answer = tool.output().ok()?;
+    let printed = answer.status.success().then_some(answer.stdout)?;
+    String::from_utf8(printed).ok()
+}
+
+/// The longest time one look at all Bluetooth devices may take. When
+/// it is over, the devices not asked yet are left out this time.
+const BLUETOOTH_TIME: Duration = Duration::from_secs(5);
+
+/// Name and charge of the device at `path`; `None` when it is not a
+/// paired AJAZZ device. The battery is asked for only such a device.
+fn bluetooth_device(path: &str) -> Option<BluetoothDevice> {
+    let read = |part: &str, values: &[&str]| {
+        ask_bluez(&[&["get-property", BLUEZ, path, part], values].concat())
+    };
+    let known = read("org.bluez.Device1", &["Alias", "Paired", "Connected"])?;
+    let known = identity(&known)?;
+    // BlueZ gives an error here for a device without a battery level.
+    let battery = read("org.bluez.Battery1", &["Percentage"]);
+    Some(device_from(known, battery.as_deref()))
+}
+
+/// The paired AJAZZ Bluetooth devices with the charge the system
+/// keeps. Only reads what the system already has; nothing is sent to
+/// a device. Empty when Bluetooth is off or the tool is missing. The
+/// number of devices and the whole time are limited, so a long list
+/// of devices cannot hold up the battery reading or closing.
+pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
+    let started = Instant::now();
+    let Some(tree) = ask_bluez(&["--list", "tree", BLUEZ]) else {
+        return Vec::new();
+    };
+    let in_time = |_: &&str| started.elapsed() < BLUETOOTH_TIME;
+    let paths = device_paths(&tree).into_iter().take_while(in_time);
+    paths.filter_map(bluetooth_device).collect()
 }
 
 /// True: desktops show notifications, so the menu has the

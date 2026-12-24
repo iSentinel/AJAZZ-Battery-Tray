@@ -369,6 +369,7 @@ impl Shell {
             Some(Choice::SaveCopy) => return save_copy(chosen),
             Some(Choice::RestoreCopy) => return self.restore_copy(),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
+            Some(Choice::ToggleBluetooth) => chosen.bluetooth = !chosen.bluetooth,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
             Some(Choice::Screen(mode)) => chosen.dock_screen = mode,

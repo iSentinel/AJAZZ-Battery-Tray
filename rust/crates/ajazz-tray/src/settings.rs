@@ -28,6 +28,8 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     /// Also read the AULA L99 keyboard dongle.
     pub aula_l99: bool,
+    /// Also show the charge of paired AJAZZ Bluetooth devices.
+    pub bluetooth: bool,
     /// Keep the clock on the dock screen set to this computer's time.
     pub dock_clock: bool,
     /// When the dock screen shows the mouse charge.
@@ -48,6 +50,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             aula_l99: false,
+            bluetooth: false,
             dock_clock: false,
             dock_screen: ScreenMode::Off,
             icon_color: IconColor::Green,
@@ -72,6 +75,7 @@ impl Settings {
             };
             match (name.trim(), value.trim()) {
                 ("aula_l99", value) => settings.aula_l99 = value == "true",
+                ("bluetooth", value) => settings.bluetooth = value == "true",
                 ("dock_clock", value) => settings.dock_clock = value == "true",
                 ("dock_screen", value) => settings.dock_screen = screen_mode(value),
                 ("icon_color", value) => settings.icon_color = IconColor::from_code(value),
@@ -91,8 +95,9 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\n",
+            "aula_l99={}\nbluetooth={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\n",
             self.aula_l99,
+            self.bluetooth,
             self.dock_clock,
             screen_code(self.dock_screen),
             self.icon_color.code(),

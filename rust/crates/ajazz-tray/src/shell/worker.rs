@@ -11,6 +11,7 @@ use ajazz_hid::DeviceId;
 use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service, AULA_KIND};
+use ajazz_tray::bluetooth::states;
 use ajazz_tray::history::History;
 use ajazz_tray::local_api::{Publisher, Source};
 use ajazz_tray::local_server::Store;
@@ -37,16 +38,30 @@ fn notices(updates: &[DeviceUpdate], names: &Names, language: Language) -> Vec<N
     found
 }
 
-/// The device states with each device named the way the user wants.
-fn named_states(service: &Service, names: &Names) -> Vec<(String, BatteryState)> {
+/// A device name with its battery state, as one menu line needs it.
+type Line = (String, BatteryState);
+
+/// The device states with each device named the way the user wants,
+/// followed by the `bluetooth` lines.
+fn named_states(service: &Service, names: &Names, bluetooth: &[Line]) -> Vec<Line> {
     let states = service.states().into_iter();
-    states
-        .map(|(device, state)| (names.shown(&device), state))
+    let all = states.chain(bluetooth.iter().cloned());
+    all.map(|(device, state)| (names.shown(&device), state))
         .collect()
 }
 
+/// The lines of the paired AJAZZ Bluetooth devices; none when the user
+/// did not turn them on.
+fn bluetooth_lines(settings: Settings) -> Vec<Line> {
+    if !settings.bluetooth {
+        return Vec::new();
+    }
+    states(&system::bluetooth_devices())
+}
+
 /// Read the battery once. Returns what to show and the pop-ups to raise.
-/// Devices are named with the user's own `names` where there are any.
+/// Devices are named with the user's own `names` where there are any;
+/// the `bluetooth` lines are shown after the USB devices.
 /// `now` is the time since the program started; it makes the devices'
 /// own reading intervals work.
 ///
@@ -55,11 +70,15 @@ fn named_states(service: &Service, names: &Names) -> Vec<(String, BatteryState)>
 fn read_view(
     service: &mut Service,
     hid: &mut Option<SystemHid>,
-    names: &Names,
+    (names, bluetooth): (&Names, &[Line]),
     (language, now): (Language, Duration),
 ) -> (View, Vec<Notice>) {
     let problem = |service: &Service, detail: &str| {
-        let view = build_view(&named_states(service, names), Some(detail), language);
+        let view = build_view(
+            &named_states(service, names, bluetooth),
+            Some(detail),
+            language,
+        );
         (view, Vec::new())
     };
     if hid.is_none() {
@@ -73,7 +92,7 @@ fn read_view(
     };
     match service.poll_at(backend, &std::thread::sleep, now) {
         Ok(updates) => {
-            let view = build_view(&named_states(service, names), None, language);
+            let view = build_view(&named_states(service, names, bluetooth), None, language);
             (view, notices(&updates, names, language))
         }
         Err(error) => problem(service, &error.to_string()),
@@ -120,7 +139,9 @@ impl Worker {
         let own_intervals = self.names.intervals().iter().map(seconds).collect();
         self.service.set_device_intervals(own_intervals);
         let moment = (language_of(settings), self.started.elapsed());
-        read_view(&mut self.service, &mut self.hid, &self.names, moment)
+        let bluetooth = bluetooth_lines(settings);
+        let shown = (&self.names, bluetooth.as_slice());
+        read_view(&mut self.service, &mut self.hid, shown, moment)
     }
 
     /// Send the local time `time` to each of `docks`. Returns how many

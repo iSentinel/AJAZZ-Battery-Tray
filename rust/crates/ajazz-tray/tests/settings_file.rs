@@ -25,6 +25,7 @@ fn settings_file(test: &str) -> PathBuf {
 fn keyboard(on: bool) -> Settings {
     Settings {
         aula_l99: on,
+        bluetooth: on,
         ..Settings::default()
     }
 }
