@@ -18,9 +18,10 @@ mod menu;
 mod system;
 mod worker;
 
+use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, SIZE};
-use ajazz_tray::notice::{save_failed, ComesBack, Notice};
+use ajazz_tray::notice::{save_failed, screen_not_restored, ComesBack, Notice};
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
@@ -29,15 +30,11 @@ use menu::{build_menu, Choice};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tray_icon::menu::MenuEvent;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-
-/// How long the program waits after "Exit" for the worker to give the
-/// dock screens their clock back.
-const CLOSING_TIME: Duration = Duration::from_secs(15);
 
 /// Messages delivered to the main thread.
 pub(crate) enum Message {
@@ -48,7 +45,10 @@ pub(crate) enum Message {
     /// The user picked a menu command.
     Menu(MenuEvent),
     /// The worker has tidied up; the program can close.
-    Finished,
+    Finished {
+        /// False when a dock screen may still show the charge.
+        restored: bool,
+    },
 }
 
 /// The language to use: the chosen one, or the language of the system
@@ -151,7 +151,7 @@ struct Shell {
     saved: Settings,
     /// Set after "Exit": the moment the program closes at the latest,
     /// even if the worker has not answered by then.
-    closing: Option<Instant>,
+    closing: Closing,
 }
 
 impl Shell {
@@ -169,12 +169,29 @@ impl Shell {
     /// Start closing the program. Returns true when it can stop at
     /// once, false when it waits for the worker to tidy up.
     fn close(&mut self) -> bool {
+        // A second "Exit" that was already waiting changes nothing.
+        if !self.closing.start(Instant::now()) {
+            return false;
+        }
         // Dropping the icon removes it from the tray at once.
         self.tray = None;
         // Close only after the worker gave the dock screens their
         // clock back; at once when the worker is gone.
-        self.closing = Some(Instant::now() + CLOSING_TIME);
         self.ask_worker.send(Request::Quit).is_err()
+    }
+
+    /// The last step of closing. `restored` is false when a dock screen
+    /// may still show the charge (the dock did not confirm, or the
+    /// waiting time ran out); the user is told so. Returns true: the
+    /// program stops now. While it is not closing, nothing happens.
+    fn finish(&self, restored: bool) -> bool {
+        if !self.closing.is_closing() {
+            return false;
+        }
+        if !restored {
+            system::notify(&screen_not_restored(language_of(self.settings)));
+        }
+        true
     }
 
     /// Handle one event of the window system. Returns the exit code
@@ -190,7 +207,9 @@ impl Shell {
             }
             // The worker did not answer in time: close anyway, so the
             // program never hangs without its icon.
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => self.closing.is_some(),
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                self.closing.timed_out(Instant::now()) && self.finish(false)
+            }
             Event::UserEvent(Message::Update(view)) => {
                 self.update(view);
                 false
@@ -199,8 +218,10 @@ impl Shell {
                 system::notify(&notice);
                 false
             }
+            // Menu commands that were waiting behind "Exit" are dropped.
+            Event::UserEvent(Message::Menu(_)) if self.closing.is_closing() => false,
             Event::UserEvent(Message::Menu(event)) => self.on_menu(&event),
-            Event::UserEvent(Message::Finished) => true,
+            Event::UserEvent(Message::Finished { restored }) => self.finish(restored),
             _ => false,
         };
         close_now.then_some(0)
@@ -282,10 +303,10 @@ pub fn run() {
         settings,
         ask_worker,
         saved: settings,
-        closing: None,
+        closing: Closing::default(),
     };
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = match (shell.on_event(event), shell.closing) {
+        *control_flow = match (shell.on_event(event), shell.closing.deadline()) {
             (Some(code), _) => ControlFlow::ExitWithCode(code),
             (None, Some(deadline)) => ControlFlow::WaitUntil(deadline),
             (None, None) => ControlFlow::Wait,

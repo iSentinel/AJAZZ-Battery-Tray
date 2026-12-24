@@ -58,6 +58,12 @@ fn send_charge(
 }
 
 impl ScreenKeeper {
+    /// True when no dock screen is known or suspected to show a
+    /// picture of this program: every dock shows its own clock.
+    pub fn is_clear(&self) -> bool {
+        self.shown.is_empty()
+    }
+
     /// The number this program put on the screen of a dock, if any.
     pub fn shown(&self, identity: DeviceId) -> Option<u8> {
         match self.shown.get(&identity) {

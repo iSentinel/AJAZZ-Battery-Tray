@@ -131,12 +131,16 @@ impl Worker {
 
     /// Before the program closes: bring the clock back on every dock
     /// screen this program put a number on, as if "Off" was chosen.
-    fn restore_screens(&mut self, settings: Settings) {
+    ///
+    /// Returns false when a dock may still show a number: it did not
+    /// confirm, or the HID system is not open.
+    fn restore_screens(&mut self, settings: Settings) -> bool {
         let off = Settings {
             dock_screen: ScreenMode::Off,
             ..settings
         };
         self.update_screens(off);
+        self.screens.is_clear()
     }
 
     /// Write the state of every device to its history file. Returns
@@ -257,8 +261,8 @@ pub(crate) fn poll_forever(
         let interval = Duration::from_secs(u64::from(wake.settings.interval));
         match wait_for_settings(&requests, interval, wake.settings) {
             Some(next) if next.quit => {
-                worker.restore_screens(next.settings);
-                let _ = proxy.send_event(Message::Finished);
+                let restored = worker.restore_screens(next.settings);
+                let _ = proxy.send_event(Message::Finished { restored });
                 return;
             }
             Some(next) => wake = next,

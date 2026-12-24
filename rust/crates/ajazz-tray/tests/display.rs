@@ -205,6 +205,7 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::ClockSent,
         Text::ClockMissed,
         Text::ClockNoDock,
+        Text::ScreenNotRestored,
         Text::ClockNote,
         Text::ClockReturns,
         Text::ScreenReturns,
