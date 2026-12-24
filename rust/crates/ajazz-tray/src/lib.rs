@@ -28,3 +28,4 @@ pub mod startup;
 pub mod texts;
 pub mod updates;
 pub mod view;
+pub mod window_link;

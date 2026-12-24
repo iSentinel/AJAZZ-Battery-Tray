@@ -1,0 +1,219 @@
+//! The program window: devices, their charge and every setting.
+//!
+//! It runs as a process of its own (see [`super::window_host`]), draws
+//! what the tray sent and sends back the id of what was clicked.
+
+use super::language_of;
+use super::pages::{Item, Page, Row};
+use ajazz_core::monitor::BatteryState;
+use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
+use ajazz_tray::texts::{text, Language, Text};
+use ajazz_tray::view::{describe_state, Badge};
+use ajazz_tray::window_link::{Snapshot, TO_FRONT};
+use eframe::egui;
+use std::io::{BufRead, Write};
+use std::sync::{Arc, Mutex};
+
+/// Size of the window when it opens, in points.
+const START_SIZE: [f32; 2] = [560.0, 640.0];
+/// The smallest size at which everything can be read.
+const LEAST_SIZE: [f32; 2] = [420.0, 320.0];
+/// Space between groups of lines.
+const GAP: f32 = 10.0;
+
+/// The latest block from the tray; `None` until the first one.
+type Latest = Arc<Mutex<Option<Snapshot>>>;
+
+/// Read blocks from the tray until it closes the pipe; then close the
+/// window, because nobody would answer a click any more.
+fn follow_tray(input: impl BufRead, latest: &Latest, window: &egui::Context) {
+    let mut block = String::new();
+    for line in input.lines().map_while(Result::ok) {
+        block += &line;
+        block.push('\n');
+        if !line.is_empty() {
+            continue;
+        }
+        if block == TO_FRONT {
+            window.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            window.send_viewport_cmd(egui::ViewportCommand::Focus);
+        } else if let Ok(mut latest) = latest.lock() {
+            *latest = Some(Snapshot::parse(&block));
+        }
+        block.clear();
+        window.request_repaint();
+    }
+    window.send_viewport_cmd(egui::ViewportCommand::Close);
+}
+
+/// Tell the tray what was clicked.
+fn send_click(id: &str) {
+    let mut output = std::io::stdout();
+    // Without the tray the window is about to close anyway.
+    let _ = writeln!(output, "{id}").and_then(|()| output.flush());
+}
+
+/// The bar and its color for a device; an empty gray bar without a value.
+fn charge(state: BatteryState, fine: IconColor) -> (f32, egui::Color32) {
+    let (badge, percent) = match state {
+        BatteryState::Fresh { percent } => (Badge::Fresh(percent), percent),
+        BatteryState::Cached { percent } => (Badge::Cached(percent), percent),
+        BatteryState::Unknown | BatteryState::Disconnected => (Badge::Unknown, 0),
+    };
+    let (_, [red, green, blue]) = badge_style(badge, fine);
+    let color = egui::Color32::from_rgb(red, green, blue);
+    (f32::from(percent) / 100.0, color)
+}
+
+/// Draw every device with its charge, then the notes.
+fn draw_devices(ui: &mut egui::Ui, now: &Snapshot, language: Language) {
+    for (name, state) in &now.devices {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(name).strong());
+            let (part, color) = charge(*state, now.settings.icon_color);
+            ui.add(
+                egui::ProgressBar::new(part)
+                    .fill(color)
+                    .desired_height(12.0),
+            );
+            ui.label(describe_state(*state, language));
+        });
+    }
+    for note in &now.notes {
+        ui.label(note);
+    }
+}
+
+/// Draw one line. Returns the item when it was clicked.
+fn draw_row(ui: &mut egui::Ui, row: Row) -> Option<Item> {
+    let (response, item) = match row {
+        Row::Title(title) => {
+            ui.add_space(GAP);
+            ui.label(egui::RichText::new(title).strong().size(16.0));
+            return None;
+        }
+        // The mark changes when the tray sends the new state, so the
+        // window never shows a choice the tray did not take.
+        Row::Switch(item) => {
+            let mut on = item.on;
+            (ui.checkbox(&mut on, &item.label), item)
+        }
+        Row::Pick(item) => (ui.radio(item.on, &item.label), item),
+        Row::Button(item) => (ui.button(&item.label), item),
+    };
+    response.clicked().then_some(item)
+}
+
+/// What the window remembers.
+struct Window {
+    latest: Latest,
+    page: Page,
+}
+
+impl Window {
+    /// Draw the row with the names of the pages.
+    fn draw_tabs(&mut self, ui: &mut egui::Ui, language: Language) {
+        ui.add_space(GAP / 2.0);
+        ui.horizontal(|ui| {
+            for page in Page::ALL {
+                let title = egui::RichText::new(text(language, page.title())).size(17.0);
+                ui.selectable_value(&mut self.page, page, title);
+            }
+        });
+        ui.add_space(GAP / 2.0);
+    }
+
+    /// Draw the open page. Returns the item that was clicked.
+    fn draw_page(&self, ui: &mut egui::Ui, now: &Snapshot, language: Language) -> Option<Item> {
+        // Room for the scroll bar.
+        ui.set_width(ui.available_width() - GAP);
+        if self.page == Page::Battery {
+            draw_devices(ui, now, language);
+            ui.add_space(GAP);
+        }
+        let mut clicked = None;
+        for row in self.page.rows(now) {
+            clicked = draw_row(ui, row).or(clicked);
+        }
+        if self.page == Page::Program {
+            ui.add_space(GAP);
+            let version = env!("CARGO_PKG_VERSION");
+            let experiment = text(language, Text::Experiment);
+            ui.weak(format!("ajazz-tray {version} ({experiment})"));
+        }
+        clicked
+    }
+}
+
+impl eframe::App for Window {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let latest = self.latest.lock().ok().and_then(|latest| latest.clone());
+        // Empty until the first block arrives, a moment after the start.
+        let Some(now) = latest else {
+            return;
+        };
+        let language = language_of(now.settings);
+        egui::Panel::top("pages").show(ui, |ui| self.draw_tabs(ui, language));
+        egui::CentralPanel::default().show(ui, |ui| {
+            let scroll = egui::ScrollArea::vertical().id_salt(self.page.title() as usize);
+            let clicked = scroll.show(ui, |ui| self.draw_page(ui, &now, language));
+            if let Some(item) = clicked.inner {
+                send_click(&item.id);
+            }
+        });
+    }
+}
+
+/// Larger letters and more space than usual, for easy reading.
+fn set_look(window: &egui::Context) {
+    window.all_styles_mut(|style| {
+        for (kind, font) in &mut style.text_styles {
+            if matches!(kind, egui::TextStyle::Body | egui::TextStyle::Button) {
+                font.size = 14.5;
+            }
+        }
+        let colors = &mut style.visuals;
+        let shade = if colors.dark_mode { 200 } else { 50 };
+        colors.widgets.noninteractive.fg_stroke.color = egui::Color32::from_gray(shade);
+        // An outline, so an empty box is easy to see.
+        let outline = egui::Stroke::new(1.0, egui::Color32::from_gray(120));
+        colors.widgets.inactive.bg_stroke = outline;
+        style.spacing.item_spacing = egui::vec2(8.0, 7.0);
+        style.spacing.button_padding = egui::vec2(10.0, 5.0);
+    });
+}
+
+/// Open the window and run it until it is closed. Returns false when
+/// this system cannot show it.
+pub(crate) fn run() -> bool {
+    let side = u32::try_from(SIZE).unwrap_or_default();
+    let icon = egui::IconData {
+        rgba: render(Badge::Fresh(100), IconColor::Green),
+        width: side,
+        height: side,
+    };
+    let viewport = egui::ViewportBuilder::default()
+        .with_inner_size(START_SIZE)
+        .with_min_inner_size(LEAST_SIZE)
+        .with_icon(icon);
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    let title = text(Language::English, Text::ProgramName);
+    let opened = eframe::run_native(
+        title,
+        options,
+        Box::new(|creation| {
+            let window = creation.egui_ctx.clone();
+            set_look(&window);
+            let latest = Latest::default();
+            let shared = Arc::clone(&latest);
+            std::thread::spawn(move || follow_tray(std::io::stdin().lock(), &shared, &window));
+            let page = Page::Battery;
+            Ok(Box::new(Window { latest, page }))
+        }),
+    );
+    opened.is_ok()
+}

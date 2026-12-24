@@ -361,12 +361,11 @@ impl Worker {
         }
     }
 
-    /// One round: read the battery, write the history, update the dock screens, set
-    /// the dock clocks if needed, and return the messages for the main thread.
+    /// One round: read the battery, write the history, set the dock
+    /// clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
         let (mut view, mut notices) = self.read(wake.settings);
         self.publish();
-        self.update_screens(wake.settings);
         let language = language_of(wake.settings);
         view.lines.extend(self.record_history(wake.settings));
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
@@ -429,6 +428,9 @@ pub(crate) fn poll_forever(
                 return;
             }
         }
+        // After the messages: a new picture takes the dock about nine
+        // seconds, and the icon must not wait for it.
+        worker.update_screens(wake.settings);
         // Requests that piled up during the reading are taken together;
         // only the newest settings are used for the next reading.
         let interval = Duration::from_secs(u64::from(wake.settings.interval));

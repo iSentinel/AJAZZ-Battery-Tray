@@ -23,21 +23,29 @@ pub enum Badge {
 pub struct View {
     /// What to draw on the icon.
     pub badge: Badge,
-    /// One line per device (or one explaining line), for the menu.
+    /// The devices with their states, in the order of `lines`.
+    pub devices: Vec<(String, BatteryState)>,
+    /// One line per device, then notes such as a problem, for the menu.
     pub lines: Vec<String>,
     /// Text shown when the pointer rests on the icon.
     pub tooltip: String,
 }
 
-/// One menu line for a device.
-fn describe(name: &str, state: BatteryState, language: Language) -> String {
-    let detail = match state {
+impl View {
+    /// The lines that are not about one device's charge.
+    pub fn notes(&self) -> &[String] {
+        self.lines.get(self.devices.len()..).unwrap_or_default()
+    }
+}
+
+/// The state of a device in words, such as `73%`.
+pub fn describe_state(state: BatteryState, language: Language) -> String {
+    match state {
         BatteryState::Fresh { percent } => format!("{percent}%"),
         BatteryState::Cached { percent } => with_number(language, Text::LastKnown, percent.into()),
         BatteryState::Unknown => text(language, Text::NoValueYet).to_owned(),
         BatteryState::Disconnected => text(language, Text::Unplugged).to_owned(),
-    };
-    format!("{name}: {detail}")
+    }
 }
 
 /// Pick the badge: the lowest fresh value, else the lowest cached one.
@@ -68,7 +76,9 @@ pub fn build_view(
     problem: Option<&str>,
     language: Language,
 ) -> View {
-    let describe_one = |(name, state): &(String, BatteryState)| describe(name, *state, language);
+    let describe_one = |(name, state): &(String, BatteryState)| {
+        format!("{name}: {}", describe_state(*state, language))
+    };
     let mut lines: Vec<String> = states.iter().map(describe_one).collect();
     if lines.is_empty() && problem.is_none() {
         lines.push(text(language, Text::NothingFound).to_owned());
@@ -81,6 +91,7 @@ pub fn build_view(
     let tooltip = full.chars().take(TOOLTIP_LIMIT).collect();
     View {
         badge: pick_badge(states),
+        devices: states.to_vec(),
         lines,
         tooltip,
     }
