@@ -180,52 +180,9 @@ fn texts_follow_the_chosen_language() {
 
 #[test]
 fn every_text_exists_in_every_language_and_keeps_its_number_place() {
-    let all = [
-        Text::Title,
-        Text::NothingFound,
-        Text::Problem,
-        Text::Reading,
-        Text::LastKnown,
-        Text::NoValueYet,
-        Text::Unplugged,
-        Text::LowBattery,
-        Text::ReceiverDisconnected,
-        Text::ReadKeyboard,
-        Text::ReadEvery,
-        Text::NotifyBelow,
-        Text::ScreenMenu,
-        Text::ScreenOff,
-        Text::ScreenLow,
-        Text::ScreenAlways,
-        Text::SyncClockNow,
-        Text::AutoClock,
-        Text::SaveReport,
-        Text::EditNames,
-        Text::NamesFailed,
-        Text::ReportSaved,
-        Text::ReportFailed,
-        Text::ClockSent,
-        Text::ClockMissed,
-        Text::ClockNoDock,
-        Text::ScreenNotRestored,
-        Text::ClockNote,
-        Text::ClockReturns,
-        Text::ScreenReturns,
-        Text::StartWithWindows,
-        Text::StartAtSignIn,
-        Text::LanguageMenu,
-        Text::Automatic,
-        Text::Refresh,
-        Text::OpenHistory,
-        Text::HistoryFailed,
-        Text::HoursLeft,
-        Text::Quit,
-        Text::Experiment,
-        Text::SaveFailed,
-        Text::KeyboardReturns,
-        Text::ProgramName,
-    ];
-    for key in all {
+    for (place, key) in Text::ALL.into_iter().enumerate() {
+        // Each text sits at its own place, so the list misses none.
+        assert_eq!(key as usize, place, "{key:?}");
         let places = |language| text(language, key).matches('{').count();
         for language in Language::ALL {
             assert!(!text(language, key).is_empty(), "{key:?} {language:?}");

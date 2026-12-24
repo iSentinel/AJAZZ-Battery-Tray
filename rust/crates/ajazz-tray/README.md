@@ -71,7 +71,10 @@ and not tried on a real desktop yet. Please report what you see.
   `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next
   reading the menu and the notifications say
   `Desk mouse (2.4 GHz dock 3151:5007 #1)`. A name can have up to 40
-  characters; nothing after `=` shows the device as usual. The names
+  characters; nothing after `=` shows the device as usual. A name
+  belongs to a place in the list (`#1`, `#2`), not to one piece of
+  hardware: with two receivers of the same kind the names can swap
+  after a restart or after plugging them in again. The names
   stay on this computer and change nothing else: history files keep
   the usual device name.
 - Keeps a battery history on this computer only: one small text file

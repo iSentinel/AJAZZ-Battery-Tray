@@ -8,6 +8,11 @@
 //! 2.4 GHz dock 3151:5007 #1=Desk mouse
 //! ```
 //!
+//! A name belongs to the usual device name, which numbers devices of
+//! the same kind in the order the system lists them (`#1`, `#2`). It
+//! is not tied to one piece of hardware: two identical receivers can
+//! swap names after a restart or after being plugged in again.
+//!
 //! The names are for display only. History files, notifications'
 //! rules and everything sent to a device keep using the usual name.
 
@@ -25,6 +30,9 @@ pub const HEADER: &str = "\
 # Write a name after \"=\" and save the file; the menu shows it after
 # the next battery reading. A name can have up to 40 characters.
 # Nothing after \"=\" means: show the device as usual.
+# A name belongs to a place in the list (\"#1\", \"#2\"), not to one
+# piece of hardware: two receivers of the same kind can swap places
+# after a restart or after plugging them in again.
 ";
 
 /// The own names by usual device name.

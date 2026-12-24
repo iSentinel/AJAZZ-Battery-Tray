@@ -147,6 +147,59 @@ pub enum Text {
     Experiment,
 }
 
+impl Text {
+    /// Every text, in the order of the list above. A test goes through
+    /// it, so a text without wording in some language is found.
+    ///
+    /// The length is tied to the last text, `Experiment`: add new texts
+    /// above it and to this list, otherwise the program does not build.
+    pub const ALL: [Text; Text::Experiment as usize + 1] = [
+        Text::Title,
+        Text::NothingFound,
+        Text::Problem,
+        Text::Reading,
+        Text::LastKnown,
+        Text::NoValueYet,
+        Text::Unplugged,
+        Text::LowBattery,
+        Text::ReceiverDisconnected,
+        Text::ClockSent,
+        Text::ClockMissed,
+        Text::ClockNoDock,
+        Text::ScreenNotRestored,
+        Text::ClockNote,
+        Text::ClockReturns,
+        Text::ScreenReturns,
+        Text::SaveFailed,
+        Text::KeyboardReturns,
+        Text::ProgramName,
+        Text::ReadKeyboard,
+        Text::SyncClockNow,
+        Text::AutoClock,
+        Text::SaveReport,
+        Text::ReportSaved,
+        Text::ReportFailed,
+        Text::EditNames,
+        Text::NamesFailed,
+        Text::ScreenMenu,
+        Text::ScreenOff,
+        Text::ScreenLow,
+        Text::ScreenAlways,
+        Text::NotifyBelow,
+        Text::ReadEvery,
+        Text::StartWithWindows,
+        Text::StartAtSignIn,
+        Text::LanguageMenu,
+        Text::Automatic,
+        Text::Refresh,
+        Text::OpenHistory,
+        Text::HistoryFailed,
+        Text::HoursLeft,
+        Text::Quit,
+        Text::Experiment,
+    ];
+}
+
 /// One text in English, Russian and Ukrainian, in this order.
 type Translations = (&'static str, &'static str, &'static str);
 
@@ -350,7 +403,7 @@ const GROUPS: [fn(Text) -> Translations; 7] = [
 /// The text in the given language.
 pub fn text(language: Language, text: Text) -> &'static str {
     // The first group that knows the text gives the wording. A test
-    // checks that every text has wording in every language.
+    // goes through `Text::ALL` and fails for a text no group knows.
     let mut wordings = GROUPS.iter().map(|group| group(text));
     let translations = wordings.find(|known| !known.0.is_empty());
     in_language(language, translations.unwrap_or(("", "", "")))
