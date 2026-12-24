@@ -2,6 +2,7 @@
 //! registry and the place of the settings file.
 
 use super::Message;
+use ajazz_tray::bluetooth::BluetoothDevice;
 use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
 use ajazz_tray::texts::Text;
@@ -24,6 +25,15 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
 /// Show `folder` in Explorer.
 pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("explorer").arg(folder).spawn();
+}
+
+/// False: this program cannot yet ask this system for the charge of
+/// Bluetooth devices, so the menu has no switch for it.
+pub(crate) const CAN_READ_BLUETOOTH: bool = false;
+
+/// No Bluetooth devices are read on this system yet.
+pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
+    Vec::new()
 }
 
 /// True: this system can show notifications, so the menu has the

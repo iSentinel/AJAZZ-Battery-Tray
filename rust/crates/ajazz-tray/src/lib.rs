@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod bluetooth;
 pub mod closing;
 pub mod history;
 pub mod icon;

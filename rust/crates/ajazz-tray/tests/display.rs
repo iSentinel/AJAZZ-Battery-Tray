@@ -129,6 +129,7 @@ fn only_alerts_raise_a_notification() {
 fn settings_survive_saving_and_loading() {
     let chosen = Settings {
         aula_l99: true,
+        bluetooth: true,
         dock_clock: true,
         dock_screen: ScreenMode::Always,
         icon_color: IconColor::Teal,
@@ -156,6 +157,7 @@ fn damaged_settings_fall_back_to_safe_defaults() {
         "interval=7",
         "interval=soon",
         "aula_l99=yes",
+        "bluetooth=yes",
         "=",
         "x=1",
     ] {

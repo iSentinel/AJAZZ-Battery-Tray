@@ -3,6 +3,7 @@
 //! sign-in through a file in the user's `autostart` folder.
 
 use super::Message;
+use ajazz_tray::bluetooth::{device_from, device_paths, BluetoothDevice};
 use ajazz_tray::notice::{notify_send_arguments, Notice};
 use ajazz_tray::startup::{
     desktop_entry, is_desktop_entry_for, update_start_file, DESKTOP_FILE_NAME,
@@ -50,6 +51,49 @@ pub(crate) fn open_folder(folder: &Path) {
 /// the file is.
 pub(crate) fn open_text_file(path: &Path) {
     start(Command::new(OPEN_TOOL).arg(path));
+}
+
+/// The system tool that asks other system parts for their values.
+const BUS_TOOL: &str = "/usr/bin/busctl";
+
+/// Name of the system's Bluetooth part (BlueZ).
+const BLUEZ: &str = "org.bluez";
+
+/// True: BlueZ tells the charge of Bluetooth devices, so the menu has
+/// the Bluetooth switch.
+pub(crate) const CAN_READ_BLUETOOTH: bool = true;
+
+/// Ask BlueZ a question and return what the tool printed; `None` when
+/// the tool is missing or BlueZ gave an error. BlueZ gets at most two
+/// seconds for each answer.
+fn ask_bluez(question: &[&str]) -> Option<String> {
+    let mut tool = Command::new(BUS_TOOL);
+    tool.args(["--system", "--timeout=2"]).args(question);
+    let answer = tool.output().ok()?;
+    let printed = answer.status.success().then_some(answer.stdout)?;
+    String::from_utf8(printed).ok()
+}
+
+/// Name, connection and charge of the paired device at `path`.
+fn bluetooth_device(path: &str) -> Option<BluetoothDevice> {
+    let read = |part: &str, values: &[&str]| {
+        ask_bluez(&[&["get-property", BLUEZ, path, part], values].concat())
+    };
+    let identity = read("org.bluez.Device1", &["Alias", "Connected"])?;
+    // BlueZ gives an error here for a device without a battery level.
+    let battery = read("org.bluez.Battery1", &["Percentage"]);
+    device_from(&identity, battery.as_deref())
+}
+
+/// The Bluetooth devices the system knows, with their charge. Only
+/// reads what the system already keeps; nothing is sent to a device.
+/// Empty when Bluetooth is off or the tool is missing.
+pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
+    let Some(tree) = ask_bluez(&["--list", "tree", BLUEZ]) else {
+        return Vec::new();
+    };
+    let paths = device_paths(&tree).into_iter();
+    paths.filter_map(bluetooth_device).collect()
 }
 
 /// True: desktops show notifications, so the menu has the

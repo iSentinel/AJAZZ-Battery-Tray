@@ -99,6 +99,8 @@ pub enum Text {
     ProgramName,
     /// Menu switch for the AULA L99 keyboard.
     ReadKeyboard,
+    /// Menu switch: also show paired AJAZZ Bluetooth devices.
+    ReadBluetooth,
     /// Menu command to set the dock clock now.
     SyncClockNow,
     /// Menu switch for keeping the dock clock set.
@@ -196,6 +198,7 @@ impl Text {
         Text::KeyboardReturns,
         Text::ProgramName,
         Text::ReadKeyboard,
+        Text::ReadBluetooth,
         Text::SyncClockNow,
         Text::AutoClock,
         Text::SaveReport,
@@ -368,7 +371,8 @@ fn notice_texts(text: Text) -> Translations {
     }
 }
 
-/// Texts of the "charge on the dock screen" menu. Other texts give
+/// Texts of the "charge on the dock screen" menu and of the Bluetooth
+/// switch. Other texts give
 /// empty strings here.
 fn screen_texts(text: Text) -> Translations {
     match text {
@@ -380,6 +384,11 @@ fn screen_texts(text: Text) -> Translations {
         Text::ScreenOff => ("Off", "Выключено", "Вимкнено"),
         Text::ScreenLow => ("At 25% and below", "При 25% и ниже", "При 25% і нижче"),
         Text::ScreenAlways => ("Always", "Всегда", "Завжди"),
+        Text::ReadBluetooth => (
+            "Also show AJAZZ Bluetooth devices",
+            "Показывать также устройства AJAZZ по Bluetooth",
+            "Показувати також пристрої AJAZZ через Bluetooth",
+        ),
         _ => ("", "", ""),
     }
 }

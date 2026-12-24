@@ -1,7 +1,7 @@
 //! The tray menu: its lines and the meaning of a click on each.
 
 use super::language_of;
-use super::system::{CAN_NOTIFY, START_TEXT};
+use super::system::{CAN_NOTIFY, CAN_READ_BLUETOOTH, START_TEXT};
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::ALLOWED_INTERVALS;
 use ajazz_core::screen::ScreenMode;
@@ -18,6 +18,7 @@ const REPORT_ID: &str = "diagnostic-report";
 const NAMES_ID: &str = "device-names";
 const API_ID: &str = "local-api";
 const KEYBOARD_ID: &str = "aula-l99";
+const BLUETOOTH_ID: &str = "bluetooth";
 const CLOCK_NOW_ID: &str = "dock-clock-now";
 const CLOCK_AUTO_ID: &str = "dock-clock-auto";
 const STARTUP_ID: &str = "start-with-windows";
@@ -48,6 +49,8 @@ pub(crate) enum Choice {
     ToggleApi,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
+    /// Turn the Bluetooth devices on or off.
+    ToggleBluetooth,
     /// Set the clock on the dock screen now.
     SyncClockNow,
     /// Turn keeping the dock clock set on or off.
@@ -94,6 +97,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         NAMES_ID => Some(Choice::EditNames),
         API_ID => Some(Choice::ToggleApi),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
+        BLUETOOTH_ID => Some(Choice::ToggleBluetooth),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
         CLOCK_AUTO_ID => Some(Choice::ToggleAutoClock),
         STARTUP_ID => Some(Choice::ToggleStartWithWindows),
@@ -154,6 +158,10 @@ fn append_settings(menu: &Menu, settings: Settings) -> Option<()> {
     // Off by default: other AULA keyboards share the dongle's USB IDs.
     let keyboard = text(language, Text::ReadKeyboard);
     append_check(menu, KEYBOARD_ID, keyboard, settings.aula_l99)?;
+    if CAN_READ_BLUETOOTH {
+        let bluetooth = text(language, Text::ReadBluetooth);
+        append_check(menu, BLUETOOTH_ID, bluetooth, settings.bluetooth)?;
+    }
     for seconds in ALLOWED_INTERVALS {
         let id = format!("{INTERVAL_ID_PREFIX}{seconds}");
         let label = with_number(language, Text::ReadEvery, seconds);

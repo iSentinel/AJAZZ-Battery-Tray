@@ -4,6 +4,7 @@
 //! `osascript` tool.
 
 use super::Message;
+use ajazz_tray::bluetooth::BluetoothDevice;
 use ajazz_tray::notice::{osascript_arguments, Notice};
 use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for, update_start_file};
 use ajazz_tray::texts::Text;
@@ -26,6 +27,15 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
 /// Show `folder` in Finder.
 pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("open").arg(folder).spawn();
+}
+
+/// False: this program cannot yet ask this system for the charge of
+/// Bluetooth devices, so the menu has no switch for it.
+pub(crate) const CAN_READ_BLUETOOTH: bool = false;
+
+/// No Bluetooth devices are read on this system yet.
+pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
+    Vec::new()
 }
 
 /// True: this system can show notifications, so the menu has the
