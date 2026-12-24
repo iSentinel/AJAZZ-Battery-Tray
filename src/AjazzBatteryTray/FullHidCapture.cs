@@ -13,7 +13,10 @@ namespace AjazzBatteryTray;
 /// <remarks>
 /// The tray starts the worker with one byte on its input and keeps that input
 /// open. Without the byte the worker does nothing. When the input closes, the
-/// tray is gone and the worker ends too. The worker answers with
+/// tray is gone and the worker ends too. The start byte only prevents a start
+/// by mistake: another program of the same user can send it as well.
+/// <see cref="AjazzIoLease"/> then still keeps readings from overlapping.
+/// The worker answers with
 /// <see cref="ReadyLine"/> and then the result. The raw bytes use only this
 /// pipe and are never written to disk.
 /// </remarks>
@@ -120,12 +123,13 @@ internal static class FullHidCapture
     /// <summary>Run as the worker: collect the data and write it to the pipe.</summary>
     internal static int RunWorker(string mode)
     {
+        // A second limit, in case the tray itself no longer reacts. It also
+        // covers a start signal that never comes.
+        using var ownLimit = new System.Threading.Timer(_ => Environment.Exit(ExitStopped), null,
+            TimeSpan.FromSeconds(TimeoutSeconds + 2), Timeout.InfiniteTimeSpan);
         using Stream input = Console.OpenStandardInput();
         if (input.ReadByte() != StartByte) return ExitFailed;
         EndWithParent(input);
-        // A second limit, in case the tray itself no longer reacts.
-        using var ownLimit = new System.Threading.Timer(_ => Environment.Exit(ExitStopped), null,
-            TimeSpan.FromSeconds(TimeoutSeconds + 2), Timeout.InfiniteTimeSpan);
         try
         {
             using AjazzIoLease? lease = AjazzIoLease.TryAcquire();
