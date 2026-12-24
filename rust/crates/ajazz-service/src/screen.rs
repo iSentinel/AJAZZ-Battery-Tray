@@ -127,7 +127,7 @@ impl ScreenKeeper {
     /// Put the panel on every dock screen that needs a new one.
     ///
     /// `now` is a steady time that only grows. `panel_for` makes the
-    /// panel for a charge; it is called only when a panel is sent. A dock
+    /// panel for a dock and its charge; it is called only when a panel is sent. A dock
     /// without a fresh charge is left alone, because it shows a picture
     /// only while its mouse is awake.
     pub fn update_panels(
@@ -135,7 +135,7 @@ impl ScreenKeeper {
         backend: &dyn HidBackend,
         docks: &[DockLevel],
         now: Duration,
-        panel_for: &mut dyn FnMut(u8) -> Panel,
+        panel_for: &mut dyn FnMut(DeviceId, u8) -> Panel,
         wait: &dyn Fn(Duration),
     ) {
         self.forget_unplugged(docks);
@@ -147,7 +147,12 @@ impl ScreenKeeper {
             let Some(charge) = dock.fresh.filter(|charge| panel_is_due(*charge, shown)) else {
                 continue;
             };
-            let sent = send_panel(backend, dock.position, &panel_for(charge), wait);
+            let sent = send_panel(
+                backend,
+                dock.position,
+                &panel_for(dock.identity, charge),
+                wait,
+            );
             let screen = match sent {
                 Ok(()) => Screen::Panel(charge, now),
                 Err(_) => Screen::Unknown,

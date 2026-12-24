@@ -224,7 +224,13 @@ fn panel_reading(
 ) -> Vec<Vec<u8>> {
     let hid = FakeHid(wire.clone());
     let now = Duration::from_secs(seconds);
-    keeper.update_panels(&hid, &[dock(fresh)], now, &mut panel, &|_| {});
+    keeper.update_panels(
+        &hid,
+        &[dock(fresh)],
+        now,
+        &mut |_, charge| panel(charge),
+        &|_| {},
+    );
     wire.sent.borrow_mut().drain(..).collect()
 }
 

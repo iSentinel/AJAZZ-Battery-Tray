@@ -2,8 +2,8 @@
 
 ## Unreleased — Rust tray: panel on the dock screen
 - New choice under "Charge on the dock screen": **Always, with date, CPU
-  and RAM**. It shows the charge in large digits with a bar, the date and
-  the processor and memory use. Off by default.
+  and RAM**. It shows the charge in large digits with a bar, the date, the
+  mouse model, and the processor and memory use. Off by default.
 - docs/AJ159_PROTOCOL.md: the dock cannot replace only a part of a
   picture; measured upload times.
 

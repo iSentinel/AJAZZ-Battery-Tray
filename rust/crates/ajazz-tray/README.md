@@ -58,7 +58,7 @@ and not tried on a real desktop yet. Please report what you see.
   is low and brings the clock back after charging; "Always" keeps the
   number there all the time (white above 25 %). "Always, with date, CPU
   and RAM" shows a panel instead: the charge in large digits with a
-  bar, the date, and how busy the processor and the memory are. The
+  bar, the date, the mouse model once the mouse has told it, and how busy the processor and the memory are. The
   panel is sent when the charge changes and otherwise at most every ten
   minutes, while the mouse is awake. Sending it takes the dock about
   eight seconds, and the dock cannot replace only a part of a picture,
@@ -109,6 +109,17 @@ and not tried on a real desktop yet. Please report what you see.
   notification asks you to check the settings, and the program reads
   the files again. Take the folder along to move your choices to
   another computer.
+- Shows which mouse is behind a dock: `AJAZZ AJ159 APEX (2.4 GHz dock
+  3151:5007 #1)`. Both docks have the same USB ID, so the program asks
+  the mouse itself right after its first fresh battery value (a
+  sleeping mouse cannot answer), and again after the mouse slept, was
+  off or the dock was unplugged. A mouse that does not answer is asked
+  less and less often. A model it does not know is shown with its number. If the
+  mouse gives no answer, the line looks as before. Your own name for
+  the device, see below, is shown instead of the model. If you pair
+  another mouse with the same dock, the new model shows after the next
+  time the mouse slept or the dock was unplugged. Not tried with a real dock in this program yet; the
+  Windows app asks the same question.
 - Lets you give devices your own names: "Edit device names" in the
   menu opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.
@@ -172,7 +183,9 @@ and not tried on a real desktop yet. Please report what you see.
   so, and warns when the keyboard switch would come back on after a
   restart.
 - Hover over the icon to see one line per device.
-- Right-click (or left-click) for the menu: device lines, "Also read
+- Windows: double-click the icon to read the battery now, as in the
+  C# app. Not tried on a real desktop yet.
+- Right-click for the menu (macOS: left-click works too): device lines, "Also read
   AULA L99 keyboard", "Refresh now" and "Quit".
 - AULA L99 keyboard (2.4 GHz dongle `05AC:024F`): tick "Also read AULA
   L99 keyboard" in the menu. It is off until you tick it, because other
@@ -206,8 +219,8 @@ and not tried on a real desktop yet. Please report what you see.
   history or the local API. Not tried with a real Bluetooth device
   yet. macOS has no such switch yet.
 
-It sends only the battery status requests, the same ones the existing
-apps send, and changes no setting of the mouse. The only file it writes
+It sends the battery status requests and the question about the mouse
+model, the same ones the Windows app sends, and changes no setting of the mouse. The only file it writes
 is its own settings file; the only registry value it touches is its own
 start-up entry, and only when you use that menu line. It shows no
 serial numbers. It uses the internet only when you pick "Check for a

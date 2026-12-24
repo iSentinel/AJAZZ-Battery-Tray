@@ -61,7 +61,7 @@ struct Picture(Vec<u16>);
 pub struct Panel {
     /// The date as text, such as `TH 24.12`.
     pub date: String,
-    /// The word above the charge bar, such as `Mouse`.
+    /// The word above the charge bar, such as `AJ159 APEX`.
     pub label: String,
     /// Charge of the mouse in percent.
     pub charge: u8,
@@ -218,7 +218,7 @@ mod tests {
                 assert!(glyph(font, character).is_some(), "{character}");
             }
         }
-        assert!(has_glyphs("TH 24.12") && !has_glyphs("x"));
+        assert!(has_glyphs("TH 24.12 AJ159 APEX") && !has_glyphs("x"));
         assert!(glyph(BIG, 'x').is_none());
     }
 
@@ -227,6 +227,7 @@ mod tests {
         assert!(width(BIG, "100%") <= EDGE);
         let load = width(SMALL, "CPU 100%") + width(SMALL, "RAM 100%");
         assert!(load + 4 < SIDES.1 - SIDES.0, "{load}");
+        assert!(width(MEDIUM, "AJ159 APEX") <= SIDES.1 - SIDES.0);
         assert!(end(BIG, CHARGE_ROW) < DATE_ROW);
         assert!(end(MEDIUM, DATE_ROW) < LABEL_ROW);
         assert!(end(MEDIUM, LABEL_ROW) < BAR_ROW);

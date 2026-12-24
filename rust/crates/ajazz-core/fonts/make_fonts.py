@@ -21,10 +21,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 DIGITS = "0123456789"
 # File name: (size in pixels, characters). The letters are those of the
-# day names and labels in English, Russian and Ukrainian.
+# day names, mouse models and labels in English, Russian and Ukrainian.
 FONTS = {
     "big.bin": (42, DIGITS + "%"),
-    "medium.bin": (15, DIGITS + ".% MOTUWEHFRSAouse"
+    "medium.bin": (15, DIGITS + ".% MOTUWEHFRSAJPXouse"
                                "ПНВТСРЧБДМышьиша"),
     "small.bin": (10, DIGITS + "% CPURAM"),
 }

@@ -5,7 +5,8 @@
 //! the "battery status" request `00 F7 00 00 ...`. The same request is
 //! sent by the Windows, macOS and Linux apps; it changes no setting.
 //! Nothing else can be built here: no settings or reset commands. (The
-//! dock clock message has its own module, [`crate::dock_clock`].)
+//! other approved messages have their own modules, for example
+//! [`crate::dock_clock`] and [`crate::mouse_model`].)
 //!
 //! ```
 //! use ajazz_protocol::apex_request::{battery_request, is_approved_request};

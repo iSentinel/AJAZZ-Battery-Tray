@@ -44,9 +44,9 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::MenuEvent;
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 /// Messages delivered to the main thread.
 pub(crate) enum Message {
@@ -56,6 +56,8 @@ pub(crate) enum Message {
     Notify(Notice),
     /// The user picked a menu command.
     Menu(MenuEvent),
+    /// The user double-clicked the icon (only Windows reports this).
+    DoubleClicked,
     /// The look for a newer version has ended.
     UpdateChecked(Outcome),
     /// The worker has tidied up; the program can close.
@@ -199,6 +201,8 @@ fn create_tray(settings: Settings) -> Option<TrayIcon> {
     let tray = TrayIconBuilder::new()
         .with_icon(build_icon(&first, settings.icon_color)?)
         .with_menu(Box::new(menu))
+        // On Windows an open menu would swallow the double click.
+        .with_menu_on_left_click(!cfg!(windows))
         .with_tooltip(&first.tooltip)
         .build()
         .ok()?;
@@ -333,6 +337,7 @@ impl Shell {
             // Menu commands that were waiting behind "Exit" are dropped.
             Event::UserEvent(Message::Menu(_)) if self.closing.is_closing() => false,
             Event::UserEvent(Message::Menu(event)) => self.on_menu(&event),
+            Event::UserEvent(Message::DoubleClicked) => self.ask(Request::Refresh),
             Event::UserEvent(Message::UpdateChecked(outcome)) => self.show_update(&outcome),
             Event::UserEvent(Message::Finished { restored }) => self.finish(restored),
             _ => false,
@@ -519,14 +524,31 @@ pub fn run() {
     run_event_loop();
 }
 
-/// Start the worker and the window system loop; never returns.
-fn run_event_loop() {
-    let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
-    system::prepare(&mut event_loop);
+/// True for a double click on the icon with the left mouse button.
+fn is_double_click(event: &TrayIconEvent) -> bool {
+    let left = MouseButton::Left;
+    matches!(event, TrayIconEvent::DoubleClick { button, .. } if *button == left)
+}
+
+/// Bring menu commands and double clicks on the icon to the main thread.
+fn forward_clicks(event_loop: &EventLoop<Message>) {
     let menu_proxy = event_loop.create_proxy();
     MenuEvent::set_event_handler(Some(Arc::new(move |event| {
         let _ = menu_proxy.send_event(Message::Menu(event));
     })));
+    let click_proxy = event_loop.create_proxy();
+    TrayIconEvent::set_event_handler(Some(move |event| {
+        if is_double_click(&event) {
+            let _ = click_proxy.send_event(Message::DoubleClicked);
+        }
+    }));
+}
+
+/// Start the worker and the window system loop; never returns.
+fn run_event_loop() {
+    let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
+    system::prepare(&mut event_loop);
+    forward_clicks(&event_loop);
     let (ask_worker, requests) = channel();
     let worker_proxy = event_loop.create_proxy();
     let settings = load_settings();

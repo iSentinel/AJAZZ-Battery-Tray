@@ -153,8 +153,16 @@ impl Names {
         &self.intervals
     }
 
+    /// Show the mouse model where the user gave no own name. `models`
+    /// are the model names by usual device name.
+    pub fn add_models(&mut self, models: BTreeMap<String, String>) {
+        for (device, model) in models {
+            self.by_device.entry(device).or_insert(model);
+        }
+    }
+
     /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`
-    /// with an own name, the usual name alone without one.
+    /// with an own name or a known mouse model, else the usual name alone.
     pub fn shown(&self, device: &str) -> String {
         match self.by_device.get(device) {
             Some(name) => format!("{name} ({device})"),
