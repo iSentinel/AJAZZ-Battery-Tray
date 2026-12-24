@@ -66,6 +66,32 @@ started by hand on the Actions page of GitHub.
 The Windows and macOS apps accept only tags like `v0.4.0`, so they do not
 offer a Rust release as an update. The files are not signed.
 
+## Resource use of the tray
+
+Measured on 24 December 2026 with the release build of `7f8539f`, without
+any device, in a test session on an x64 Linux build machine: three runs of
+seven minutes, two with a reading every 60 s and one every 30 s.
+
+| What | Linux x64 | Goal of the plan |
+| --- | --- | --- |
+| From start to the icon | 0.14 to 0.37 s | under 0.5 s |
+| Processor while idle | at most 0.002 % of one core | under 0.1 % |
+| Memory of its own | 15 MiB | 10 to 30 MiB |
+| Memory with shared GTK libraries | 79 MiB | above 30 MiB |
+| Program file | 8.4 MiB | 5 to 15 MiB for the Windows package |
+
+The goals come from
+[the qualification plan](../docs/RUST_QUALIFICATION_PLAN.md), which leaves
+open how memory is counted. Libraries that other programs use too are in
+the second memory line; the first one is what this program adds.
+
+In a further run with a reading every 15 s the program's own memory stayed
+the same from minute 9 to minute 14, after small steps at the start. A reading
+with devices attached, the open window and a run of 168 hours are not
+measured yet. On Windows every build measures the program for four
+minutes; the numbers are in the run artifact
+`ajazz-tray-resources-windows-x64`.
+
 ## Using the decoder
 
 ```rust
