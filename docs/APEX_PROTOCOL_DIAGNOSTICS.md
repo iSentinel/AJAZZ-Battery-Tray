@@ -35,6 +35,12 @@ GET buffers, full returned buffer on successful GET, Win32 failures, UTC and
 elapsed timings, and the existing parser's acceptance/rejection reason.
 Failed GET buffers are not presented as responses.
 
+The reading runs in a second copy of the program and may take up to
+40 seconds; the first line of the tray menu shows this. If the device does
+not answer in time, Windows ends that copy, the tray says so and goes on with
+its ordinary readings. A timeout is never shown as a battery level. The raw
+bytes stay in memory until you choose to copy or save the report.
+
 HidD_GetFeature reports success/failure, not actual transferred wire length.
 The logged RX length is the requested Windows buffer capacity; bytes in it
 may include padding. A valid report is still only the previously verified

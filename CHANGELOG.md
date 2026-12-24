@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Windows app: time limit for the full report
+- **Full APEX comparison report** can no longer block the program when the
+  device never answers. The reading runs in a second copy of the program,
+  which is ended after 40 seconds or when the tray closes. Ordinary readings
+  then go on, also while the report is open.
+
 ## Unreleased — Windows app: .NET 11
 - The Windows tray app, its tests and the Home Assistant preview now build
   with .NET 11. Microsoft ended support for .NET 8 on 10 November 2026.

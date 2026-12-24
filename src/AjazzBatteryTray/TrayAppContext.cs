@@ -88,6 +88,7 @@ public sealed class TrayAppContext : ApplicationContext
     private bool _lastStale;
     private bool _busy;
     private bool _closing;
+    private readonly CancellationTokenSource _captureClosing = new();
 
     public TrayAppContext()
     {
@@ -1316,48 +1317,59 @@ public sealed class TrayAppContext : ApplicationContext
         _busy = true;
         _diagnosticsBusy = true;
         _timer.Stop();
+        _statusItem.Text = UiText.Format("Capturing HID report (up to {0} s)…",
+            FullHidCapture.TimeoutSeconds);
+        string? report = null;
+        string problem = "";
         try
         {
-            var capture = await Task.Run(() =>
-            {
-                string inventory = ExtendedDeviceDiagnostics.ReadInventory();
-                var batch = _reader.ReadAll(captureProtocol: true);
-                return (Inventory: inventory, Batch: batch);
-            });
-            if (_closing) return;
-            var batch = capture.Batch;
-            string report = "AJAZZ APEX full comparison report (one capture)\n" +
-                $"Version: {Application.ProductVersion}\nUTC: {DateTimeOffset.UtcNow:O}\n" +
-                "Model labels are provisional. USB feature buffers are not USB wire captures.\n" +
-                "Only the existing F7/05 query; no RTC or configuration writes.\n" +
-                "Raw vendor bytes may contain undocumented data. Review before sharing.\n" +
-                "Official application traffic is NOT acquired by this report.\n" +
-                "All existing valid length/delay combinations attempted, including after success.\n" +
-                $"Fresh enumeration known={batch.Summary.PresenceKnown}; receiver count={batch.Receivers.Count}; first valid battery={batch.Summary.Percent?.ToString() ?? "unavailable"}\n\n" +
-                BuildExtendedReport(capture.Inventory) +
-                "\n\n[Fresh APEX protocol matrix — full vendor buffers]\n" +
-                (batch.Summary.Attempts is { } trace ? string.Join("\n", trace) : "No trace");
-            using DiagnosticReportForm review = new(report);
-            review.ShowDialog();
+            report = BuildFullReport(await FullHidCapture.ReadAsync(_captureClosing.Token));
+        }
+        catch (TimeoutException)
+        {
+            problem = UiText.Get("HID capture timed out. No battery reading was verified.");
         }
         catch (Exception error)
         {
-            if (!_closing)
-                MessageBox.Show(UiText.Get("Unable to collect diagnostic report.") +
-                    " (" + error.GetType().Name + ")", "AJAZZ Battery Tray",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            problem = UiText.Get("Unable to collect diagnostic report.") +
+                " (" + error.GetType().Name + ")";
         }
         finally
         {
+            // Ordinary readings go on while the user looks at the report.
             _busy = false;
             _diagnosticsBusy = false;
             if (!_closing)
             {
                 _timer.Interval = _forcePoll ? 100 : DiscoveryInterval();
                 _timer.Start();
+                RefreshDeviceDisplay();
             }
         }
+        if (_closing) return;
+        if (report is null)
+        {
+            MessageBox.Show(problem, "AJAZZ Battery Tray",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        using DiagnosticReportForm review = new(report);
+        review.ShowDialog();
     }
+
+    /// <summary>Text of the full comparison report, with the raw buffers.</summary>
+    private string BuildFullReport(FullHidCapture.Result capture) =>
+        "AJAZZ APEX full comparison report (one capture)\n" +
+        $"Version: {Application.ProductVersion}\nUTC: {DateTimeOffset.UtcNow:O}\n" +
+        "Model labels are provisional. USB feature buffers are not USB wire captures.\n" +
+        "Only the existing F7/05 query; no RTC or configuration writes.\n" +
+        "Raw vendor bytes may contain undocumented data. Review before sharing.\n" +
+        "Official application traffic is NOT acquired by this report.\n" +
+        "All existing valid length/delay combinations attempted, including after success.\n" +
+        capture.Summary + "\n\n" +
+        BuildExtendedReport(capture.Inventory) +
+        "\n\n[Fresh APEX protocol matrix — full vendor buffers]\n" +
+        capture.Matrix;
 
     private async Task ShowExtendedDiagnosticsAsync()
     {
@@ -1797,6 +1809,7 @@ public sealed class TrayAppContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         _closing = true;
+        _captureClosing.Cancel();
         _localApiWindow?.Close();
         _localSnapshot?.Clear();
         _localSnapshot = null;
