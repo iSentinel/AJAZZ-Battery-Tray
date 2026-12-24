@@ -10,7 +10,8 @@
 //! share its USB IDs.
 //!
 //! Only the approved battery status requests are sent (through
-//! `ajazz-hid`). Names contain no serial number and no device path.
+//! `ajazz-hid`), and, after [`Service::set_ask_models`], the question
+//! which mouse is behind a dock. Names contain no serial number and no device path.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -22,6 +23,7 @@ use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event, Monitor, PollResult};
 use ajazz_hid::aula_l99;
 use ajazz_hid::dock_clock;
+use ajazz_hid::mouse_model::query_model;
 use ajazz_hid::{
     query_battery, trusted_reading, DeviceId, HidBackend, HidError, InterfaceInfo, ReadOutcome,
 };
@@ -51,6 +53,8 @@ struct Tracked {
     monitor: Monitor,
     /// When the device was last read, on the clock of `Service::now`.
     last_read: Option<Duration>,
+    /// Name of the mouse model, once the mouse has told it.
+    model: Option<String>,
 }
 
 impl Tracked {
@@ -75,6 +79,8 @@ pub struct Service {
     /// before the levels for every device.
     own_thresholds: BTreeMap<String, Thresholds>,
     aula_l99: bool,
+    /// Whether mice are asked for their model.
+    ask_models: bool,
     docks: Vec<DockLevel>,
     /// Reading intervals of single devices, by device name.
     own_intervals: BTreeMap<String, Duration>,
@@ -199,6 +205,39 @@ impl Service {
         }
     }
 
+    /// Choose whether a mouse behind a dock is asked for its model. It
+    /// is off at first, so that only battery requests are sent.
+    pub fn set_ask_models(&mut self, enabled: bool) {
+        self.ask_models = enabled;
+    }
+
+    /// The mouse models known so far, by device name. The model is not a
+    /// part of the device name, because settings and history files
+    /// belong to that name.
+    pub fn models(&self) -> BTreeMap<String, String> {
+        let known = |device: &Tracked| Some((device.name(), device.model.clone()?));
+        self.devices.values().filter_map(known).collect()
+    }
+
+    /// Ask the mouse behind a dock for its model unless it is known. No
+    /// answer is no problem: the next fresh battery value asks again.
+    fn learn_model(
+        &mut self,
+        backend: &dyn HidBackend,
+        info: &InterfaceInfo,
+        wait: &dyn Fn(Duration),
+    ) {
+        let Some(device) = self.devices.get_mut(&info.identity) else {
+            return;
+        };
+        if !self.ask_models || device.model.is_some() {
+            return;
+        }
+        if let Ok(mut opened) = backend.open_model(info.position) {
+            device.model = query_model(opened.as_mut(), wait).ok().flatten();
+        }
+    }
+
     /// Current state of every device seen so far, sorted by name.
     pub fn states(&self) -> Vec<(String, BatteryState)> {
         let devices = self.devices.values();
@@ -234,6 +273,7 @@ impl Service {
             number,
             monitor,
             last_read: None,
+            model: None,
         };
         self.devices.insert(identity, device);
     }
@@ -296,6 +336,10 @@ impl Service {
         };
         if dock_clock::is_clock_endpoint(info) {
             self.docks.push(dock_level(info, result));
+            // Only a mouse that is awake can answer.
+            if matches!(result, PollResult::Fresh(_)) {
+                self.learn_model(backend, info, wait);
+            }
         }
         (!rests).then_some(result)
     }
@@ -400,6 +444,12 @@ impl Service {
         let was_read = |id: &DeviceId| results.iter().any(|(polled, _)| polled == id);
         let is_missing = |id: &DeviceId| !was_read(id) && !self.rested.contains(id);
         let missing: Vec<DeviceId> = known.into_iter().filter(is_missing).collect();
+        for id in &missing {
+            // Another mouse may come back with the dock: ask it again.
+            if let Some(device) = self.devices.get_mut(id) {
+                device.model = None;
+            }
+        }
         let missing = missing.into_iter();
         results.extend(missing.map(|id| (id, PollResult::ReceiverMissing)));
         Ok(self.apply(results))

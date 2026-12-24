@@ -3,6 +3,7 @@
 use crate::aula_l99::{self, ApprovedReportsOnly, ReportDevice};
 use crate::dock_clock::{self, ClockOnly};
 use crate::dock_screen::{self, ScreenOnly};
+use crate::mouse_model::ModelOnly;
 use crate::{
     check_endpoint, ApprovedOnly, DeviceId, FeatureDevice, HidBackend, HidError, InterfaceDetails,
     InterfaceInfo,
@@ -125,6 +126,14 @@ impl HidBackend for SystemHid {
     fn open_screen(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
         let device = self.open_device(position, dock_screen::check_endpoint)?;
         Ok(Box::new(ScreenOnly::new(device)))
+    }
+
+    /// Open a dock of the latest listing to ask for the mouse model. Any
+    /// other interface is refused (the rule is the same as for the
+    /// clock), and the returned device passes on only this question.
+    fn open_model(&self, position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
+        let device = self.open_device(position, dock_clock::check_endpoint)?;
+        Ok(Box::new(ModelOnly::new(device)))
     }
 
     /// Open the AULA L99 dongle battery interface of the latest listing.
