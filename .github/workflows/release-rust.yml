@@ -72,10 +72,14 @@ jobs:
         with:
           pattern: ajazz-cli-*-experimental
           path: built
-      - name: Pack one archive per system and list the checksums
+      - uses: actions/download-artifact@v4
+        with:
+          name: ajazz-rust-setup-windows-x64
+          path: release
+      - name: Pack one archive per system, add the setup program and list the checksums
         run: |
           set -euo pipefail
-          mkdir release
+          test -f release/ajazz-rust-setup-windows-x64.exe
           for system in windows-x64 macos-intel-10.13 linux-x64; do
             name="ajazz-rust-$system"
             mv "built/ajazz-cli-$system-experimental" "$name"
@@ -128,7 +132,9 @@ jobs:
           The files are not signed, so Windows and macOS may warn before the
           first start. How to start them and what was tried on real devices
           is in `README-tray.md` and `README.md` inside each archive.
-          Checksums of all archives: `ajazz-rust-SHA256SUMS`.
+          On Windows `ajazz-rust-setup-windows-x64.exe` installs the tray app
+          for the current user, next to the supported app.
+          Checksums of all files: `ajazz-rust-SHA256SUMS`.
           NOTES
           gh release create "$TAG" release/* --verify-tag \
             --title "AJAZZ Rust experiment ${TAG#rust-v}" \

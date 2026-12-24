@@ -30,7 +30,7 @@ and not tried on a real desktop yet. Please report what you see.
   notifies once at the next reading, unless that level was already
   passed together with a more urgent notification (then it waits until
   the mouse is charged again). The sender is shown as "Windows
-  PowerShell", because the program has no installer of its own yet. Notifications follow the Windows settings (Focus
+  PowerShell", because the program has no identity of its own there yet. Notifications follow the Windows settings (Focus
   assist can hide them).
 - Texts in English, Russian and Ukrainian. The language follows Windows;
   the choice "Language" in the window overrides it. Device names and error details stay
@@ -237,9 +237,22 @@ start-up entry, and only when you use that menu line. It shows no
 serial numbers. It uses the internet only when you pick "Check for a
 new version" or turned the daily check on.
 
-## Not there yet
+## Setup program for Windows
 
-No installer.
+`ajazz-rust-setup-windows-x64.exe` (an artifact of the same name in the
+"Test experimental Rust core" workflow on GitHub) installs the program
+for the current user, without administrator rights, and adds it to the
+Start menu. The regular AJAZZ Battery Tray stays as it is; do not run
+both at the same time. The setup program is not signed, so Windows may
+warn before it starts.
+
+A newer version is installed over the old one. Choose "Exit" in the menu
+of the icon first: a running program is not replaced or removed. The
+program is removed in the Windows settings under "Apps"; its start-up
+entry goes with it, your settings, names and history stay.
+
+Status: installed and removed on a build machine only, not on a real
+computer yet.
 
 ## macOS (Intel, 10.13 High Sierra or newer)
 
