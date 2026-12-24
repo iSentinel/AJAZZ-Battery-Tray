@@ -379,6 +379,30 @@ fn without_a_clock_every_device_is_read_every_time() {
 }
 
 #[test]
+fn a_reading_without_a_clock_after_one_with_a_clock_reads_everything() {
+    let (hid, mut service) = two_docks();
+    let seconds = std::time::Duration::from_secs;
+    let first = service.states()[0].0.clone();
+    service.set_device_intervals([(first, seconds(3600))].into());
+    service.poll_at(&hid, &|_| {}, seconds(100)).unwrap();
+    service.poll_at(&hid, &|_| {}, seconds(130)).unwrap();
+    assert_eq!(service.rested().len(), 1);
+    // The old time is forgotten: a plain reading reads both docks,
+    // every time.
+    for percent in [70, 60] {
+        hid.plug(&[(b'A', awake(percent)), (b'B', awake(20))]);
+        service.poll(&hid, &|_| {}).unwrap();
+        assert!(service.rested().is_empty());
+        assert_eq!(service.states()[0].1, BatteryState::Fresh { percent });
+    }
+    // With a clock again the first dock is read once and then rests.
+    service.poll_at(&hid, &|_| {}, seconds(200)).unwrap();
+    assert!(service.rested().is_empty());
+    service.poll_at(&hid, &|_| {}, seconds(230)).unwrap();
+    assert_eq!(service.rested().len(), 1);
+}
+
+#[test]
 fn docks_with_a_screen_clock_are_counted() {
     let hid = system(2);
     hid.keyboard.set(Some(Some(57)));

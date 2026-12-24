@@ -361,7 +361,7 @@ impl Service {
         now: Duration,
     ) -> Result<Vec<DeviceUpdate>, HidError> {
         self.now = Some(now);
-        self.poll(backend, wait)
+        self.poll_once(backend, wait)
     }
 
     /// Read every battery interface once and return what changed.
@@ -369,7 +369,21 @@ impl Service {
     /// A device seen before but absent now counts as a missing receiver
     /// (confirmed after two polls). When the device list itself cannot be
     /// read, the error is returned and no device is treated as unplugged.
+    ///
+    /// This reading has no time, so every device is read, also one with
+    /// its own interval, even after earlier calls of [`Service::poll_at`].
     pub fn poll(
+        &mut self,
+        backend: &dyn HidBackend,
+        wait: &dyn Fn(Duration),
+    ) -> Result<Vec<DeviceUpdate>, HidError> {
+        self.now = None;
+        self.poll_once(backend, wait)
+    }
+
+    /// One reading at the time kept in `self.now`; shared by
+    /// [`Service::poll`] and [`Service::poll_at`].
+    fn poll_once(
         &mut self,
         backend: &dyn HidBackend,
         wait: &dyn Fn(Duration),
