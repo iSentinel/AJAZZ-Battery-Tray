@@ -63,10 +63,21 @@ fn usable(value: &str) -> Option<&str> {
 }
 
 /// The notification levels in one part of a line after the name:
-/// `alerts=25,10`. Any other part gives nothing.
+/// `alerts=25,10`, or `alerts=` alone for none. Any other part gives
+/// nothing, and so does a list with anything that is not 50, 25 or
+/// 10: a typing mistake must not silence a device, so that device
+/// keeps the levels chosen in the menu.
 fn own_alerts(part: &str) -> Option<Thresholds> {
     let (key, levels) = part.split_once('=')?;
-    (key.trim() == "alerts").then(|| parse_alerts(levels))
+    if key.trim() != "alerts" {
+        return None;
+    }
+    let known = |level: &str| {
+        let level = level.trim().parse::<u8>();
+        level.is_ok_and(|level| Thresholds::LIMITS.contains(&level))
+    };
+    let usable = levels.trim().is_empty() || levels.split(',').all(known);
+    usable.then(|| parse_alerts(levels))
 }
 
 /// Split one line of the file into the device and what follows `=`.

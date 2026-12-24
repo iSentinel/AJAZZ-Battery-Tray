@@ -122,3 +122,18 @@ fn a_line_can_give_a_device_its_own_notification_levels() {
     // Without "alerts=" a device follows the menu.
     assert!(!levels.contains_key("Plain #1") && !levels.contains_key("Odd #1"));
 }
+
+#[test]
+fn a_mistyped_list_of_levels_does_not_silence_a_device() {
+    for wrong in [
+        "100", "typo", "25,soon", "25,,10", "25,", "0", "-10", "25;10",
+    ] {
+        let names = Names::parse(&format!("A=Mouse | alerts={wrong}\n"));
+        assert!(names.alerts().is_empty(), "{wrong:?}");
+        // The name on the same line is still used.
+        assert_eq!(names.shown("A"), "Mouse (A)", "{wrong:?}");
+    }
+    // A wrong line does not spoil a good one next to it.
+    let mixed = Names::parse("A=x | alerts=99\nB=y | alerts= 10 \n");
+    assert_eq!(mixed.alerts().keys().collect::<Vec<_>>(), ["B"]);
+}
