@@ -6,17 +6,29 @@
 //! ```text
 //! # comment lines start with "#"
 //! 2.4 GHz dock 3151:5007 #1=Desk mouse
+//! AULA L99 dongle 05AC:024F #1=Keyboard | alerts=10
 //! ```
+//!
+//! After the name a line can carry the device's own notification
+//! levels: `| alerts=` and a list out of 50, 25 and 10. They take the
+//! place of the levels chosen in the menu for this device only; an
+//! empty list keeps the device silent.
+//!
+//! A line can also carry the device's own reading interval:
+//! `| interval=300` reads this device every 300 seconds at most, while
+//! the others follow the menu. From 15 to 3600 seconds.
 //!
 //! A name belongs to the usual device name, which numbers devices of
 //! the same kind in the order the system lists them (`#1`, `#2`). It
 //! is not tied to one piece of hardware: two identical receivers can
 //! swap names after a restart or after being plugged in again.
 //!
-//! The names are for display only. History files, notifications'
-//! rules and everything sent to a device keep using the usual name.
+//! The names are for display only. History files and everything sent
+//! to a device keep using the usual name.
 
 use crate::report_file::replace_report;
+use crate::settings::parse_alerts;
+use ajazz_core::alerts::Thresholds;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -30,6 +42,13 @@ pub const HEADER: &str = "\
 # Write a name after \"=\" and save the file; the menu shows it after
 # the next battery reading. A name can have up to 40 characters.
 # Nothing after \"=\" means: show the device as usual.
+# Own notification levels for one device go after the name, like
+#   My mouse | alerts=25,10
+# (a list out of 50, 25 and 10; \"alerts=\" alone means none).
+# An own reading interval in seconds (15 to 3600) goes there too:
+#   My keyboard | interval=300
+# The device is then read less often than the others.
+# So a name cannot contain the sign \"|\".
 # A name belongs to a place in the list (\"#1\", \"#2\"), not to one
 # piece of hardware: two receivers of the same kind can swap places
 # after a restart or after plugging them in again.
@@ -39,6 +58,8 @@ pub const HEADER: &str = "\
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Names {
     by_device: BTreeMap<String, String>,
+    alerts: BTreeMap<String, Thresholds>,
+    intervals: BTreeMap<String, u32>,
 }
 
 /// The own name in `value` if it can be used: not empty, not longer
@@ -47,6 +68,36 @@ fn usable(value: &str) -> Option<&str> {
     let name = value.trim();
     let fits = !name.is_empty() && name.chars().count() <= MAX_LENGTH;
     (fits && !name.chars().any(char::is_control)).then_some(name)
+}
+
+/// The notification levels in one part of a line after the name:
+/// `alerts=25,10`, or `alerts=` alone for none. Any other part gives
+/// nothing, and so does a list with anything that is not 50, 25 or
+/// 10: a typing mistake must not silence a device, so that device
+/// keeps the levels chosen in the menu.
+fn own_alerts(part: &str) -> Option<Thresholds> {
+    let (key, levels) = part.split_once('=')?;
+    if key.trim() != "alerts" {
+        return None;
+    }
+    let known = |level: &str| {
+        let level = level.trim().parse::<u8>();
+        level.is_ok_and(|level| Thresholds::LIMITS.contains(&level))
+    };
+    let usable = levels.trim().is_empty() || levels.split(',').all(known);
+    usable.then(|| parse_alerts(levels))
+}
+
+/// The shortest and the longest own reading interval, in seconds.
+pub const INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 15..=3600;
+
+/// The reading interval in one part of a line after the name:
+/// `interval=300`. Any other part, or a number out of range, gives
+/// nothing.
+fn own_interval(part: &str) -> Option<u32> {
+    let (key, seconds) = part.split_once('=')?;
+    let seconds: u32 = seconds.trim().parse().ok()?;
+    (key.trim() == "interval" && INTERVAL_RANGE.contains(&seconds)).then_some(seconds)
 }
 
 /// Split one line of the file into the device and what follows `=`.
@@ -65,13 +116,22 @@ impl Names {
     /// Never fails: lines that cannot be used are skipped, so a damaged
     /// file only means that devices are shown as usual.
     pub fn parse(text: &str) -> Self {
-        let mut by_device = BTreeMap::new();
+        let mut names = Self::default();
         for (device, value) in text.lines().filter_map(split_line) {
-            if let Some(name) = usable(value) {
-                by_device.insert(device.to_owned(), name.to_owned());
+            let mut parts = value.split('|');
+            if let Some(name) = parts.next().and_then(usable) {
+                names.by_device.insert(device.to_owned(), name.to_owned());
+            }
+            for part in parts {
+                if let Some(levels) = own_alerts(part) {
+                    names.alerts.entry(device.to_owned()).or_insert(levels);
+                }
+                if let Some(seconds) = own_interval(part) {
+                    names.intervals.entry(device.to_owned()).or_insert(seconds);
+                }
             }
         }
-        Self { by_device }
+        names
     }
 
     /// Read the names file at `path`; no names when there is no
@@ -79,6 +139,18 @@ impl Names {
     pub fn load(path: &Path) -> Self {
         let saved = std::fs::read_to_string(path).ok();
         saved.map_or_else(Self::default, |saved| Self::parse(&saved))
+    }
+
+    /// The own notification levels, by usual device name. A device
+    /// that is not listed uses the levels chosen in the menu.
+    pub fn alerts(&self) -> &BTreeMap<String, Thresholds> {
+        &self.alerts
+    }
+
+    /// The own reading intervals in seconds, by usual device name. A
+    /// device that is not listed is read as often as the menu says.
+    pub fn intervals(&self) -> &BTreeMap<String, u32> {
+        &self.intervals
     }
 
     /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`

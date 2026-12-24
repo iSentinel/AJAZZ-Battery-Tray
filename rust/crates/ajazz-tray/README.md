@@ -83,6 +83,19 @@ and not tried on a real desktop yet. Please report what you see.
   device a kind, a number that is valid until the program closes, a
   status, the value and when it was measured. It never holds device
   names, paths or serial numbers. Nothing is sent to a device for it.
+- "Save a copy of the settings" in the menu copies the settings file
+  and the file with the device names into the folder `settings-copy`
+  next to them and shows that folder. "Restore the settings from the
+  copy" brings both back and uses them at once. There is one copy; a
+  new one takes the place of the whole old one. The two files always
+  go together: a file that does not exist when the copy is saved is
+  not in the copy, and restoring that copy removes it again.
+  Everything is read before anything is changed; if a step fails, the
+  files already changed are put back and a notification says that
+  nothing was changed. Only when putting them back fails too, the
+  notification asks you to check the settings, and the program reads
+  the files again. Take the folder along to move your choices to
+  another computer.
 - Lets you give devices your own names: "Edit device names" in the
   menu opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.
@@ -90,9 +103,22 @@ and not tried on a real desktop yet. Please report what you see.
   `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next
   reading the menu and the notifications say
   `Desk mouse (2.4 GHz dock 3151:5007 #1)`. A name can have up to 40
-  characters; nothing after `=` shows the device as usual. A name
+  characters; nothing after `=` shows the device as usual. A line
+  can also give one device its own notification levels: add
+  `| alerts=25,10` after the name (a list out of 50, 25 and 10;
+  `alerts=` alone keeps that device silent). They take the place of
+  the levels chosen in the menu for that device only. A list with
+  anything else in it, such as `alerts=100` or `alerts=25,soon`, is
+  not used at all: that device keeps the levels from the menu. In the
+  same way `| interval=300` gives one device its own reading interval
+  in seconds (15 to 3600): it is then read at most that often, while
+  the others follow the menu. Between its readings the device keeps
+  its value in the menu, nothing is written to its history, and the
+  local API reports the value as last known. A name itself cannot
+  contain the sign `|`. A name
   belongs to a place in the list (`#1`, `#2`), not to one piece of
-  hardware: with two receivers of the same kind the names can swap
+  hardware: with two receivers of the same kind the names, and the
+  notification levels and intervals given with them, can swap
   after a restart or after plugging them in again. The names
   stay on this computer and change nothing else: history files keep
   the usual device name.

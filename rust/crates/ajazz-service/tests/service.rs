@@ -297,6 +297,112 @@ fn only_the_chosen_levels_raise_an_alert() {
 }
 
 #[test]
+fn a_device_with_its_own_levels_ignores_the_levels_for_all() {
+    let (hid, mut service) = two_docks();
+    let first = service.states()[0].0.clone();
+    // The first dock is told to stay silent; the second follows the rest.
+    let silent = Thresholds::default()
+        .with(50, false)
+        .with(25, false)
+        .with(10, false);
+    service.set_device_thresholds([(first, silent)].into());
+    hid.plug(&[(b'A', awake(9)), (b'B', awake(9))]);
+    let updates = service.poll(&hid, &|_| {}).unwrap();
+    let low = Event::LowBattery { below: 10 };
+    assert!(!update_of(&updates, "#1").contains(&low));
+    assert!(update_of(&updates, "#2").contains(&low));
+    // Taking the own levels away brings the alert back for the first.
+    service.set_device_thresholds(Default::default());
+    let updates = service.poll(&hid, &|_| {}).unwrap();
+    assert!(update_of(&updates, "#1").contains(&low));
+}
+
+#[test]
+fn a_device_with_its_own_interval_rests_between_its_readings() {
+    let (hid, mut service) = two_docks();
+    let seconds = std::time::Duration::from_secs;
+    let first = service.states()[0].0.clone();
+    service.set_device_intervals([(first.clone(), seconds(120))].into());
+    // The first reading with a clock reads both docks.
+    service.poll_at(&hid, &|_| {}, seconds(1000)).unwrap();
+    assert!(service.rested().is_empty());
+    hid.plug(&[(b'A', awake(70)), (b'B', awake(15))]);
+    // 30 seconds later the first dock rests and keeps its state.
+    let updates = service.poll_at(&hid, &|_| {}, seconds(1030)).unwrap();
+    assert_eq!(service.rested(), vec![first]);
+    assert!(updates.iter().all(|update| update.name.ends_with("#2")));
+    let percents = |service: &Service| -> Vec<BatteryState> {
+        service
+            .states()
+            .into_iter()
+            .map(|(_, state)| state)
+            .collect()
+    };
+    let (old, new) = (
+        BatteryState::Fresh { percent: 80 },
+        BatteryState::Fresh { percent: 15 },
+    );
+    assert_eq!(percents(&service), vec![old, new]);
+    // Just before two minutes it still rests; at two minutes it is read.
+    service.poll_at(&hid, &|_| {}, seconds(1119)).unwrap();
+    assert_eq!(service.rested().len(), 1);
+    service.poll_at(&hid, &|_| {}, seconds(1120)).unwrap();
+    assert!(service.rested().is_empty());
+    assert_eq!(percents(&service)[0], BatteryState::Fresh { percent: 70 });
+}
+
+#[test]
+fn a_resting_device_that_is_unplugged_is_still_noticed() {
+    let (hid, mut service) = two_docks();
+    let seconds = std::time::Duration::from_secs;
+    let first = service.states()[0].0.clone();
+    service.set_device_intervals([(first, seconds(3600))].into());
+    service.poll_at(&hid, &|_| {}, seconds(0)).unwrap();
+    hid.plug(&[(b'B', awake(20))]);
+    service.poll_at(&hid, &|_| {}, seconds(30)).unwrap();
+    service.poll_at(&hid, &|_| {}, seconds(60)).unwrap();
+    assert!(service.rested().is_empty());
+    assert_eq!(service.states()[0].1, BatteryState::Disconnected);
+}
+
+#[test]
+fn without_a_clock_every_device_is_read_every_time() {
+    let (hid, mut service) = two_docks();
+    let first = service.states()[0].0.clone();
+    let hour = std::time::Duration::from_secs(3600);
+    service.set_device_intervals([(first, hour)].into());
+    hid.plug(&[(b'A', awake(70)), (b'B', awake(20))]);
+    service.poll(&hid, &|_| {}).unwrap();
+    service.poll(&hid, &|_| {}).unwrap();
+    assert!(service.rested().is_empty());
+    assert_eq!(service.states()[0].1, BatteryState::Fresh { percent: 70 });
+}
+
+#[test]
+fn a_reading_without_a_clock_after_one_with_a_clock_reads_everything() {
+    let (hid, mut service) = two_docks();
+    let seconds = std::time::Duration::from_secs;
+    let first = service.states()[0].0.clone();
+    service.set_device_intervals([(first, seconds(3600))].into());
+    service.poll_at(&hid, &|_| {}, seconds(100)).unwrap();
+    service.poll_at(&hid, &|_| {}, seconds(130)).unwrap();
+    assert_eq!(service.rested().len(), 1);
+    // The old time is forgotten: a plain reading reads both docks,
+    // every time.
+    for percent in [70, 60] {
+        hid.plug(&[(b'A', awake(percent)), (b'B', awake(20))]);
+        service.poll(&hid, &|_| {}).unwrap();
+        assert!(service.rested().is_empty());
+        assert_eq!(service.states()[0].1, BatteryState::Fresh { percent });
+    }
+    // With a clock again the first dock is read once and then rests.
+    service.poll_at(&hid, &|_| {}, seconds(200)).unwrap();
+    assert!(service.rested().is_empty());
+    service.poll_at(&hid, &|_| {}, seconds(230)).unwrap();
+    assert_eq!(service.rested().len(), 1);
+}
+
+#[test]
 fn docks_with_a_screen_clock_are_counted() {
     let hid = system(2);
     hid.keyboard.set(Some(Some(57)));

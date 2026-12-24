@@ -123,6 +123,20 @@ pub enum Text {
     ApiStarted,
     /// Notification: the local API could not be started.
     ApiFailed,
+    /// Menu command: save a copy of the settings.
+    SaveCopy,
+    /// Menu command: bring the settings back from the copy.
+    RestoreCopy,
+    /// Notification: the copy was saved; the folder path follows.
+    CopySaved,
+    /// Notification: the settings were brought back from the copy.
+    CopyRestored,
+    /// Notification: the copy could not be saved or brought back.
+    CopyFailed,
+    /// Notification: there is no copy to bring back.
+    NoCopy,
+    /// Notification: only a part of the copy was written.
+    CopyPartial,
     /// Menu: the list of icon colors.
     ColorMenu,
     /// Icon color: green.
@@ -210,6 +224,13 @@ impl Text {
         Text::LocalApi,
         Text::ApiStarted,
         Text::ApiFailed,
+        Text::SaveCopy,
+        Text::RestoreCopy,
+        Text::CopySaved,
+        Text::CopyRestored,
+        Text::CopyFailed,
+        Text::NoCopy,
+        Text::CopyPartial,
         Text::ColorMenu,
         Text::ColorGreen,
         Text::ColorBlue,
@@ -437,7 +458,7 @@ fn menu_texts(text: Text) -> Translations {
 
 /// The wording groups; each knows its own texts and gives empty
 /// wording for the others.
-const GROUPS: [fn(Text) -> Translations; 8] = [
+const GROUPS: [fn(Text) -> Translations; 9] = [
     state_texts,
     clock_texts,
     notice_texts,
@@ -446,6 +467,7 @@ const GROUPS: [fn(Text) -> Translations; 8] = [
     report_texts,
     file_texts,
     color_texts,
+    copy_texts,
 ];
 
 /// The text in the given language.
@@ -555,6 +577,48 @@ fn color_texts(text: Text) -> Translations {
         Text::ColorTeal => ("Teal", "Бирюзовый", "Бірюзовий"),
         Text::ColorPink => ("Pink", "Розовый", "Рожевий"),
         Text::ColorSlate => ("Slate", "Серо-синий", "Сіро-синій"),
+        _ => ("", "", ""),
+    }
+}
+
+/// Texts about the copy of the settings.
+fn copy_texts(text: Text) -> Translations {
+    match text {
+        Text::SaveCopy => (
+            "Save a copy of the settings",
+            "Сохранить копию настроек",
+            "Зберегти копію налаштувань",
+        ),
+        Text::RestoreCopy => (
+            "Restore the settings from the copy",
+            "Восстановить настройки из копии",
+            "Відновити налаштування з копії",
+        ),
+        Text::CopySaved => (
+            "A copy of the settings was saved:",
+            "Копия настроек сохранена:",
+            "Копію налаштувань збережено:",
+        ),
+        Text::CopyRestored => (
+            "The settings were restored from the copy.",
+            "Настройки восстановлены из копии.",
+            "Налаштування відновлено з копії.",
+        ),
+        Text::CopyFailed => (
+            "The copy of the settings could not be written.",
+            "Не удалось записать копию настроек.",
+            "Не вдалося записати копію налаштувань.",
+        ),
+        Text::NoCopy => (
+            "There is no copy of the settings to restore.",
+            "Копии настроек для восстановления нет.",
+            "Копії налаштувань для відновлення немає.",
+        ),
+        Text::CopyPartial => (
+            "Only a part of the settings was written and the earlier files could not be put back. Please check the settings.",
+            "Записана только часть настроек, и прежние файлы вернуть не удалось. Проверьте настройки.",
+            "Записано лише частину налаштувань, і попередні файли повернути не вдалося. Перевірте налаштування.",
+        ),
         _ => ("", "", ""),
     }
 }
