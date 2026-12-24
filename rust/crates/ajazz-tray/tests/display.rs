@@ -200,6 +200,8 @@ fn every_text_exists_in_every_language_and_keeps_its_number_place() {
         Text::SyncClockNow,
         Text::AutoClock,
         Text::SaveReport,
+        Text::EditNames,
+        Text::NamesFailed,
         Text::ReportSaved,
         Text::ReportFailed,
         Text::ClockSent,

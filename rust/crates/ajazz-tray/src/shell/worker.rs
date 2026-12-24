@@ -1,8 +1,9 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{language_of, report_path, system, Message};
+use super::{language_of, names_path, report_path, system, Message};
 use ajazz_cli::diagnose::write_report;
 use ajazz_core::history::Reading;
+use ajazz_core::monitor::BatteryState;
 use ajazz_core::schedule::ClockSchedule;
 use ajazz_core::screen::ScreenMode;
 use ajazz_hid::system::SystemHid;
@@ -11,7 +12,8 @@ use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
 use ajazz_service::{DeviceUpdate, Service};
 use ajazz_tray::history::History;
-use ajazz_tray::notice::{clock_result, notice_for, report_result, Notice};
+use ajazz_tray::names::{prepare_file, Names};
+use ajazz_tray::notice::{clock_result, names_failed, notice_for, report_result, Notice};
 use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
@@ -23,26 +25,37 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tao::event_loop::EventLoopProxy;
 
 /// The pop-ups for everything one poll changed.
-fn notices(updates: &[DeviceUpdate], language: Language) -> Vec<Notice> {
+fn notices(updates: &[DeviceUpdate], names: &Names, language: Language) -> Vec<Notice> {
     let mut found = Vec::new();
     for update in updates {
+        let name = names.shown(&update.name);
         let events = update.events.iter();
-        found.extend(events.filter_map(|event| notice_for(&update.name, *event, language)));
+        found.extend(events.filter_map(|event| notice_for(&name, *event, language)));
     }
     found
 }
 
+/// The device states with each device named the way the user wants.
+fn named_states(service: &Service, names: &Names) -> Vec<(String, BatteryState)> {
+    let states = service.states().into_iter();
+    states
+        .map(|(device, state)| (names.shown(&device), state))
+        .collect()
+}
+
 /// Read the battery once. Returns what to show and the pop-ups to raise.
+/// Devices are named with the user's own `names` where there are any.
 ///
 /// `hid` is opened on first use and kept; if opening fails, it is tried
 /// again at the next reading.
 fn read_view(
     service: &mut Service,
     hid: &mut Option<SystemHid>,
+    names: &Names,
     language: Language,
 ) -> (View, Vec<Notice>) {
     let problem = |service: &Service, detail: &str| {
-        let view = build_view(&service.states(), Some(detail), language);
+        let view = build_view(&named_states(service, names), Some(detail), language);
         (view, Vec::new())
     };
     if hid.is_none() {
@@ -56,8 +69,8 @@ fn read_view(
     };
     match service.poll(backend, &std::thread::sleep) {
         Ok(updates) => {
-            let view = build_view(&service.states(), None, language);
-            (view, notices(&updates, language))
+            let view = build_view(&named_states(service, names), None, language);
+            (view, notices(&updates, names, language))
         }
         Err(error) => problem(service, &error.to_string()),
     }
@@ -82,6 +95,8 @@ struct Worker {
     clock_note: Option<String>,
     /// Result of the latest "save diagnostic report", shown the same way.
     report_note: Option<String>,
+    /// The user's own device names, read again before every reading.
+    names: Names,
 }
 
 impl Worker {
@@ -89,7 +104,9 @@ impl Worker {
     fn read(&mut self, settings: Settings) -> (View, Vec<Notice>) {
         self.service.set_aula_l99(settings.aula_l99);
         self.service.set_thresholds(settings.alerts);
-        read_view(&mut self.service, &mut self.hid, language_of(settings))
+        self.names = names_path().map_or_else(Names::default, |path| Names::load(&path));
+        let language = language_of(settings);
+        read_view(&mut self.service, &mut self.hid, &self.names, language)
     }
 
     /// Send the local time `time` to each of `docks`. Returns how many
@@ -159,7 +176,7 @@ impl Worker {
             if let Ok(Some(hours)) = recorded {
                 // Whole hours are exact enough for an estimate.
                 let left = with_number(language, Text::HoursLeft, hours.round() as u32);
-                lines.push(format!("{name}: {left}"));
+                lines.push(format!("{}: {left}", self.names.shown(&name)));
             }
         }
         if !all_written {
@@ -195,6 +212,22 @@ impl Worker {
         notice
     }
 
+    /// Open the file with the user's own device names in the editor,
+    /// after adding a line for every device seen that has none yet.
+    /// Returns a pop-up only when the file could not be made ready.
+    fn edit_names(&self, settings: Settings) -> Option<Notice> {
+        let states = self.service.states().into_iter();
+        let devices: Vec<String> = states.map(|(device, _)| device).collect();
+        let ready = names_path().filter(|path| prepare_file(path, &devices).is_ok());
+        match ready {
+            Some(path) => {
+                system::open_text_file(&path);
+                None
+            }
+            None => Some(names_failed(language_of(settings))),
+        }
+    }
+
     /// One round: read the battery, write the history, update the dock screens, set
     /// the dock clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
@@ -205,6 +238,9 @@ impl Worker {
         notices.extend(self.set_clock(wake.settings, wake.sync_clock));
         if wake.save_report {
             notices.push(self.save_report(wake.settings));
+        }
+        if wake.edit_names {
+            notices.extend(self.edit_names(wake.settings));
         }
         view.lines.extend(self.clock_note.clone());
         view.lines.extend(self.report_note.clone());
@@ -243,13 +279,9 @@ pub(crate) fn poll_forever(
         clock_note: None,
         history,
         report_note: None,
+        names: Names::default(),
     };
-    let mut wake = Wake {
-        settings: start,
-        sync_clock: false,
-        quit: false,
-        save_report: false,
-    };
+    let mut wake = Wake::plain(start);
     loop {
         for message in worker.round(wake) {
             if proxy.send_event(message).is_err() {

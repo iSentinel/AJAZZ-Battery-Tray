@@ -64,6 +64,16 @@ and not tried on a real desktop yet. Please report what you see.
   another way leaves the last number on the dock. If
   the settings cannot be saved after "Off" was chosen, a warning says
   that the charge is shown again after a restart.
+- Lets you give devices your own names: "Edit device names" in the
+  menu opens the text file `device-names.txt` (next to the settings
+  file) in the text editor, with one line per device seen so far.
+  Write a name after `=`, for example
+  `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next
+  reading the menu and the notifications say
+  `Desk mouse (2.4 GHz dock 3151:5007 #1)`. A name can have up to 40
+  characters; nothing after `=` shows the device as usual. The names
+  stay on this computer and change nothing else: history files keep
+  the usual device name.
 - Keeps a battery history on this computer only: one small text file
   per device in the folder `history` next to the settings file
   ("Open battery history folder" in the menu shows it). The format is

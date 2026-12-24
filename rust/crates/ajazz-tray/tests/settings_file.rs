@@ -31,12 +31,7 @@ fn keyboard(on: bool) -> Settings {
 
 /// What the worker gets when nobody asked to set the dock clock.
 fn plain(settings: Settings) -> Wake {
-    Wake {
-        settings,
-        sync_clock: false,
-        quit: false,
-        save_report: false,
-    }
+    Wake::plain(settings)
 }
 
 #[test]
@@ -139,6 +134,7 @@ fn several_clock_requests_give_one_clock_update() {
         sync_clock: true,
         quit: false,
         save_report: false,
+        edit_names: false,
     };
     assert_eq!(next, Some(expected));
     assert!(requests.try_recv().is_err());
@@ -281,6 +277,7 @@ fn several_report_requests_give_one_report() {
         sync_clock: false,
         quit: false,
         save_report: true,
+        edit_names: false,
     };
     assert_eq!(next, Some(expected));
     assert!(requests.try_recv().is_err());
@@ -374,4 +371,17 @@ fn the_save_gives_up_when_every_draft_name_is_taken() {
         std::fs::read_to_string(draft_path(&path, 15)).unwrap(),
         "taken"
     );
+}
+
+#[test]
+fn a_request_for_the_names_file_is_passed_on_once() {
+    let (menu, requests) = channel();
+    menu.send(Request::EditNames).unwrap();
+    menu.send(Request::EditNames).unwrap();
+    let next = wait_for_settings(&requests, Duration::from_secs(60), keyboard(false));
+    let expected = Wake {
+        edit_names: true,
+        ..plain(keyboard(false))
+    };
+    assert_eq!(next, Some(expected));
 }

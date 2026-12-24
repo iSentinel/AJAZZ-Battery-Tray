@@ -87,6 +87,14 @@ pub fn report_result(saved: Option<&str>, language: Language) -> Notice {
     }
 }
 
+/// The notification for a names file that could not be made ready.
+pub fn names_failed(language: Language) -> Notice {
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body: text(language, Text::NamesFailed).to_owned(),
+    }
+}
+
 /// The notification for a dock screen that did not get its clock back
 /// before the program closed.
 pub fn screen_not_restored(language: Language) -> Notice {
