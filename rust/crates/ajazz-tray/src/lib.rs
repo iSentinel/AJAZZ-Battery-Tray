@@ -22,6 +22,7 @@ pub mod report_file;
 pub mod request;
 pub mod settings;
 pub mod silence;
+pub mod single;
 pub mod startup;
 pub mod texts;
 pub mod updates;
