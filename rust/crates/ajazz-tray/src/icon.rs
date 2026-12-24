@@ -11,7 +11,6 @@ pub const SIZE: usize = 32;
 /// One color as red, green, blue.
 type Rgb = [u8; 3];
 
-const GREEN: Rgb = [0x2E, 0x9E, 0x44];
 const ORANGE: Rgb = [0xE0, 0x8A, 0x00];
 const RED: Rgb = [0xD1, 0x2F, 0x2F];
 const GRAY: Rgb = [0x6E, 0x6E, 0x6E];
@@ -39,15 +38,67 @@ fn glyph(character: char) -> [u8; GLYPH_HEIGHT] {
     }
 }
 
+/// The color of the icon while the battery is fine, chosen in the
+/// menu. Low, old and missing values keep their warning colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconColor {
+    /// The usual color.
+    #[default]
+    Green,
+    /// Blue.
+    Blue,
+    /// Purple.
+    Purple,
+    /// Teal (blue-green).
+    Teal,
+    /// Pink.
+    Pink,
+    /// Slate (gray-blue).
+    Slate,
+}
+
+impl IconColor {
+    /// Every color with its name in the settings file and its shade.
+    /// The names and shades are the ones of the Windows app, except
+    /// green, which stays the shade this icon always had.
+    pub const ALL: [(IconColor, &'static str, Rgb); 6] = [
+        (IconColor::Green, "green", [0x2E, 0x9E, 0x44]),
+        (IconColor::Blue, "blue", [0x24, 0x64, 0xC7]),
+        (IconColor::Purple, "purple", [0x78, 0x44, 0xB3]),
+        (IconColor::Teal, "teal", [0x08, 0x7E, 0x8B]),
+        (IconColor::Pink, "pink", [0xB8, 0x32, 0x80]),
+        (IconColor::Slate, "slate", [0x46, 0x5B, 0x78]),
+    ];
+
+    /// The name of this color in the settings file.
+    pub fn code(self) -> &'static str {
+        let found = Self::ALL.iter().find(|(color, _, _)| *color == self);
+        found.map_or("green", |(_, code, _)| code)
+    }
+
+    /// The color for a name; anything unknown means green.
+    pub fn from_code(code: &str) -> Self {
+        let found = Self::ALL.iter().find(|(_, known, _)| *known == code);
+        found.map_or(IconColor::Green, |(color, _, _)| *color)
+    }
+
+    /// The shade of this color as red, green, blue.
+    fn rgb(self) -> Rgb {
+        let found = Self::ALL.iter().find(|(color, _, _)| *color == self);
+        found.map_or([0x2E, 0x9E, 0x44], |(_, _, rgb)| *rgb)
+    }
+}
+
 /// The text and the background color for a badge. Fresh values are red
-/// up to 10 %, orange up to 25 % and green above; old values are gray.
-pub fn badge_style(badge: Badge) -> (String, Rgb) {
+/// up to 10 %, orange up to 25 % and `fine` (the chosen color) above;
+/// old values are gray.
+pub fn badge_style(badge: Badge, fine: IconColor) -> (String, Rgb) {
     match badge {
         Badge::Fresh(percent) => {
             let color = match percent {
                 0..=10 => RED,
                 11..=25 => ORANGE,
-                _ => GREEN,
+                _ => fine.rgb(),
             };
             (percent.to_string(), color)
         }
@@ -87,10 +138,11 @@ fn draw_text(pixels: &mut [u8], text: &str) {
     }
 }
 
-/// Draw the icon for a badge. Returns `SIZE * SIZE` pixels, four bytes
-/// each (red, green, blue, opacity), row by row from the top.
-pub fn render(badge: Badge) -> Vec<u8> {
-    let (text, background) = badge_style(badge);
+/// Draw the icon for a badge, in the color `fine` while the battery is
+/// fine. Returns `SIZE * SIZE` pixels, four bytes each (red, green,
+/// blue, opacity), row by row from the top.
+pub fn render(badge: Badge, fine: IconColor) -> Vec<u8> {
+    let (text, background) = badge_style(badge, fine);
     let mut pixels = vec![0u8; SIZE * SIZE * 4];
     for index in 0..SIZE * SIZE {
         put(&mut pixels, index % SIZE, index / SIZE, background);

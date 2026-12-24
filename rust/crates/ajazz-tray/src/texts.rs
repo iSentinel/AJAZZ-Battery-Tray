@@ -115,6 +115,20 @@ pub enum Text {
     NamesFailed,
     /// Notification: starting with the system could not be changed.
     StartFailed,
+    /// Menu: the list of icon colors.
+    ColorMenu,
+    /// Icon color: green.
+    ColorGreen,
+    /// Icon color: blue.
+    ColorBlue,
+    /// Icon color: purple.
+    ColorPurple,
+    /// Icon color: teal.
+    ColorTeal,
+    /// Icon color: pink.
+    ColorPink,
+    /// Icon color: slate.
+    ColorSlate,
     /// Title of the menu for the charge on the dock screen.
     ScreenMenu,
     /// Dock screen choice: never.
@@ -184,6 +198,13 @@ impl Text {
         Text::EditNames,
         Text::NamesFailed,
         Text::StartFailed,
+        Text::ColorMenu,
+        Text::ColorGreen,
+        Text::ColorBlue,
+        Text::ColorPurple,
+        Text::ColorTeal,
+        Text::ColorPink,
+        Text::ColorSlate,
         Text::ScreenMenu,
         Text::ScreenOff,
         Text::ScreenLow,
@@ -398,7 +419,7 @@ fn menu_texts(text: Text) -> Translations {
 
 /// The wording groups; each knows its own texts and gives empty
 /// wording for the others.
-const GROUPS: [fn(Text) -> Translations; 7] = [
+const GROUPS: [fn(Text) -> Translations; 8] = [
     state_texts,
     clock_texts,
     notice_texts,
@@ -406,6 +427,7 @@ const GROUPS: [fn(Text) -> Translations; 7] = [
     screen_texts,
     report_texts,
     file_texts,
+    color_texts,
 ];
 
 /// The text in the given language.
@@ -478,4 +500,28 @@ pub fn with_number(language: Language, key: Text, number: u32) -> String {
         .replace("{percent}", &number)
         .replace("{seconds}", &number)
         .replace("{count}", &number)
+}
+
+/// The texts of the icon colors, in the order of `IconColor::ALL`.
+pub const COLOR_TEXTS: [Text; 6] = [
+    Text::ColorGreen,
+    Text::ColorBlue,
+    Text::ColorPurple,
+    Text::ColorTeal,
+    Text::ColorPink,
+    Text::ColorSlate,
+];
+
+/// Texts of the icon color list.
+fn color_texts(text: Text) -> Translations {
+    match text {
+        Text::ColorMenu => ("Icon color", "Цвет значка", "Колір значка"),
+        Text::ColorGreen => ("Green", "Зелёный", "Зелений"),
+        Text::ColorBlue => ("Blue", "Синий", "Синій"),
+        Text::ColorPurple => ("Purple", "Фиолетовый", "Фіолетовий"),
+        Text::ColorTeal => ("Teal", "Бирюзовый", "Бірюзовий"),
+        Text::ColorPink => ("Pink", "Розовый", "Рожевий"),
+        Text::ColorSlate => ("Slate", "Серо-синий", "Сіро-синій"),
+        _ => ("", "", ""),
+    }
 }

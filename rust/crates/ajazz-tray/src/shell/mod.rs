@@ -22,7 +22,7 @@ mod worker;
 
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
-use ajazz_tray::icon::{render, SIZE};
+use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::notice::{save_failed, screen_not_restored, start_failed, ComesBack, Notice};
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
@@ -114,15 +114,15 @@ fn save_settings(settings: Settings) -> bool {
 }
 
 /// The icon picture for a view.
-fn build_icon(view: &View) -> Option<Icon> {
+fn build_icon(view: &View, color: IconColor) -> Option<Icon> {
     let side = u32::try_from(SIZE).ok()?;
-    Icon::from_rgba(render(view.badge), side, side).ok()
+    Icon::from_rgba(render(view.badge, color), side, side).ok()
 }
 
 /// Put a new view on the tray icon. Parts that fail are left as they
 /// were; the next update tries again.
 fn show(tray: &TrayIcon, view: &View, settings: Settings) {
-    if let Some(icon) = build_icon(view) {
+    if let Some(icon) = build_icon(view, settings.icon_color) {
         let _ = tray.set_icon(Some(icon));
     }
     let _ = tray.set_tooltip(Some(&view.tooltip));
@@ -137,7 +137,7 @@ fn create_tray(settings: Settings) -> Option<TrayIcon> {
     let first = build_view(&[], Some(text(language, Text::Reading)), language);
     let menu = build_menu(&first, settings, system::starts_at_sign_in())?;
     let tray = TrayIconBuilder::new()
-        .with_icon(build_icon(&first)?)
+        .with_icon(build_icon(&first, settings.icon_color)?)
         .with_menu(Box::new(menu))
         .with_tooltip(&first.tooltip)
         .build()
@@ -259,6 +259,7 @@ impl Shell {
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
             Some(Choice::Interval(seconds)) => chosen.interval = seconds,
             Some(Choice::Screen(mode)) => chosen.dock_screen = mode,
+            Some(Choice::Color(color)) => chosen.icon_color = color,
             Some(Choice::ToggleAlert(limit)) => {
                 let enabled = chosen.alerts.is_enabled(limit);
                 chosen.alerts = chosen.alerts.with(limit, !enabled);

@@ -5,8 +5,9 @@ use super::system::{CAN_NOTIFY, START_TEXT};
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::ALLOWED_INTERVALS;
 use ajazz_core::screen::ScreenMode;
+use ajazz_tray::icon::IconColor;
 use ajazz_tray::settings::{Settings, SCREEN_MODES};
-use ajazz_tray::texts::{text, with_number, Language, Text};
+use ajazz_tray::texts::{text, with_number, Language, Text, COLOR_TEXTS};
 use ajazz_tray::view::View;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 
@@ -27,6 +28,7 @@ const LANGUAGE_ID_PREFIX: &str = "language-";
 const ALERT_ID_PREFIX: &str = "alert-";
 /// Start of the id of each dock screen choice (`dock-screen-low`).
 const SCREEN_ID_PREFIX: &str = "dock-screen-";
+const COLOR_ID_PREFIX: &str = "icon-color-";
 const AUTOMATIC: &str = "auto";
 
 /// What a click on a menu line asks for.
@@ -53,6 +55,8 @@ pub(crate) enum Choice {
     ToggleAlert(u8),
     /// When the dock screen shows the charge.
     Screen(ScreenMode),
+    /// Use this color for the icon while the battery is fine.
+    Color(IconColor),
     /// Read every this many seconds.
     Interval(u32),
     /// Use this language; `None` means the language of Windows.
@@ -66,6 +70,10 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
     }
     if let Some(limit) = id.strip_prefix(ALERT_ID_PREFIX) {
         return limit.parse().ok().map(Choice::ToggleAlert);
+    }
+    if let Some(code) = id.strip_prefix(COLOR_ID_PREFIX) {
+        let known = IconColor::ALL.iter().find(|(_, known, _)| *known == code);
+        return known.map(|(color, _, _)| Choice::Color(*color));
     }
     if let Some(code) = id.strip_prefix(SCREEN_ID_PREFIX) {
         let known = SCREEN_MODES.iter().find(|(_, known)| *known == code);
@@ -93,6 +101,19 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
 fn append_check(menu: &Menu, id: &str, label: &str, checked: bool) -> Option<()> {
     menu.append(&CheckMenuItem::with_id(id, label, true, checked, None))
         .ok()
+}
+
+/// Add the "icon color" menu with its six choices.
+fn append_colors(menu: &Menu, settings: Settings) -> Option<()> {
+    let language = language_of(settings);
+    let colors = Submenu::new(text(language, Text::ColorMenu), true);
+    for ((color, code, _), label) in IconColor::ALL.into_iter().zip(COLOR_TEXTS) {
+        let id = format!("{COLOR_ID_PREFIX}{code}");
+        let chosen = settings.icon_color == color;
+        let line = CheckMenuItem::with_id(id, text(language, label), true, chosen, None);
+        colors.append(&line).ok()?;
+    }
+    menu.append(&colors).ok()
 }
 
 /// Add the "charge on the dock screen" menu with its three choices.
@@ -198,6 +219,7 @@ pub(crate) fn build_menu(
         append_check(&menu, STARTUP_ID, startup, enabled)?;
     }
     append_languages(&menu, settings)?;
+    append_colors(&menu, settings)?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
     menu.append(&refresh).ok()?;
