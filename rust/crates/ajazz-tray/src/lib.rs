@@ -22,4 +22,5 @@ pub mod request;
 pub mod settings;
 pub mod startup;
 pub mod texts;
+pub mod updates;
 pub mod view;

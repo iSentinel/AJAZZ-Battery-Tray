@@ -47,6 +47,17 @@ pub(crate) fn open_folder(folder: &Path) {
     start(Command::new(OPEN_TOOL).arg(folder));
 }
 
+/// Show a web page in the usual browser.
+pub(crate) fn open_page(address: &str) {
+    start(Command::new(OPEN_TOOL).arg(address));
+}
+
+/// The tool that fetches the list of versions (package `curl`). `None`
+/// is never given here; without the tool, fetching fails.
+pub(crate) fn curl() -> Option<Command> {
+    Some(Command::new("/usr/bin/curl"))
+}
+
 /// Open a text file in the usual text editor so the user can read,
 /// copy or change it. A failure is ignored: the menu still shows where
 /// the file is.

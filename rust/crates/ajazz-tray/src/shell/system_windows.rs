@@ -7,6 +7,7 @@ use ajazz_tray::notice::Notice;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
 use ajazz_tray::texts::Text;
 use std::io::ErrorKind;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tao::event_loop::EventLoop;
@@ -25,6 +26,27 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
 /// Show `folder` in Explorer.
 pub(crate) fn open_folder(folder: &Path) {
     let _ = std::process::Command::new("explorer").arg(folder).spawn();
+}
+
+/// Show a web page in the usual browser.
+pub(crate) fn open_page(address: &str) {
+    if let Some(windows) = std::env::var_os("SystemRoot").map(PathBuf::from) {
+        let explorer = windows.join("explorer.exe");
+        let _ = Command::new(explorer).arg(address).spawn();
+    }
+}
+
+/// Tells Windows to open no console window for a started tool.
+const NO_WINDOW: u32 = 0x0800_0000;
+
+/// The tool that fetches the list of versions; part of Windows 10 and
+/// newer. It is started by its full path, so a program with the same
+/// name elsewhere can never be started instead.
+pub(crate) fn curl() -> Option<Command> {
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from)?;
+    let mut curl = Command::new(windows.join("System32").join("curl.exe"));
+    curl.creation_flags(NO_WINDOW);
+    Some(curl)
 }
 
 /// False: this program cannot yet ask this system for the charge of

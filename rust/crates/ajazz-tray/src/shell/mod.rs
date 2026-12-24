@@ -28,12 +28,13 @@ use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
     api_result, copy_restored, copy_saved, save_failed, screen_not_restored, start_failed,
-    ComesBack, Notice,
+    update_result, ComesBack, Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
+use ajazz_tray::updates::{compare, fetch, Outcome};
 use ajazz_tray::view::{build_view, View};
 use menu::{build_menu, Choice};
 use std::path::PathBuf;
@@ -41,7 +42,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::Instant;
 use tao::event::{Event, StartCause};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::MenuEvent;
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
@@ -53,6 +54,8 @@ pub(crate) enum Message {
     Notify(Notice),
     /// The user picked a menu command.
     Menu(MenuEvent),
+    /// The look for a newer version has ended.
+    UpdateChecked(Outcome),
     /// The worker has tidied up; the program can close.
     Finished {
         /// False when a dock screen may still show the charge.
@@ -214,6 +217,10 @@ struct Shell {
     /// The local API listener while it is turned on. It is never
     /// started by itself: only by the menu, and only until "Exit".
     api: Option<ApiServer>,
+    /// Brings messages of helper threads back to the main thread.
+    messages: EventLoopProxy<Message>,
+    /// True while a look for a newer version is running.
+    checking: bool,
 }
 
 impl Shell {
@@ -284,6 +291,7 @@ impl Shell {
             // Menu commands that were waiting behind "Exit" are dropped.
             Event::UserEvent(Message::Menu(_)) if self.closing.is_closing() => false,
             Event::UserEvent(Message::Menu(event)) => self.on_menu(&event),
+            Event::UserEvent(Message::UpdateChecked(outcome)) => self.show_update(&outcome),
             Event::UserEvent(Message::Finished { restored }) => self.finish(restored),
             _ => false,
         };
@@ -345,6 +353,36 @@ impl Shell {
         false
     }
 
+    /// Look for a newer version on a helper thread, so a slow network
+    /// never holds up the menu. A click while one look is still running
+    /// changes nothing. Returns false: the program goes on.
+    fn check_updates(&mut self) -> bool {
+        if !self.checking {
+            self.checking = true;
+            let messages = self.messages.clone();
+            std::thread::spawn(move || {
+                let listing = system::curl().and_then(fetch);
+                let outcome = compare(env!("CARGO_PKG_VERSION"), listing.as_deref());
+                let _ = messages.send_event(Message::UpdateChecked(outcome));
+            });
+        }
+        false
+    }
+
+    /// Say what the look for a newer version found and open the page
+    /// of a newer one. Returns false: the program goes on.
+    fn show_update(&mut self, outcome: &Outcome) -> bool {
+        self.checking = false;
+        if self.closing.is_closing() {
+            return false;
+        }
+        system::notify(&update_result(outcome, language_of(self.settings)));
+        if let Outcome::Newer { page, .. } = outcome {
+            system::open_page(page);
+        }
+        false
+    }
+
     /// Pass a request on to the worker. Returns false, the answer of
     /// [`Shell::on_menu`] for "the program goes on".
     fn ask(&self, request: Request) -> bool {
@@ -368,6 +406,7 @@ impl Shell {
             Some(Choice::ToggleApi) => return self.toggle_api(),
             Some(Choice::SaveCopy) => return save_copy(chosen),
             Some(Choice::RestoreCopy) => return self.restore_copy(),
+            Some(Choice::CheckUpdates) => return self.check_updates(),
             Some(Choice::ToggleKeyboard) => chosen.aula_l99 = !chosen.aula_l99,
             Some(Choice::ToggleBluetooth) => chosen.bluetooth = !chosen.bluetooth,
             Some(Choice::ToggleAutoClock) => chosen.dock_clock = !chosen.dock_clock,
@@ -434,6 +473,8 @@ pub fn run() {
         closing: Closing::default(),
         store,
         api: None,
+        messages: event_loop.create_proxy(),
+        checking: false,
     };
     event_loop.run(move |event, _, control_flow| {
         *control_flow = match (shell.on_event(event), shell.closing.deadline()) {

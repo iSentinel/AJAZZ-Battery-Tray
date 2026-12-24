@@ -19,15 +19,17 @@ const NAMES_ID: &str = "device-names";
 const API_ID: &str = "local-api";
 const COPY_ID: &str = "save-copy";
 const RESTORE_ID: &str = "restore-copy";
+const UPDATE_ID: &str = "check-updates";
 
 /// The plain commands at the end of the menu, in their order.
-const COMMANDS: [(&str, Text); 7] = [
+const COMMANDS: [(&str, Text); 8] = [
     (REFRESH_ID, Text::Refresh),
     (NAMES_ID, Text::EditNames),
     (HISTORY_ID, Text::OpenHistory),
     (REPORT_ID, Text::SaveReport),
     (COPY_ID, Text::SaveCopy),
     (RESTORE_ID, Text::RestoreCopy),
+    (UPDATE_ID, Text::CheckUpdates),
     (QUIT_ID, Text::Quit),
 ];
 const KEYBOARD_ID: &str = "aula-l99";
@@ -64,6 +66,8 @@ pub(crate) enum Choice {
     SaveCopy,
     /// Bring the settings and the device names back from the copy.
     RestoreCopy,
+    /// Look for a newer version of this program.
+    CheckUpdates,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
     /// Turn the Bluetooth devices on or off.
@@ -115,6 +119,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         API_ID => Some(Choice::ToggleApi),
         COPY_ID => Some(Choice::SaveCopy),
         RESTORE_ID => Some(Choice::RestoreCopy),
+        UPDATE_ID => Some(Choice::CheckUpdates),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         BLUETOOTH_ID => Some(Choice::ToggleBluetooth),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
