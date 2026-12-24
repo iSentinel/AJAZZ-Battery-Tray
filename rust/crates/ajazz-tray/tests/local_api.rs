@@ -229,6 +229,15 @@ fn a_device_keeps_its_number_and_a_kind_holds_at_most_64() {
         .entries
         .iter()
         .all(|entry| (1..=MAX_DEVICES).contains(&entry.slot)));
+    // Devices beyond the limit leave no trace, however many come by.
+    let filled = publisher.clone();
+    let extra = |number: usize| {
+        let name = format!("extra #{number}");
+        (Source::ApexReceiver, name, Fresh { percent: 50 })
+    };
+    let crowd: Vec<_> = (1..=1000).map(extra).collect();
+    assert!(publisher.snapshot(NOW, &crowd).entries.is_empty());
+    assert_eq!(publisher, filled);
 }
 
 /// Send `request` to the listener and return everything it answers.
@@ -291,15 +300,33 @@ fn a_stopped_listener_gives_its_port_back() {
     // A second listener cannot take the same port while the first runs.
     assert!(ApiServer::start(Store::default(), TOKEN.to_owned(), port).is_err());
     drop(server);
-    let mut again = None;
-    for _ in 0..50 {
-        again = ApiServer::start(Store::default(), TOKEN.to_owned(), port).ok();
-        if again.is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    assert!(again.is_some());
+    // Stopping waits for the port: a new start works at once.
+    assert!(ApiServer::start(Store::default(), TOKEN.to_owned(), port).is_ok());
+}
+
+#[test]
+fn a_caller_still_being_served_gets_nothing_once_the_api_is_turned_off() {
+    let store = Store::default();
+    let mut publisher = Publisher::new(EPOCH.to_owned());
+    *store.lock().unwrap() = Some(publisher.snapshot(NOW, &devices(Fresh { percent: 57 })));
+    let server = ApiServer::start(store.clone(), TOKEN.to_owned(), 0).unwrap();
+    let (port, request) = (server.port(), read_request(&server, TOKEN));
+    // The caller connects and sends only the first half of its request.
+    let (first, second) = request.split_at(request.len() / 2);
+    let mut caller = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    caller.write_all(first.as_bytes()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let before = std::time::Instant::now();
+    drop(server);
+    assert!(before.elapsed() < std::time::Duration::from_secs(1));
+    // The rest arrives after "off": the old token must not work.
+    let _ = caller.write_all(second.as_bytes());
+    let mut answer = String::new();
+    let _ = caller.read_to_string(&mut answer);
+    assert_eq!(answer, "");
+    // The port is free at once, and the new listener has a new token.
+    let again = ApiServer::start(store, TOKEN.replace('0', "1"), port).unwrap();
+    assert!(ask(&again, &request).starts_with("HTTP/1.1 401 "));
 }
 
 #[test]

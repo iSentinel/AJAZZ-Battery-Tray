@@ -304,18 +304,20 @@ impl Publisher {
         let mut entries = Vec::new();
         for (source, name, state) in devices {
             let key = (*source, name.clone());
+            // A device without a number is not remembered at all, so
+            // the memory used stays within the 64 devices per kind.
+            let Some(slot) = self.slot(&key) else {
+                continue;
+            };
             if matches!(state, BatteryState::Fresh { .. }) {
                 self.measured.insert(key.clone(), now);
             }
-            let measured = self.measured.get(&key).copied();
-            if let Some(slot) = self.slot(&key) {
-                entries.push(Entry {
-                    source: *source,
-                    slot,
-                    state: *state,
-                    measured,
-                });
-            }
+            entries.push(Entry {
+                source: *source,
+                slot,
+                state: *state,
+                measured: self.measured.get(&key).copied(),
+            });
         }
         entries.sort_by_key(|entry| (entry.source, entry.slot));
         Snapshot {

@@ -5,40 +5,74 @@
 use crate::local_api::{
     check_request, header_state, response, HeaderState, Snapshot, MAX_HEADER_BYTES,
 };
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The latest snapshot, shared by the worker (writes) and the listener
 /// (reads). `None` until the first reading.
 pub type Store = Arc<Mutex<Option<Snapshot>>>;
 
-/// A caller gets this long for its whole request and the answer.
+/// A caller gets this long to send its whole request.
 const TIME_PER_CALLER: Duration = Duration::from_secs(3);
+
+/// Sending the answer may take this long at most.
+const WRITE_TIME: Duration = Duration::from_secs(1);
 
 /// The address of a listener on `port`: this computer only.
 fn address(port: u16) -> SocketAddr {
     SocketAddr::from((Ipv4Addr::LOCALHOST, port))
 }
 
-/// Read the request header of one caller. `None` when it is not a
-/// proper header or does not arrive before `deadline`.
-fn read_header(stream: &mut TcpStream, deadline: Instant) -> Option<String> {
+/// While waiting for a caller's bytes, the listener looks this often
+/// whether it was told to stop.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
+/// What reading a request header ended with.
+enum Header {
+    /// A whole header.
+    Read(String),
+    /// Not a proper header, or it did not arrive in time.
+    Refused,
+    /// The listener was stopped meanwhile: nothing may be answered.
+    Stopped,
+}
+
+/// True for the error a read gives when its waiting time ran out.
+fn timed_out(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
+}
+
+/// Read the request header of one caller, until `deadline` at most.
+/// The wait is cut into short pieces so a stop is noticed quickly.
+fn read_header(stream: &mut TcpStream, deadline: Instant, stop: &AtomicBool) -> Header {
     let mut buffer = vec![0u8; MAX_HEADER_BYTES];
     let mut used = 0;
     loop {
-        let left = deadline.checked_duration_since(Instant::now())?;
-        stream
-            .set_read_timeout(Some(left.max(Duration::from_millis(1))))
-            .ok()?;
-        let count = stream.read(&mut buffer[used..]).ok()?;
+        if stop.load(Ordering::SeqCst) {
+            return Header::Stopped;
+        }
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return Header::Refused;
+        };
+        let wait = left.clamp(Duration::from_millis(1), LOOK_EVERY);
+        let _ = stream.set_read_timeout(Some(wait));
+        let count = match stream.read(&mut buffer[used..]) {
+            Ok(count) => count,
+            Err(error) if timed_out(&error) => continue,
+            Err(_) => return Header::Refused,
+        };
         used += count;
         match header_state(&buffer[..used]) {
-            HeaderState::Ready => return String::from_utf8(buffer[..used].to_vec()).ok(),
+            HeaderState::Ready => {
+                let text = String::from_utf8(buffer[..used].to_vec());
+                return text.map_or(Header::Refused, Header::Read);
+            }
             HeaderState::Incomplete if count > 0 => {}
-            _ => return None,
+            _ => return Header::Refused,
         }
     }
 }
@@ -59,20 +93,32 @@ fn answer_for(header: Option<&str>, access: &(u16, String), store: &Store) -> (u
     json.map_or((503, Vec::new()), |json| (200, json.into_bytes()))
 }
 
-/// Answer one caller. Failures are ignored: the caller is gone.
-fn serve(mut stream: TcpStream, access: &(u16, String), store: &Store) {
+/// Answer one caller. Failures are ignored: the caller is gone. A
+/// caller that is still being served when the listener is stopped gets
+/// no answer at all, so the token stops working at that moment.
+fn serve(mut stream: TcpStream, access: &(u16, String), store: &Store, stop: &AtomicBool) {
     let deadline = Instant::now() + TIME_PER_CALLER;
-    let header = read_header(&mut stream, deadline);
+    let header = match read_header(&mut stream, deadline, stop) {
+        Header::Read(header) => Some(header),
+        Header::Refused => None,
+        Header::Stopped => return,
+    };
     let (status, body) = answer_for(header.as_deref(), access, store);
-    let _ = stream.set_write_timeout(Some(TIME_PER_CALLER));
+    if stop.load(Ordering::SeqCst) {
+        return;
+    }
+    let _ = stream.set_write_timeout(Some(WRITE_TIME));
     let _ = stream.write_all(&response(status, &body));
 }
 
-/// A running listener. It stops when this value is dropped.
+/// A running listener. Dropping this value stops it and waits until
+/// it has closed its port.
 #[derive(Debug)]
 pub struct ApiServer {
     port: u16,
     stop: Arc<AtomicBool>,
+    /// The listener thread; taken when it is waited for.
+    thread: Option<JoinHandle<()>>,
 }
 
 impl ApiServer {
@@ -84,18 +130,22 @@ impl ApiServer {
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
-        std::thread::spawn(move || {
+        let thread = std::thread::spawn(move || {
             let access = (port, token);
             for stream in listener.incoming() {
                 if thread_stop.load(Ordering::SeqCst) {
                     break;
                 }
                 if let Ok(stream) = stream {
-                    serve(stream, &access, &store);
+                    serve(stream, &access, &store, &thread_stop);
                 }
             }
         });
-        Ok(Self { port, stop })
+        Ok(Self {
+            port,
+            stop,
+            thread: Some(thread),
+        })
     }
 
     /// The port the listener uses.
@@ -105,10 +155,18 @@ impl ApiServer {
 }
 
 impl Drop for ApiServer {
-    /// Stop the listener: mark it stopped, then knock once so it wakes
-    /// up, sees the mark and closes the port.
+    /// Stop the listener: mark it stopped, knock once so it wakes up
+    /// and sees the mark, then wait until it has closed the port.
+    ///
+    /// The wait is short: a caller being served is dropped within
+    /// 50 milliseconds, or after one answer that takes one second
+    /// at most. Afterwards nobody is answered with the old token and
+    /// the port is free for a new start.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect_timeout(&address(self.port), Duration::from_secs(1));
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
