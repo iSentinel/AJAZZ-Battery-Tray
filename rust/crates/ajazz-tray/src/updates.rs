@@ -16,9 +16,13 @@ use std::process::{Command, Stdio};
 
 /// Where GitHub lists the newest releases of the project, of all its
 /// apps. A list of tags would be shorter, but a tag can exist without a
-/// published release.
+/// published release. GitHub gives at most 100 releases at a time, so
+/// `curl` turns `[1-3]` into three requests, one after the other.
 const RELEASES_API: &str =
-    "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/releases?per_page=100";
+    "https://api.github.com/repos/iSentinel/AJAZZ-Battery-Tray/releases?per_page=100&page=[1-3]";
+
+/// The most releases that the requests above can give.
+const MOST_RELEASES: usize = 300;
 
 /// Start of the address of a release page; the tag follows.
 const RELEASE_PAGE: &str = "https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/tag/";
@@ -70,10 +74,22 @@ fn published(entry: &Value) -> Option<Version> {
     version_of(tag.strip_prefix(TAG_START)?).filter(|_| is_public)
 }
 
-/// Compare the `installed` version with the list of releases as GitHub
-/// sends it (`listing`; `None` when it could not be fetched).
+/// All entries of the lists in `text`; `None` when there is no list or
+/// something else is among them.
+fn entries_of(text: &[u8]) -> Option<Vec<Value>> {
+    let lists = serde_json::Deserializer::from_slice(text).into_iter::<Vec<Value>>();
+    let lists: Vec<Vec<Value>> = lists.collect::<Result<_, _>>().ok()?;
+    (!lists.is_empty()).then(|| lists.concat())
+}
+
+/// Compare the `installed` version with the releases as GitHub sends
+/// them (`listing`: one or more lists, one after the other; `None` when
+/// they could not be fetched).
+///
+/// When nothing newer is found and there may be more releases than were
+/// asked for, the outcome is `Failed`: "no newer version" would be a guess.
 pub fn compare(installed: &str, listing: Option<&[u8]>) -> Outcome {
-    let entries = listing.and_then(|text| serde_json::from_slice::<Vec<Value>>(text).ok());
+    let entries = listing.and_then(entries_of);
     let (Some(entries), Some(installed)) = (entries, version_of(installed)) else {
         return Outcome::Failed;
     };
@@ -83,17 +99,20 @@ pub fn compare(installed: &str, listing: Option<&[u8]>) -> Outcome {
             let page = format!("{RELEASE_PAGE}{TAG_START}{version}");
             Outcome::Newer { version, page }
         }
+        _ if entries.len() >= MOST_RELEASES => Outcome::Failed,
         _ => Outcome::NoNewer,
     }
 }
 
 /// Fetch the list of releases with `curl`, the ready to start tool of
-/// this system. Takes at most 30 seconds. `None` when anything failed
-/// or the answer was too long.
+/// this system. Each request takes at most 30 seconds. `None` when any
+/// of them failed or the answer was too long.
 pub fn fetch(mut curl: Command) -> Option<Vec<u8>> {
     // "--disable" must come first: it leaves out the user's own curl
     // settings. Only a secure connection is allowed.
-    curl.args(["--disable", "--silent", "--fail", "--proto", "=https"])
+    // "--fail-early" stops at the first request that fails.
+    curl.args(["--disable", "--silent", "--fail", "--fail-early"])
+        .args(["--proto", "=https"])
         .args(["--max-time", "30"])
         .args(["--header", "Accept: application/vnd.github+json"])
         .arg(RELEASES_API)

@@ -68,6 +68,30 @@ fn a_version_counts_only_when_its_release_is_published() {
 }
 
 #[test]
+fn releases_of_every_page_are_looked_at() {
+    let pages = [
+        listing(&["v9.0.0"]),
+        listing(&["rust-v0.3.0"]),
+        listing(&[]),
+    ]
+    .concat();
+    let outcome = compare("0.2.0", Some(&pages));
+    assert!(matches!(outcome, Outcome::Newer { version, .. } if version == "0.3.0"));
+    let broken = [listing(&["rust-v0.3.0"]), b"{}".to_vec()].concat();
+    assert_eq!(compare("0.2.0", Some(&broken)), Outcome::Failed);
+}
+
+#[test]
+fn a_list_that_may_be_cut_off_never_says_there_is_nothing_newer() {
+    let mut tags = vec!["v0.4.0"; 299];
+    assert_eq!(newer(&tags), None);
+    tags.push("v0.4.0");
+    assert_eq!(compare("0.2.0", Some(&listing(&tags))), Outcome::Failed);
+    tags[0] = "rust-v0.3.0";
+    assert!(newer(&tags).is_some());
+}
+
+#[test]
 fn an_answer_that_is_no_list_is_a_failure() {
     let limited = br#"{"message":"API rate limit exceeded"}"#;
     for answer in [
