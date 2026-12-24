@@ -17,6 +17,8 @@ ajazz-core = { path = "../ajazz-core" }
 ajazz-cli = { path = "../ajazz-cli" }
 ajazz-hid = { path = "../ajazz-hid" }
 ajazz-service = { path = "../ajazz-service" }
+# Random bytes for the secret of the local API.
+getrandom = "0.4"
 sys-locale = "0.3"
 tao = { version = "0.38", default-features = false }
 tray-icon = { version = "0.29", default-features = false }

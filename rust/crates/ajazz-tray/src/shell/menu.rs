@@ -16,6 +16,7 @@ const QUIT_ID: &str = "quit";
 const HISTORY_ID: &str = "open-history";
 const REPORT_ID: &str = "diagnostic-report";
 const NAMES_ID: &str = "device-names";
+const API_ID: &str = "local-api";
 const KEYBOARD_ID: &str = "aula-l99";
 const CLOCK_NOW_ID: &str = "dock-clock-now";
 const CLOCK_AUTO_ID: &str = "dock-clock-auto";
@@ -43,6 +44,8 @@ pub(crate) enum Choice {
     SaveReport,
     /// Open the file with the user's own device names.
     EditNames,
+    /// Turn the local API for other programs on or off.
+    ToggleApi,
     /// Turn reading of the AULA L99 keyboard on or off.
     ToggleKeyboard,
     /// Set the clock on the dock screen now.
@@ -89,6 +92,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         HISTORY_ID => Some(Choice::OpenHistory),
         REPORT_ID => Some(Choice::SaveReport),
         NAMES_ID => Some(Choice::EditNames),
+        API_ID => Some(Choice::ToggleApi),
         KEYBOARD_ID => Some(Choice::ToggleKeyboard),
         CLOCK_NOW_ID => Some(Choice::SyncClockNow),
         CLOCK_AUTO_ID => Some(Choice::ToggleAutoClock),
@@ -195,10 +199,12 @@ fn append_languages(menu: &Menu, settings: Settings) -> Option<()> {
 ///
 /// `starts_at_sign_in` is the state of the start-up switch, or `None`
 /// where this system has no such switch yet (the line is then left out).
+/// `api_on` says whether the local API is running now.
 pub(crate) fn build_menu(
     view: &View,
     settings: Settings,
     starts_at_sign_in: Option<bool>,
+    api_on: bool,
 ) -> Option<Menu> {
     let language = language_of(settings);
     let menu = Menu::new();
@@ -220,6 +226,7 @@ pub(crate) fn build_menu(
     }
     append_languages(&menu, settings)?;
     append_colors(&menu, settings)?;
+    append_check(&menu, API_ID, text(language, Text::LocalApi), api_on)?;
     menu.append(&PredefinedMenuItem::separator()).ok()?;
     let refresh = MenuItem::with_id(REFRESH_ID, text(language, Text::Refresh), true, None);
     menu.append(&refresh).ok()?;

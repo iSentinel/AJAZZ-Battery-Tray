@@ -11,6 +11,8 @@
 pub mod closing;
 pub mod history;
 pub mod icon;
+pub mod local_api;
+pub mod local_server;
 pub mod names;
 pub mod notice;
 pub mod report_file;

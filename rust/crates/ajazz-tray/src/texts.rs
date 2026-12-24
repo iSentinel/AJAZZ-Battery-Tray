@@ -115,6 +115,12 @@ pub enum Text {
     NamesFailed,
     /// Notification: starting with the system could not be changed.
     StartFailed,
+    /// Menu switch: the local API for other programs.
+    LocalApi,
+    /// Notification: the local API is on; the file path follows.
+    ApiStarted,
+    /// Notification: the local API could not be started.
+    ApiFailed,
     /// Menu: the list of icon colors.
     ColorMenu,
     /// Icon color: green.
@@ -198,6 +204,9 @@ impl Text {
         Text::EditNames,
         Text::NamesFailed,
         Text::StartFailed,
+        Text::LocalApi,
+        Text::ApiStarted,
+        Text::ApiFailed,
         Text::ColorMenu,
         Text::ColorGreen,
         Text::ColorBlue,
@@ -512,9 +521,24 @@ pub const COLOR_TEXTS: [Text; 6] = [
     Text::ColorSlate,
 ];
 
-/// Texts of the icon color list.
+/// Texts of the icon color list and of the local API.
 fn color_texts(text: Text) -> Translations {
     match text {
+        Text::LocalApi => (
+            "Local API for other programs (this computer only)",
+            "Локальный API для других программ (только этот компьютер)",
+            "Локальний API для інших програм (лише цей комп'ютер)",
+        ),
+        Text::ApiStarted => (
+            "The local API is on. Address and token:",
+            "Локальный API включён. Адрес и токен:",
+            "Локальний API увімкнено. Адреса і токен:",
+        ),
+        Text::ApiFailed => (
+            "The local API could not be started. Port 18789 may be in use.",
+            "Не удалось запустить локальный API. Возможно, порт 18789 занят.",
+            "Не вдалося запустити локальний API. Можливо, порт 18789 зайнятий.",
+        ),
         Text::ColorMenu => ("Icon color", "Цвет значка", "Колір значка"),
         Text::ColorGreen => ("Green", "Зелёный", "Зелений"),
         Text::ColorBlue => ("Blue", "Синий", "Синій"),

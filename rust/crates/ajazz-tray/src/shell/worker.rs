@@ -1,6 +1,6 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{language_of, names_path, report_path, system, Message};
+use super::{language_of, names_path, random_hex, report_path, system, Message};
 use ajazz_cli::diagnose::write_report;
 use ajazz_core::history::Reading;
 use ajazz_core::monitor::BatteryState;
@@ -10,8 +10,10 @@ use ajazz_hid::system::SystemHid;
 use ajazz_hid::DeviceId;
 use ajazz_service::clock::{local_now, sync_dock_clock, ClockTime};
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
-use ajazz_service::{DeviceUpdate, Service};
+use ajazz_service::{DeviceUpdate, Service, AULA_KIND};
 use ajazz_tray::history::History;
+use ajazz_tray::local_api::{Publisher, Source};
+use ajazz_tray::local_server::Store;
 use ajazz_tray::names::{prepare_file, Names};
 use ajazz_tray::notice::{clock_result, names_failed, notice_for, report_result, Notice};
 use ajazz_tray::report_file::replace_report;
@@ -97,6 +99,9 @@ struct Worker {
     report_note: Option<String>,
     /// The user's own device names, read again before every reading.
     names: Names,
+    /// Makes the snapshots for the local API and where they go; `None`
+    /// when the system gave no random bytes at start.
+    api: Option<(Publisher, Store)>,
 }
 
 impl Worker {
@@ -212,6 +217,27 @@ impl Worker {
         notice
     }
 
+    /// Hand the device states of this reading to the local API. They
+    /// are kept in memory only, whether the API is on or not.
+    fn publish(&mut self) {
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let (Some((publisher, store)), Ok(since_1970)) = (self.api.as_mut(), since_1970) else {
+            return;
+        };
+        let source = |name: &str| match name.starts_with(AULA_KIND) {
+            true => Source::AulaReceiver,
+            false => Source::ApexReceiver,
+        };
+        let states = self.service.states().into_iter();
+        let devices: Vec<_> = states
+            .map(|(name, state)| (source(&name), name, state))
+            .collect();
+        let snapshot = publisher.snapshot(since_1970.as_secs(), &devices);
+        if let Ok(mut latest) = store.lock() {
+            *latest = Some(snapshot);
+        }
+    }
+
     /// Open the file with the user's own device names in the editor,
     /// after adding a line for every device seen that has none yet.
     /// Returns a pop-up only when the file could not be made ready.
@@ -232,6 +258,7 @@ impl Worker {
     /// the dock clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
         let (mut view, mut notices) = self.read(wake.settings);
+        self.publish();
         self.update_screens(wake.settings);
         let language = language_of(wake.settings);
         view.lines.extend(self.record_history(language));
@@ -268,7 +295,7 @@ pub(crate) fn poll_forever(
     proxy: EventLoopProxy<Message>,
     requests: Receiver<Request>,
     start: Settings,
-    history: Option<History>,
+    (history, store): (Option<History>, Store),
 ) {
     let mut worker = Worker {
         service: Service::new(),
@@ -280,6 +307,7 @@ pub(crate) fn poll_forever(
         history,
         report_note: None,
         names: Names::default(),
+        api: random_hex(16).map(|epoch| (Publisher::new(epoch), store)),
     };
     let mut wake = Wake::plain(start);
     loop {

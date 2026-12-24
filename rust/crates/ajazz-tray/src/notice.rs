@@ -100,6 +100,19 @@ pub fn names_failed(language: Language) -> Notice {
     plain(language, Text::NamesFailed)
 }
 
+/// The result of turning the local API on: the path of the file with
+/// the address and the token, or `None` when it could not be started.
+pub fn api_result(access_file: Option<&str>, language: Language) -> Notice {
+    let body = match access_file {
+        Some(path) => format!("{} {path}", text(language, Text::ApiStarted)),
+        None => text(language, Text::ApiFailed).to_owned(),
+    };
+    Notice {
+        title: text(language, Text::ProgramName).to_owned(),
+        body,
+    }
+}
+
 /// The notification for a start-up setting that could not be changed.
 pub fn start_failed(language: Language) -> Notice {
     plain(language, Text::StartFailed)
