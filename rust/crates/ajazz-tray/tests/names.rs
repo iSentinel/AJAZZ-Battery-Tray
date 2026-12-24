@@ -1,6 +1,8 @@
 //! Tests for the user's own device names.
 
-use ajazz_tray::names::{prepare_file, with_missing_devices, Names, HEADER, MAX_LENGTH};
+use ajazz_tray::names::{
+    cleaned, prepare_file, rename, with_missing_devices, with_name, Names, HEADER, MAX_LENGTH,
+};
 
 const DOCK: &str = "2.4 GHz dock 3151:5007 #1";
 
@@ -158,4 +160,50 @@ fn a_known_model_is_shown_only_where_there_is_no_own_name() {
     assert_eq!(names.shown("dock #1"), "Desk mouse (dock #1)");
     assert_eq!(names.shown("dock #2"), "AJAZZ AJ159 APEX (dock #2)");
     assert_eq!(names.shown("dock #3"), "dock #3");
+}
+
+#[test]
+fn a_new_name_changes_only_the_name_of_that_device() {
+    let text = "# notes\nA=old | alerts=25 | interval=300\nB=other\nbroken line\n";
+    let expected = "# notes\nA=new | alerts=25 | interval=300\nB=other\nbroken line\n";
+    let changed = with_name(text, "A", "new");
+    assert_eq!(changed, expected);
+    let names = Names::parse(&changed);
+    assert_eq!((names.own("A"), names.own("B")), ("new", "other"));
+    assert_eq!(names.alerts(), Names::parse(text).alerts());
+    assert_eq!(names.intervals().get("A"), Some(&300));
+    // An empty name shows the device as usual again.
+    let emptied = Names::parse(&with_name(&changed, "A", " "));
+    assert_eq!(emptied.shown("A"), "A");
+    assert_eq!(emptied.intervals().get("A"), Some(&300));
+}
+
+#[test]
+fn a_typed_name_cannot_add_levels_or_lines() {
+    assert_eq!(cleaned("  a|b\nC=1\t "), "abC=1");
+    assert_eq!(cleaned(&"я".repeat(MAX_LENGTH + 5)), "я".repeat(MAX_LENGTH));
+    let names = Names::parse(&with_name("", DOCK, "x | alerts=\nB=y"));
+    assert_eq!(names.own(DOCK), "x  alerts=B=y");
+    assert!(names.alerts().is_empty() && names.own("B").is_empty());
+}
+
+#[test]
+fn a_name_is_written_to_a_new_and_to_an_existing_file() {
+    let folder = std::env::temp_dir().join(format!("ajazz-rename-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let path = folder.join("device-names.txt");
+    rename(&path, DOCK, "first").unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with(HEADER));
+    rename(&path, DOCK, "second").unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches(DOCK).count(), 1);
+    assert_eq!(Names::load(&path).own(DOCK), "second");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_model_is_not_taken_for_an_own_name() {
+    let mut names = Names::default();
+    names.add_models([(DOCK.to_owned(), "AJAZZ AJ159 APEX".to_owned())].into());
+    assert_eq!(names.own(DOCK), "");
 }

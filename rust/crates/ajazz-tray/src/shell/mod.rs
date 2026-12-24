@@ -33,9 +33,11 @@ use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
+use ajazz_tray::names::rename;
 use ajazz_tray::notice::{
-    already_running, api_result, copy_restored, copy_saved, save_failed, screen_not_restored,
-    start_failed, update_result, update_waiting, window_failed, ComesBack, Notice,
+    already_running, api_result, copy_restored, copy_saved, names_failed, save_failed,
+    screen_not_restored, start_failed, update_result, update_waiting, window_failed, ComesBack,
+    Notice,
 };
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
@@ -527,6 +529,16 @@ impl Shell {
         false
     }
 
+    /// Write a device's own name to the names file and read again, so it
+    /// shows at once. Returns false: the program goes on.
+    fn rename(&self, device: &str, name: &str) -> bool {
+        let written = names_path().is_some_and(|path| rename(&path, device, name).is_ok());
+        if !written {
+            system::notify(&names_failed(language_of(self.settings)));
+        }
+        self.ask(Request::Refresh)
+    }
+
     /// Pass a request on to the worker. Returns false, the answer of
     /// [`Shell::choose`] for "the program goes on".
     fn ask(&self, request: Request) -> bool {
@@ -549,6 +561,7 @@ impl Shell {
             Some(Choice::SyncClockNow) => return self.ask(Request::SyncClock),
             Some(Choice::SaveReport) => return self.ask(Request::SaveReport),
             Some(Choice::ShowChart) => return self.ask(Request::ShowChart),
+            Some(Choice::Rename(device, name)) => return self.rename(&device, &name),
             Some(Choice::EditNames) => return self.ask(Request::EditNames),
             Some(Choice::ToggleApi) => return self.toggle_api(),
             Some(Choice::SaveCopy) => return save_copy(chosen),

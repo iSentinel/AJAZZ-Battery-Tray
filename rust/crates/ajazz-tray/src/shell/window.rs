@@ -7,10 +7,12 @@ use super::language_of;
 use super::pages::{Item, Page, Row};
 use ajazz_core::monitor::BatteryState;
 use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
+use ajazz_tray::names::{cleaned, MAX_LENGTH};
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::view::{describe_state, Badge};
-use ajazz_tray::window_link::{Snapshot, TO_FRONT};
+use ajazz_tray::window_link::{rename_line, Snapshot, TO_FRONT};
 use eframe::egui;
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::sync::{Arc, Mutex};
 
@@ -46,8 +48,8 @@ fn follow_tray(input: impl BufRead, latest: &Latest, window: &egui::Context) {
     window.send_viewport_cmd(egui::ViewportCommand::Close);
 }
 
-/// Tell the tray what was clicked.
-fn send_click(id: &str) {
+/// Tell the tray what was clicked or which name was given.
+fn send_line(id: &str) {
     let mut output = std::io::stdout();
     // Without the tray the window is about to close anyway.
     let _ = writeln!(output, "{id}").and_then(|()| output.flush());
@@ -85,12 +87,17 @@ fn draw_devices(ui: &mut egui::Ui, now: &Snapshot, language: Language) {
     }
 }
 
+/// Draw a heading.
+fn draw_title(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(GAP);
+    ui.label(egui::RichText::new(title).strong().size(16.0));
+}
+
 /// Draw one line. Returns the item when it was clicked.
 fn draw_row(ui: &mut egui::Ui, row: Row) -> Option<Item> {
     let (response, item) = match row {
         Row::Title(title) => {
-            ui.add_space(GAP);
-            ui.label(egui::RichText::new(title).strong().size(16.0));
+            draw_title(ui, title);
             return None;
         }
         // The mark changes when the tray sends the new state, so the
@@ -109,6 +116,17 @@ fn draw_row(ui: &mut egui::Ui, row: Row) -> Option<Item> {
 struct Window {
     latest: Latest,
     page: Page,
+    /// Names being typed, or sent and not yet back from the tray, by
+    /// device.
+    typed: BTreeMap<String, TypedName>,
+}
+
+/// A device name as it stands in its field.
+struct TypedName {
+    name: String,
+    /// The tray was told. Leaving a field is reported twice in a row, so
+    /// this keeps the name from being sent twice.
+    sent: bool,
 }
 
 impl Window {
@@ -124,8 +142,44 @@ impl Window {
         ui.add_space(GAP / 2.0);
     }
 
+    /// Draw one field per device for its own name. A name is sent when
+    /// the field is left, for example with Enter.
+    fn draw_names(&mut self, ui: &mut egui::Ui, now: &Snapshot, language: Language) {
+        if now.names.is_empty() {
+            return;
+        }
+        draw_title(ui, text(language, Text::NamesTitle));
+        for (device, own) in &now.names {
+            if self
+                .typed
+                .get(device)
+                .is_some_and(|typed| typed.name == *own)
+            {
+                self.typed.remove(device);
+            }
+            let typed = self.typed.get(device);
+            let mut name = typed.map_or(own, |typed| &typed.name).clone();
+            ui.label(device);
+            let field = egui::TextEdit::singleline(&mut name)
+                .id_salt(device)
+                .char_limit(MAX_LENGTH)
+                .hint_text(text(language, Text::NameHint));
+            let field = ui.add(field);
+            if field.changed() {
+                let typed = TypedName { name, sent: false };
+                self.typed.insert(device.clone(), typed);
+            }
+            let typed = self.typed.get_mut(device).filter(|typed| !typed.sent);
+            if let Some(typed) = typed.filter(|_| field.lost_focus()) {
+                typed.name = cleaned(&typed.name);
+                typed.sent = true;
+                send_line(&rename_line(device, &typed.name));
+            }
+        }
+    }
+
     /// Draw the open page. Returns the item that was clicked.
-    fn draw_page(&self, ui: &mut egui::Ui, now: &Snapshot, language: Language) -> Option<Item> {
+    fn draw_page(&mut self, ui: &mut egui::Ui, now: &Snapshot, language: Language) -> Option<Item> {
         // Room for the scroll bar.
         ui.set_width(ui.available_width() - GAP);
         if self.page == Page::Battery {
@@ -135,6 +189,9 @@ impl Window {
         let mut clicked = None;
         for row in self.page.rows(now) {
             clicked = draw_row(ui, row).or(clicked);
+        }
+        if self.page == Page::Battery {
+            self.draw_names(ui, now, language);
         }
         if self.page == Page::Program {
             ui.add_space(GAP);
@@ -156,10 +213,12 @@ impl eframe::App for Window {
         let language = language_of(now.settings);
         egui::Panel::top("pages").show(ui, |ui| self.draw_tabs(ui, language));
         egui::CentralPanel::default().show(ui, |ui| {
-            let scroll = egui::ScrollArea::vertical().id_salt(self.page.title() as usize);
+            let scroll = egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .id_salt(self.page.title() as usize);
             let clicked = scroll.show(ui, |ui| self.draw_page(ui, &now, language));
             if let Some(item) = clicked.inner {
-                send_click(&item.id);
+                send_line(&item.id);
             }
         });
     }
@@ -212,7 +271,12 @@ pub(crate) fn run() -> bool {
             let shared = Arc::clone(&latest);
             std::thread::spawn(move || follow_tray(std::io::stdin().lock(), &shared, &window));
             let page = Page::Battery;
-            Ok(Box::new(Window { latest, page }))
+            let typed = BTreeMap::new();
+            Ok(Box::new(Window {
+                latest,
+                page,
+                typed,
+            }))
         }),
     );
     opened.is_ok()

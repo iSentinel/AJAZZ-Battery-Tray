@@ -172,7 +172,12 @@ impl Worker {
         let moment = (settings, self.started.elapsed());
         let bluetooth = bluetooth_lines(settings);
         let shown = (&mut self.names, bluetooth.as_slice());
-        read_view(&mut self.service, &mut self.hid, shown, moment)
+        let (mut view, notices) = read_view(&mut self.service, &mut self.hid, shown, moment);
+        let devices = self.service.states().into_iter().chain(bluetooth);
+        view.names = devices
+            .map(|(device, _)| (device.clone(), self.names.own(&device).to_owned()))
+            .collect();
+        (view, notices)
     }
 
     /// Send the local time `time` to each of `docks`. Returns how many
