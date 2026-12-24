@@ -2,7 +2,7 @@ name: Test experimental Rust core
 
 # Offline checks for the isolated rust/ workspace and the shared protocol
 # fixtures, plus test builds of the experimental `ajazz` command line tool
-# for Windows and Intel macOS 10.13+. The builds are run artifacts for
+# for Windows, Intel macOS 10.13+ and Linux. The builds are run artifacts for
 # hardware testing only: nothing here is released and this is not a
 # release gate.
 on:
@@ -38,9 +38,12 @@ jobs:
       # rustup reads rust/rust-toolchain.toml and installs the pinned version.
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
-      # hidapi reads device details through udev on Linux.
-      - name: Install Linux HID build dependency
-        run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      # hidapi reads device details through udev on Linux; the tray
+      # icon needs GTK 3 and the AppIndicator library.
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libgtk-3-dev libayatana-appindicator3-dev
       - name: Formatting
         run: cargo fmt --all -- --check
       - name: Lints
@@ -64,6 +67,9 @@ jobs:
           - name: macos-intel-10.13
             os: macos-15-intel
             binary: ajazz
+          - name: linux-x64
+            os: ubuntu-latest
+            binary: ajazz
     env:
       # Used on macOS only: oldest system the binary may run on.
       MACOSX_DEPLOYMENT_TARGET: '10.13'
@@ -75,10 +81,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev libgtk-3-dev libayatana-appindicator3-dev
       - name: Build release binary
         run: cargo build -p ajazz-cli --release --locked
-      # The tray exists for Windows and macOS; its window code is checked
-      # here because the Linux job cannot compile it.
+      # The window code differs per system, so it is checked on each.
       - name: Lint and build the experimental tray
         run: |
           cargo clippy -p ajazz-tray --all-targets --locked -- -D warnings

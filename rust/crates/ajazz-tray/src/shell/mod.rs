@@ -1,5 +1,6 @@
-//! The window system part (Windows tray, macOS menu bar): owns the icon
-//! and its menu. What differs between the two systems is in `system`.
+//! The window system part (Windows tray, macOS menu bar, Linux tray):
+//! owns the icon and its menu. What differs between the systems is in
+//! `system`.
 //!
 //! Two threads work together:
 //!
@@ -15,13 +16,14 @@
 mod menu;
 #[cfg_attr(windows, path = "system_windows.rs")]
 #[cfg_attr(target_os = "macos", path = "system_macos.rs")]
+#[cfg_attr(target_os = "linux", path = "system_linux.rs")]
 mod system;
 mod worker;
 
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
 use ajazz_tray::icon::{render, SIZE};
-use ajazz_tray::notice::{save_failed, screen_not_restored, ComesBack, Notice};
+use ajazz_tray::notice::{save_failed, screen_not_restored, start_failed, ComesBack, Notice};
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::texts::{text, Language, Text};
@@ -264,7 +266,9 @@ impl Shell {
             Some(Choice::Language(language)) => chosen.language = language,
             Some(Choice::ToggleStartWithWindows) => {
                 let now = system::starts_at_sign_in().unwrap_or(false);
-                system::set_starts_at_sign_in(!now);
+                if !system::set_starts_at_sign_in(!now) {
+                    system::notify(&start_failed(language_of(chosen)));
+                }
             }
             None => return false,
         }

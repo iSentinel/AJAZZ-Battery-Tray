@@ -1,6 +1,6 @@
 [package]
 name = "ajazz-tray"
-description = "Experimental tray icon (Windows, macOS) that shows the AJAZZ APEX mouse battery. Built on the shared Rust core."
+description = "Experimental tray icon (Windows, macOS, Linux) that shows the AJAZZ APEX mouse battery. Built on the shared Rust core."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,9 +9,9 @@ publish.workspace = true
 [dependencies]
 ajazz-core = { path = "../ajazz-core" }
 
-# The tray icon exists for Windows and macOS. On other systems the crate
-# still builds, so its display rules can be tested.
-[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# The tray icon exists for Windows, macOS and Linux. On other systems
+# the crate still builds, so its display rules can be tested.
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
 # For the diagnostic report, so the menu and `ajazz diagnose` give the
 # same text.
 ajazz-cli = { path = "../ajazz-cli" }
@@ -20,6 +20,11 @@ ajazz-service = { path = "../ajazz-service" }
 sys-locale = "0.3"
 tao = { version = "0.38", default-features = false }
 tray-icon = { version = "0.29", default-features = false }
+
+# Linux only: the tray icon goes through GTK 3 and the AppIndicator
+# library (libayatana-appindicator), which desktops with a tray provide.
+[target.'cfg(target_os = "linux")'.dependencies]
+tray-icon = { version = "0.29", default-features = false, features = ["libappindicator"] }
 
 # Windows only: notifications and the start-up entry in the registry.
 [target.'cfg(windows)'.dependencies]
