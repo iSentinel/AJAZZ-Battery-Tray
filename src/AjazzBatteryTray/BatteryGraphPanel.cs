@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -7,6 +8,8 @@ namespace AjazzBatteryTray;
 /// <summary>Draws battery readings without any third-party graphics library.</summary>
 public sealed class BatteryGraphPanel : Panel
 {
+    // Set by the program at run time, so the form designer must not store it.
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public IReadOnlyList<BatterySample> Samples { get; set; } =
         Array.Empty<BatterySample>();
 
