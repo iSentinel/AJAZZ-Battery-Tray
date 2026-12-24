@@ -19,6 +19,7 @@ pub(crate) const COPY_ID: &str = "save-copy";
 pub(crate) const RESTORE_ID: &str = "restore-copy";
 pub(crate) const UNPLUG_ID: &str = "unplug-alert";
 pub(crate) const KEEP_HISTORY_ID: &str = "keep-history";
+pub(crate) const DEVICE_ICONS_ID: &str = "device-icons";
 pub(crate) const DAILY_ID: &str = "daily-updates";
 pub(crate) const UPDATE_ID: &str = "check-updates";
 pub(crate) const KEYBOARD_ID: &str = "aula-l99";
@@ -123,6 +124,7 @@ pub(crate) fn choice_of(id: &str) -> Option<Choice> {
         UPDATE_ID => Some(Choice::CheckUpdates),
         DAILY_ID => Some(Choice::Toggle(|chosen| &mut chosen.daily_updates)),
         UNPLUG_ID => Some(Choice::Toggle(|chosen| &mut chosen.unplug_alert)),
+        DEVICE_ICONS_ID => Some(Choice::Toggle(|chosen| &mut chosen.device_icons)),
         KEEP_HISTORY_ID => Some(Choice::Toggle(|chosen| &mut chosen.history)),
         KEYBOARD_ID => Some(Choice::Toggle(|chosen| &mut chosen.aula_l99)),
         BLUETOOTH_ID => Some(Choice::Toggle(|chosen| &mut chosen.bluetooth)),

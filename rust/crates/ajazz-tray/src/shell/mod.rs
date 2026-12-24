@@ -14,6 +14,7 @@
 //! display rules of this crate, which are tested without Windows.
 
 mod commands;
+mod icons;
 mod menu;
 mod pages;
 #[cfg_attr(windows, path = "system_windows.rs")]
@@ -30,7 +31,6 @@ pub(crate) use window_host::WINDOW_ARGUMENT;
 use ajazz_tray::backup::{copy_files, CopyError};
 use ajazz_tray::closing::Closing;
 use ajazz_tray::history::History;
-use ajazz_tray::icon::{render, IconColor, SIZE};
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
 use ajazz_tray::notice::{
@@ -49,7 +49,7 @@ use ajazz_tray::updates::{compare, fetch, DailyLook, Outcome};
 use ajazz_tray::view::{build_view, silent_view, View};
 use ajazz_tray::window_link::{Snapshot, TO_FRONT};
 use commands::{choice_of, Choice};
-use menu::build_menu;
+use icons::Icons;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
@@ -57,7 +57,7 @@ use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::MenuEvent;
-use tray_icon::{Icon, MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tray_icon::{MouseButton, TrayIconEvent};
 use window_host::WindowHost;
 
 /// Messages delivered to the main thread.
@@ -194,24 +194,6 @@ fn save_settings(settings: Settings) -> bool {
     settings_path().is_some_and(|path| settings.save(&path).is_ok())
 }
 
-/// The icon picture for a view.
-fn build_icon(view: &View, color: IconColor) -> Option<Icon> {
-    let side = u32::try_from(SIZE).ok()?;
-    Icon::from_rgba(render(view.badge, color), side, side).ok()
-}
-
-/// Put a new view on the tray icon. Parts that fail are left as they
-/// were; the next update tries again.
-fn show(tray: &TrayIcon, view: &View, now: &Snapshot, all_settings: bool) {
-    if let Some(icon) = build_icon(view, now.settings.icon_color) {
-        let _ = tray.set_icon(Some(icon));
-    }
-    let _ = tray.set_tooltip(Some(&view.tooltip));
-    if let Some(menu) = build_menu(&view.lines, now, all_settings) {
-        tray.set_menu(Some(Box::new(menu)));
-    }
-}
-
 /// Turn starting at sign-in on or off, and say so when that failed.
 fn toggle_startup(language: Language) {
     let now = system::starts_at_sign_in().unwrap_or(false);
@@ -220,30 +202,10 @@ fn toggle_startup(language: Language) {
     }
 }
 
-/// Create the tray icon with a "starting" look.
-fn create_tray(settings: Settings) -> Option<TrayIcon> {
-    let language = language_of(settings);
-    let first = build_view(&[], Some(text(language, Text::Reading)), language);
-    let menu = build_menu(
-        &first.lines,
-        &Snapshot::new(&first, settings, None, false),
-        false,
-    )?;
-    let tray = TrayIconBuilder::new()
-        .with_icon(build_icon(&first, settings.icon_color)?)
-        .with_menu(Box::new(menu))
-        // On Windows an open menu would swallow the double click.
-        .with_menu_on_left_click(!cfg!(windows))
-        .with_tooltip(&first.tooltip)
-        .build()
-        .ok()?;
-    Some(tray)
-}
-
 /// What the main thread remembers between events.
 struct Shell {
-    /// The tray icon; `None` before start and after "Exit".
-    tray: Option<TrayIcon>,
+    /// The tray icons; none before start and after "Exit".
+    icons: Icons,
     /// The view on screen now, to skip redrawing when nothing changed.
     shown: Option<View>,
     /// True when the next view is drawn even if it is the same one.
@@ -285,10 +247,10 @@ impl Shell {
         if self.shown.as_ref() == Some(&view) && !self.redraw {
             return;
         }
-        self.redraw = false;
-        if let Some(tray) = &self.tray {
-            show(tray, &view, &self.snapshot(&view), self.all_in_menu);
-        }
+        let now = self.snapshot(&view);
+        // What failed is drawn again with the next view, even if that
+        // is the same one.
+        self.redraw = !self.icons.show(&view, &now, self.all_in_menu);
         self.shown = Some(view);
         self.tell_window();
     }
@@ -365,8 +327,7 @@ impl Shell {
         if !self.closing.start(Instant::now()) {
             return false;
         }
-        // Dropping the icon removes it from the tray at once.
-        self.tray = None;
+        self.icons = Icons::default();
         self.window = None;
         self.stop_api();
         // Close only after the worker gave the dock screens their
@@ -393,8 +354,7 @@ impl Shell {
     fn on_event(&mut self, event: Event<Message>) -> Option<i32> {
         let close_now = match event {
             Event::NewEvents(StartCause::Init) => {
-                self.tray = create_tray(self.settings);
-                if self.tray.is_none() {
+                if !self.icons.start(self.settings) {
                     return Some(1);
                 }
                 false
@@ -653,7 +613,7 @@ fn run_event_loop() {
     std::thread::spawn(move || worker::poll_forever(worker_proxy, requests, settings, files));
 
     let mut shell = Shell {
-        tray: None,
+        icons: Icons::default(),
         shown: None,
         redraw: false,
         window: None,

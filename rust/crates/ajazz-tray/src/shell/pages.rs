@@ -201,6 +201,11 @@ fn program_rows(now: &Snapshot, words: &dyn Fn(Text) -> &'static str) -> Vec<Row
     rows.extend(language_rows(now.settings, words(Text::Automatic)));
     rows.push(Row::Title(words(Text::ColorMenu)));
     rows.extend(color_rows(now.settings, words));
+    rows.push(Row::Switch(item(
+        DEVICE_ICONS_ID,
+        words(Text::DeviceIcons),
+        now.settings.device_icons,
+    )));
     let daily = item(
         DAILY_ID,
         words(Text::DailyUpdates),

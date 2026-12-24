@@ -242,6 +242,8 @@ pub enum Text {
     DevicesTitle,
     /// Window heading: choices for one device each.
     EachDeviceTitle,
+    /// Every device gets an icon of its own.
+    DeviceIcons,
     /// Whether the tray icon shows this device.
     OnIcon,
     /// Whether the device has its own notification levels.
@@ -360,6 +362,7 @@ impl Text {
         Text::IntervalTitle,
         Text::DevicesTitle,
         Text::EachDeviceTitle,
+        Text::DeviceIcons,
         Text::OnIcon,
         Text::OwnLevels,
         Text::UsualInterval,
@@ -884,6 +887,11 @@ fn window_texts(text: Text) -> Translations {
 fn own_choice_texts(text: Text) -> Translations {
     match text {
         Text::EachDeviceTitle => ("Each device", "Каждое устройство", "Кожен пристрій"),
+        Text::DeviceIcons => (
+            "Separate icon for each device",
+            "Отдельный значок для каждого устройства",
+            "Окремий значок для кожного пристрою",
+        ),
         Text::OnIcon => (
             "Show on the tray icon",
             "Показывать на значке",

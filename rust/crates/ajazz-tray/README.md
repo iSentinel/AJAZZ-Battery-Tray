@@ -207,6 +207,9 @@ and not tried on a real desktop yet. Please report what you see.
   AULA keyboards use the same USB IDs and were not tested. With several
   devices the icon shows the lowest fresh value; the tooltip and the
   menu list all of them.
+- "Separate icon for each device" in the window (page "Program") gives
+  every plugged-in device an icon of its own instead. All icons have the
+  same menu. Off by default.
 
 - "Check for a new version" in the window asks GitHub for the list of
   versions of this Rust program when you click it. It says what
