@@ -114,7 +114,25 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         run: |
-          ./tools/Test-WindowsUpdate.ps1 -SetupOnly `
+          ./tools/Test-WindowsUpdate.ps1 -SetupStep Upgrade `
+            -OldExe dist/old/AJAZZBatteryTray.exe `
+            -NewExe dist/test-new/AJAZZBatteryTray.exe `
+            -OldSetup dist/installer/old-setup.exe `
+            -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
+      - name: Test a setup blocked by the running app
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          ./tools/Test-WindowsUpdate.ps1 -SetupStep Blocked `
+            -OldExe dist/old/AJAZZBatteryTray.exe `
+            -NewExe dist/test-new/AJAZZBatteryTray.exe `
+            -OldSetup dist/installer/old-setup.exe `
+            -NewSetup dist/installer/AJAZZBatteryTray-Setup-win-x64.exe
+      - name: Test uninstalling the app
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          ./tools/Test-WindowsUpdate.ps1 -SetupStep Uninstall `
             -OldExe dist/old/AJAZZBatteryTray.exe `
             -NewExe dist/test-new/AJAZZBatteryTray.exe `
             -OldSetup dist/installer/old-setup.exe `
