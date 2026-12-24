@@ -29,6 +29,9 @@ public sealed class AjazzHidReader
     // Model per receiver, asked once while the same dock stays plugged in.
     private readonly MouseModelCache _models = new();
 
+    /// <summary>Reading details when another copy of the program uses the devices.</summary>
+    internal const string BusyDetails = "Devices are in use by another copy";
+
     public sealed record Batch(Reading Summary, IReadOnlyList<ReceiverReading> Receivers);
 
     public static ReceiverReading? Primary(IReadOnlyList<ReceiverReading> receivers)
@@ -42,6 +45,13 @@ public sealed class AjazzHidReader
         List<ReceiverReading> receivers = new();
         try
         {
+            using AjazzIoLease? lease = AjazzIoLease.TryAcquire();
+            if (lease is null)
+            {
+                progress?.Invoke("STEP: " + BusyDetails + "; nothing was sent");
+                return new Batch(new Reading(false, null, BusyDetails, PresenceKnown: false,
+                    Attempts: new[] { BusyDetails }), Array.Empty<ReceiverReading>());
+            }
             progress?.Invoke("STEP: enumerating receiver HID paths");
             IReadOnlyList<string> paths = HidNative.FindAjazzPaths();
             attempts.Add($"Matching MI_02 paths: {paths.Count}");
@@ -102,6 +112,8 @@ public sealed class AjazzHidReader
     {
         try
         {
+            using AjazzIoLease? lease = AjazzIoLease.TryAcquire();
+            if (lease is null) return false;
             foreach (string path in HidNative.FindAjazzPaths())
             {
                 using SafeFileHandle handle = HidNative.Open(path);
