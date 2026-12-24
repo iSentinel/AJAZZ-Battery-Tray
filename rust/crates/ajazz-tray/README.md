@@ -64,6 +64,10 @@ and not tried on a real desktop yet. Please report what you see.
   another way leaves the last number on the dock. If
   the settings cannot be saved after "Off" was chosen, a warning says
   that the charge is shown again after a restart.
+- "Icon color" in the menu offers six colors for the icon while the
+  battery is fine: green, blue, purple, teal, pink and slate. Orange
+  (25 % and below), red (10 % and below) and gray (old or no value)
+  stay as they are, so a warning always looks the same.
 - Lets you give devices your own names: "Edit device names" in the
   menu opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.

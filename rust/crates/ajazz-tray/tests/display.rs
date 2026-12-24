@@ -3,7 +3,7 @@
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::monitor::{BatteryState, Event};
 use ajazz_core::screen::ScreenMode;
-use ajazz_tray::icon::{badge_style, render, SIZE};
+use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
 use ajazz_tray::notice::notice_for;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::startup::{
@@ -82,14 +82,14 @@ fn tooltip_is_cut_to_the_windows_limit() {
 
 #[test]
 fn colors_follow_the_alert_levels() {
-    let color = |badge| badge_style(badge).1;
+    let color = |badge| badge_style(badge, IconColor::Green).1;
     assert_eq!(color(Badge::Fresh(10)), color(Badge::Fresh(1)));
     assert_ne!(color(Badge::Fresh(10)), color(Badge::Fresh(11)));
     assert_ne!(color(Badge::Fresh(25)), color(Badge::Fresh(26)));
     assert_eq!(color(Badge::Fresh(26)), color(Badge::Fresh(100)));
     // An old value must not look like a fresh one of the same level.
     assert_ne!(color(Badge::Cached(80)), color(Badge::Fresh(80)));
-    assert_eq!(badge_style(Badge::Unknown).0, "--");
+    assert_eq!(badge_style(Badge::Unknown, IconColor::Green).0, "--");
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn every_badge_draws_a_full_opaque_icon_with_a_number() {
     let mut badges = vec![Badge::Unknown, Badge::Cached(7)];
     badges.extend((1..=100).map(Badge::Fresh));
     for badge in badges {
-        let icon = render(badge);
+        let icon = render(badge, IconColor::Green);
         assert_eq!(icon.len(), SIZE * SIZE * 4);
         assert!(icon.chunks_exact(4).all(|pixel| pixel[3] == 0xFF));
         let white = white_pixels(&icon);
@@ -107,6 +107,7 @@ fn every_badge_draws_a_full_opaque_icon_with_a_number() {
 
 #[test]
 fn different_numbers_give_different_pictures() {
+    let render = |badge| render(badge, IconColor::Green);
     assert_ne!(render(Badge::Fresh(68)), render(Badge::Fresh(88)));
     assert_ne!(render(Badge::Fresh(100)), render(Badge::Fresh(10)));
 }
@@ -130,6 +131,7 @@ fn settings_survive_saving_and_loading() {
         aula_l99: true,
         dock_clock: true,
         dock_screen: ScreenMode::Always,
+        icon_color: IconColor::Teal,
         interval: 120,
         language: Some(Ukrainian),
         alerts: Thresholds::default().with(25, false),
@@ -266,4 +268,51 @@ fn the_macos_start_up_file_names_the_program_once() {
     assert!(is_agent_for(&plist, path));
     assert!(!is_agent_for(&plist, "/Users/me/other/ajazz-tray"));
     assert!(!is_agent_for("", path));
+}
+
+#[test]
+fn the_chosen_color_is_used_only_while_the_battery_is_fine() {
+    let color = |badge, fine| badge_style(badge, fine).1;
+    let mut seen = Vec::new();
+    for (fine, code, _) in IconColor::ALL {
+        assert_eq!(IconColor::from_code(code), fine);
+        assert_eq!(fine.code(), code);
+        // Low, old and missing values keep their warning colors.
+        for badge in [
+            Badge::Fresh(10),
+            Badge::Fresh(25),
+            Badge::Cached(80),
+            Badge::Unknown,
+        ] {
+            assert_eq!(color(badge, fine), color(badge, IconColor::Green), "{code}");
+        }
+        seen.push(color(Badge::Fresh(80), fine));
+    }
+    // Six different shades, none of them a warning color.
+    let warnings = [Badge::Fresh(10), Badge::Fresh(25), Badge::Unknown];
+    for (index, shade) in seen.iter().enumerate() {
+        assert!(!seen[..index].contains(shade));
+        assert!(warnings
+            .iter()
+            .all(|badge| color(*badge, IconColor::Green) != *shade));
+    }
+    assert_eq!(IconColor::from_code("rainbow"), IconColor::Green);
+    assert_eq!(IconColor::default(), IconColor::Green);
+}
+
+#[test]
+fn the_icon_color_is_saved_and_a_wrong_name_means_green() {
+    assert_eq!(Settings::default().icon_color, IconColor::Green);
+    assert_eq!(
+        Settings::parse("icon_color=Blue\n").icon_color,
+        IconColor::Green
+    );
+    for (color, code, _) in IconColor::ALL {
+        let settings = Settings {
+            icon_color: color,
+            ..Settings::default()
+        };
+        assert!(settings.to_text().contains(&format!("icon_color={code}\n")));
+        assert_eq!(Settings::parse(&settings.to_text()), settings);
+    }
 }

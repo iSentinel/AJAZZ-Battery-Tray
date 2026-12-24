@@ -7,11 +7,13 @@
 //! aula_l99=true
 //! dock_clock=false
 //! dock_screen=off
+//! icon_color=green
 //! interval=60
 //! language=auto
 //! alerts=50,25,10
 //! ```
 
+use crate::icon::IconColor;
 use crate::texts::Language;
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::{normalize_interval, DEFAULT_INTERVAL};
@@ -30,6 +32,8 @@ pub struct Settings {
     pub dock_clock: bool,
     /// When the dock screen shows the mouse charge.
     pub dock_screen: ScreenMode,
+    /// The color of the icon while the battery is fine.
+    pub icon_color: IconColor,
     /// Seconds between battery readings: 15, 30, 60 or 120.
     pub interval: u32,
     /// Language of the texts; `None` means "same as Windows".
@@ -46,6 +50,7 @@ impl Default for Settings {
             aula_l99: false,
             dock_clock: false,
             dock_screen: ScreenMode::Off,
+            icon_color: IconColor::Green,
             interval: DEFAULT_INTERVAL,
             language: None,
             alerts: Thresholds::default(),
@@ -69,6 +74,7 @@ impl Settings {
                 ("aula_l99", value) => settings.aula_l99 = value == "true",
                 ("dock_clock", value) => settings.dock_clock = value == "true",
                 ("dock_screen", value) => settings.dock_screen = screen_mode(value),
+                ("icon_color", value) => settings.icon_color = IconColor::from_code(value),
                 ("interval", value) => {
                     let seconds = value.parse().unwrap_or(DEFAULT_INTERVAL);
                     settings.interval = normalize_interval(seconds);
@@ -85,10 +91,11 @@ impl Settings {
     pub fn to_text(&self) -> String {
         let language = self.language.map_or("auto", Language::code);
         format!(
-            "aula_l99={}\ndock_clock={}\ndock_screen={}\ninterval={}\nlanguage={language}\nalerts={}\n",
+            "aula_l99={}\ndock_clock={}\ndock_screen={}\nicon_color={}\ninterval={}\nlanguage={language}\nalerts={}\n",
             self.aula_l99,
             self.dock_clock,
             screen_code(self.dock_screen),
+            self.icon_color.code(),
             self.interval,
             alerts_text(self.alerts)
         )
