@@ -120,8 +120,10 @@ and not tried on a real desktop yet. Please report what you see.
   another mouse with the same dock, the new model shows after the next
   time the mouse slept or the dock was unplugged. Not tried with a real dock in this program yet; the
   Windows app asks the same question.
-- Lets you give devices your own names: "Edit device names" in the
-  window opens the text file `device-names.txt` (next to the settings
+- Lets you give devices your own names: type one under "Own names" on
+  the page "Battery" of the window and press Enter; an empty field
+  brings the usual name back. "Edit names, levels and intervals as a
+  text file" opens the text file `device-names.txt` (next to the settings
   file) in the text editor, with one line per device seen so far.
   Write a name after `=`, for example
   `2.4 GHz dock 3151:5007 #1=Desk mouse`, and save. From the next

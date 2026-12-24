@@ -4,7 +4,8 @@
 //! tray goes on. The tray writes to it everything the window shows, as
 //! one block of `name=value` lines that ends with an empty line. The
 //! window answers with the id of each clicked line or button, one per
-//! line. Only the tray reads devices and changes files.
+//! line; a new device name goes after such an id (see [`rename_line`]).
+//! Only the tray reads devices and changes files.
 //!
 //! ```text
 //! interval=30
@@ -12,9 +13,11 @@
 //! startup=true
 //! api=false
 //! device=fresh 73|2.4 GHz dock 3151:5007 #1
+//! name=2.4 GHz dock 3151:5007 #1|Desk mouse
 //! note=Dock clock 12:30: ...
 //! ```
 
+use crate::names::cleaned;
 use crate::settings::Settings;
 use crate::view::View;
 use ajazz_core::monitor::BatteryState;
@@ -34,6 +37,8 @@ pub struct Snapshot {
     pub api: bool,
     /// The devices with their states.
     pub devices: Vec<(String, BatteryState)>,
+    /// The usual name of every device with the name the user gave it.
+    pub names: Vec<(String, String)>,
     /// Lines that are not about one device's charge.
     pub notes: Vec<String>,
 }
@@ -41,6 +46,26 @@ pub struct Snapshot {
 /// One value on one line: a line break inside it would end the line.
 fn one_line(value: &str) -> String {
     value.replace(char::is_control, " ")
+}
+
+/// Start of the line with which the window gives a device a new name.
+pub const RENAME_PREFIX: &str = "rename-";
+
+/// A device and its own name as one text. An own name never holds `|`,
+/// so the last `|` is always the one between the two.
+fn device_and_name(device: &str, name: &str) -> String {
+    format!("{}|{}", one_line(device), one_line(name))
+}
+
+/// The device and the name in what follows [`RENAME_PREFIX`].
+pub fn split_name(text: &str) -> Option<(String, String)> {
+    let (device, name) = text.rsplit_once('|')?;
+    Some((device.to_owned(), name.to_owned()))
+}
+
+/// The line that asks the tray to give `device` the name `name`.
+pub fn rename_line(device: &str, name: &str) -> String {
+    format!("{RENAME_PREFIX}{}", device_and_name(device, &cleaned(name)))
 }
 
 /// A state as it is written in a block.
@@ -72,6 +97,7 @@ impl Snapshot {
             startup,
             api,
             devices: view.devices.clone(),
+            names: view.names.clone(),
             notes: view.notes().to_vec(),
         }
     }
@@ -85,6 +111,9 @@ impl Snapshot {
         block += &format!("api={}\n", self.api);
         for (name, state) in &self.devices {
             block += &format!("device={}|{}\n", state_text(*state), one_line(name));
+        }
+        for (device, name) in &self.names {
+            block += &format!("name={}\n", device_and_name(device, name));
         }
         for note in &self.notes {
             block += &format!("note={}\n", one_line(note));
@@ -102,6 +131,7 @@ impl Snapshot {
             match name {
                 "startup" => found.startup = Some(value == "true"),
                 "api" => found.api = value == "true",
+                "name" => found.names.extend(split_name(value)),
                 "note" => found.notes.push(value.to_owned()),
                 "device" => {
                     let (state, device) = value.split_once('|').unwrap_or(("", value));

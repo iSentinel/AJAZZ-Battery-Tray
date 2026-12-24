@@ -58,6 +58,8 @@ pub const HEADER: &str = "\
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Names {
     by_device: BTreeMap<String, String>,
+    /// Mouse models told by the mice, shown where there is no own name.
+    models: BTreeMap<String, String>,
     alerts: BTreeMap<String, Thresholds>,
     intervals: BTreeMap<String, u32>,
 }
@@ -156,15 +158,19 @@ impl Names {
     /// Show the mouse model where the user gave no own name. `models`
     /// are the model names by usual device name.
     pub fn add_models(&mut self, models: BTreeMap<String, String>) {
-        for (device, model) in models {
-            self.by_device.entry(device).or_insert(model);
-        }
+        self.models = models;
+    }
+
+    /// The name the user gave this device; empty when there is none.
+    pub fn own(&self, device: &str) -> &str {
+        self.by_device.get(device).map_or("", String::as_str)
     }
 
     /// How a device is shown: `Desk mouse (2.4 GHz dock 3151:5007 #1)`
     /// with an own name or a known mouse model, else the usual name alone.
     pub fn shown(&self, device: &str) -> String {
-        match self.by_device.get(device) {
+        let own = self.by_device.get(device);
+        match own.or_else(|| self.models.get(device)) {
             Some(name) => format!("{name} ({device})"),
             None => device.to_owned(),
         }
@@ -203,20 +209,57 @@ pub fn with_missing_devices(text: &str, devices: &[String]) -> Option<String> {
     Some(next)
 }
 
+/// A typed name in the form the names file can hold: without `|` and
+/// control characters, and not longer than [`MAX_LENGTH`].
+pub fn cleaned(typed: &str) -> String {
+    let allowed = |letter: &char| *letter != '|' && !letter.is_control();
+    let kept: String = typed.trim().chars().filter(allowed).collect();
+    let short: String = kept.trim().chars().take(MAX_LENGTH).collect();
+    short.trim_end().to_owned()
+}
+
+/// The text of the names file with `name` as the own name of `device`;
+/// an empty name means "as usual". The device's own notification levels
+/// and interval, comments and all other lines stay as they are.
+pub fn with_name(text: &str, device: &str, name: &str) -> String {
+    let device_line = [device.to_owned()];
+    let text = with_missing_devices(text, &device_line).unwrap_or_else(|| text.to_owned());
+    let name = cleaned(name);
+    let renamed = |line: &str| match split_line(line) {
+        Some((listed, value)) if listed == device => match value.split_once('|') {
+            Some((_, rest)) => format!("{device}={name} |{rest}\n"),
+            None => format!("{device}={name}\n"),
+        },
+        _ => format!("{line}\n"),
+    };
+    text.lines().map(renamed).collect()
+}
+
+/// Give `device` the own name `name` in the names file at `path`.
+pub fn rename(path: &Path, device: &str, name: &str) -> std::io::Result<()> {
+    change_file(path, |text| Some(with_name(text, device, name)))
+}
+
 /// Make the names file at `path` ready for editing: create it with the
 /// explanation when there is none, and add a line for every device in
 /// `devices` that has none yet.
+pub fn prepare_file(path: &Path, devices: &[String]) -> std::io::Result<()> {
+    change_file(path, |text| with_missing_devices(text, devices))
+}
+
+/// Replace the text of the file at `path` with what `change` makes of
+/// it; `None` leaves the file alone. A missing file counts as empty.
 ///
 /// A file that exists but cannot be read is left alone and reported as
 /// an error, so the user's names are never replaced by an empty file.
 /// The new text takes the place of the old file in one step.
-pub fn prepare_file(path: &Path, devices: &[String]) -> std::io::Result<()> {
+fn change_file(path: &Path, change: impl Fn(&str) -> Option<String>) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
-    let Some(next) = with_missing_devices(&text, devices) else {
+    let Some(next) = change(&text) else {
         return Ok(());
     };
     if let Some(folder) = path.parent() {

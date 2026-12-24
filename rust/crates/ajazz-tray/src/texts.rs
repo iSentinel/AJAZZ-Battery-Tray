@@ -240,6 +240,10 @@ pub enum Text {
     IntervalTitle,
     /// Window heading: which devices to read.
     DevicesTitle,
+    /// Window heading: own names of the devices.
+    NamesTitle,
+    /// Shown in an empty field for a device name.
+    NameHint,
     /// Window heading: general choices.
     GeneralTitle,
     /// Window heading: new versions.
@@ -349,6 +353,8 @@ impl Text {
         Text::PageProgram,
         Text::IntervalTitle,
         Text::DevicesTitle,
+        Text::NamesTitle,
+        Text::NameHint,
         Text::GeneralTitle,
         Text::UpdatesTitle,
         Text::FilesTitle,
@@ -704,9 +710,9 @@ fn file_texts(text: Text) -> Translations {
             "Не вдалося записати історію заряду.",
         ),
         Text::EditNames => (
-            "Edit device names",
-            "Изменить имена устройств",
-            "Змінити імена пристроїв",
+            "Edit names, levels and intervals as a text file",
+            "Имена, уровни и интервалы в текстовом файле",
+            "Імена, рівні та інтервали в текстовому файлі",
         ),
         Text::NamesFailed => (
             "The file with device names could not be written.",
@@ -851,6 +857,12 @@ fn window_texts(text: Text) -> Translations {
             "Як часто опитувати",
         ),
         Text::DevicesTitle => ("Devices", "Устройства", "Пристрої"),
+        Text::NamesTitle => ("Own names", "Свои имена", "Власні імена"),
+        Text::NameHint => (
+            "type a name, then Enter",
+            "введите имя и нажмите Enter",
+            "введіть ім'я та натисніть Enter",
+        ),
         Text::GeneralTitle => ("General", "Общее", "Загальне"),
         Text::UpdatesTitle => ("New versions", "Новые версии", "Нові версії"),
         Text::FilesTitle => (
