@@ -33,14 +33,15 @@ use ajazz_tray::notice::{
 use ajazz_tray::report_file::replace_private;
 use ajazz_tray::request::Request;
 use ajazz_tray::settings::Settings;
+use ajazz_tray::silence::Silence;
 use ajazz_tray::texts::{text, Language, Text};
 use ajazz_tray::updates::{compare, fetch, Outcome};
-use ajazz_tray::view::{build_view, View};
+use ajazz_tray::view::{build_view, silent_view, View};
 use menu::{build_menu, Choice};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tray_icon::menu::MenuEvent;
@@ -212,6 +213,8 @@ struct Shell {
     /// Set after "Exit": the moment the program closes at the latest,
     /// even if the worker has not answered by then.
     closing: Closing,
+    /// Notices when a blocked device keeps the worker from reading.
+    silence: Silence,
     /// The latest battery values for the local API.
     store: Store,
     /// The local API listener while it is turned on. It is never
@@ -233,6 +236,30 @@ impl Shell {
             show(tray, &view, self.settings, self.api.is_some());
         }
         self.shown = Some(view);
+    }
+
+    /// The time between two readings, as chosen in the menu.
+    fn interval(&self) -> Duration {
+        Duration::from_secs(u64::from(self.settings.interval))
+    }
+
+    /// The next moment something must be checked: whether closing took
+    /// too long or, before "Exit", whether the readings have stopped.
+    fn deadline(&self) -> Option<Instant> {
+        let silent = || self.silence.deadline(self.interval());
+        self.closing.deadline().or_else(silent)
+    }
+
+    /// Say so on the icon when no reading ended for a long time.
+    fn check_silence(&mut self) {
+        let interval = self.interval();
+        if self.closing.is_closing() || !self.silence.is_too_long(Instant::now(), interval) {
+            return;
+        }
+        let language = language_of(self.settings);
+        let starting = build_view(&[], Some(text(language, Text::Reading)), language);
+        let last = self.shown.as_ref().unwrap_or(&starting);
+        self.update(silent_view(last, language));
     }
 
     /// Start closing the program. Returns true when it can stop at
@@ -278,9 +305,11 @@ impl Shell {
             // The worker did not answer in time: close anyway, so the
             // program never hangs without its icon.
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                self.check_silence();
                 self.closing.timed_out(Instant::now()) && self.finish(false)
             }
             Event::UserEvent(Message::Update(view)) => {
+                self.silence.end(Instant::now());
                 self.update(view);
                 false
             }
@@ -471,13 +500,14 @@ pub fn run() {
         ask_worker,
         saved: settings,
         closing: Closing::default(),
+        silence: Silence::new(Instant::now()),
         store,
         api: None,
         messages: event_loop.create_proxy(),
         checking: false,
     };
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = match (shell.on_event(event), shell.closing.deadline()) {
+        *control_flow = match (shell.on_event(event), shell.deadline()) {
             (Some(code), _) => ControlFlow::ExitWithCode(code),
             (None, Some(deadline)) => ControlFlow::WaitUntil(deadline),
             (None, None) => ControlFlow::Wait,

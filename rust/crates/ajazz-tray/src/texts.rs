@@ -70,6 +70,8 @@ pub enum Text {
     LastKnown,
     /// A device that gave no value yet.
     NoValueYet,
+    /// Nothing was read for a long time: a device blocks the reading.
+    NoAnswer,
     /// A receiver that was unplugged.
     Unplugged,
     /// Notification: battery fell below `{percent}`.
@@ -206,6 +208,7 @@ impl Text {
         Text::Reading,
         Text::LastKnown,
         Text::NoValueYet,
+        Text::NoAnswer,
         Text::Unplugged,
         Text::LowBattery,
         Text::ReceiverDisconnected,
@@ -298,6 +301,11 @@ fn state_texts(text: Text) -> Translations {
             "останнє відоме {percent}% (спить?)",
         ),
         Text::NoValueYet => ("no value yet", "значения пока нет", "значення поки немає"),
+        Text::NoAnswer => (
+            "no answer. Plug the dock in again or restart this program",
+            "нет ответа. Переподключите док или перезапустите программу",
+            "немає відповіді. Перепідключіть док або перезапустіть програму",
+        ),
         Text::Unplugged => (
             "receiver unplugged",
             "приёмник отключён",
