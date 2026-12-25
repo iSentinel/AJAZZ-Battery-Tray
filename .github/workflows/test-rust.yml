@@ -12,12 +12,14 @@ on:
       - 'rust/**'
       - 'protocol/fixtures/**'
       - 'tools/Measure-TrayResources.ps1'
+      - 'installer/AJAZZBatteryTray.iss'
       - '.github/workflows/test-rust.yml'
   pull_request:
     paths:
       - 'rust/**'
       - 'protocol/fixtures/**'
       - 'tools/Measure-TrayResources.ps1'
+      - 'installer/AJAZZBatteryTray.iss'
       - '.github/workflows/test-rust.yml'
   workflow_dispatch:
   workflow_call:
@@ -150,11 +152,18 @@ jobs:
           }
           $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
             Where-Object name -eq 'ajazz-tray' | Select-Object -ExpandProperty version
-          # The second one is for the test below only.
+          # The second one is for the tests below only.
           foreach ($options in @("/DAppVersion=$version"), @("/DAppVersion=$version", '/DTestGap')) {
             & $iscc /Qp $options installer\ajazz-tray.iss
             if ($LASTEXITCODE -ne 0) { throw 'The setup program was not built' }
           }
+          # The setup of the regular app with a stand-in for its program, to
+          # test both programs in one folder.
+          $regular = (New-Item -ItemType Directory target\regular).FullName
+          Copy-Item target\release\ajazz.exe "$regular\AJAZZBatteryTray.exe"
+          & $iscc /Qp "/DAppSourceDir=$regular" "/O$PWD\target\installer" /Ftest-regular-setup `
+            ..\installer\AJAZZBatteryTray.iss
+          if ($LASTEXITCODE -ne 0) { throw 'The regular setup program was not built' }
       - name: Install and remove the program with the setup program
         if: runner.os == 'Windows'
         shell: pwsh
@@ -162,7 +171,8 @@ jobs:
         timeout-minutes: 10
         run: |
           ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe `
-            -GapSetup target/installer/test-gap-setup.exe
+            -GapSetup target/installer/test-gap-setup.exe `
+            -RegularSetup target/installer/test-regular-setup.exe
       - name: Check the macOS minimum version is 10.13
         if: runner.os == 'macOS'
         run: |

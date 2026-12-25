@@ -1,8 +1,9 @@
 ﻿; Setup program of the experimental Rust tray for Windows x64.
 ;
-; It installs for the current user only and never asks for administrator
-; rights. The regular AJAZZ Battery Tray has another AppId, folder and
-; shortcut, so the two can be installed side by side.
+; It installs into the folder of the regular AJAZZ Battery Tray, which
+; needs administrator rights. The regular app stays: the two have
+; different file names, AppIds and shortcuts, and Inno Setup gives each
+; its own uninstaller (unins000.exe, unins001.exe).
 ;
 ; Build it with Inno Setup 6 after "cargo build -p ajazz-tray --release":
 ;   ISCC.exe /DAppVersion=1.2.3 installer\ajazz-tray.iss
@@ -19,9 +20,15 @@ AppVersion={#AppVersion}
 AppPublisher=iSentinel
 AppPublisherURL=https://github.com/iSentinel/AJAZZ-Battery-Tray
 AppSupportURL=https://github.com/iSentinel/AJAZZ-Battery-Tray/issues
-DefaultDirName={localappdata}\Programs\AJAZZ Battery Tray Rust
+DefaultDirName={autopf}\AJAZZ Battery Tray
+; The folder is expected to be there already.
+DirExistsWarning=no
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
+; The lock file and the start-up entry belong to the user who agrees to
+; the administrator question. With the password of another account the
+; lock is not seen; Windows then still refuses to replace a running file.
+UsedUserAreasWarning=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\target\installer
