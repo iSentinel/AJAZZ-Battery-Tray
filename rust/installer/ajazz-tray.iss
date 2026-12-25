@@ -24,9 +24,8 @@ DefaultDirName={autopf}\AJAZZ Battery Tray
 DirExistsWarning=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
-; The lock file and the start-up entry belong to the user who agrees to
-; the administrator question. With the password of another account the
-; lock is not seen; Windows then still refuses to replace a running file.
+; The lock file and the start-up entry are those of the user who starts
+; setup; see SameAccount for the case that this is not so.
 UsedUserAreasWarning=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -59,9 +58,12 @@ uk.StillRunning=AJAZZ Battery Tray зараз працює. Виберіть «�
 en.Replaces=The regular version of AJAZZ Battery Tray will be removed. Its settings stay.
 ru.Replaces=Обычная версия AJAZZ Battery Tray будет удалена. Её настройки останутся.
 uk.Replaces=Звичайну версію AJAZZ Battery Tray буде видалено. Її налаштування залишаться.
-en.NotRemoved=The regular version of AJAZZ Battery Tray could not be removed. Remove it in the Windows settings under "Apps".
-ru.NotRemoved=Не удалось удалить обычную версию AJAZZ Battery Tray. Удалите её в «Приложениях» Windows.
-uk.NotRemoved=Не вдалося видалити звичайну версію AJAZZ Battery Tray. Видаліть її в «Програмах» Windows.
+en.NotRemoved=The regular version of AJAZZ Battery Tray could not be removed. Both versions are installed now. Do not run them at the same time. Start this setup again, or remove the regular version in the Windows settings under "Apps".
+ru.NotRemoved=Не удалось удалить обычную версию AJAZZ Battery Tray. Сейчас установлены обе версии. Не запускайте их одновременно. Запустите эту установку ещё раз или удалите обычную версию в «Приложениях» Windows.
+uk.NotRemoved=Не вдалося видалити звичайну версію AJAZZ Battery Tray. Зараз встановлено обидві версії. Не запускайте їх одночасно. Запустіть це встановлення ще раз або видаліть звичайну версію в «Програмах» Windows.
+en.OtherAccount=Setup runs with the rights of another Windows account, so it cannot replace the regular version for you. Remove the regular version in the Windows settings under "Apps", then start this setup again.
+ru.OtherAccount=Установка запущена с правами другой учётной записи Windows, поэтому не может заменить обычную версию для вас. Удалите обычную версию в «Приложениях» Windows и запустите эту установку снова.
+uk.OtherAccount=Встановлення запущено з правами іншого облікового запису Windows, тому не може замінити звичайну версію для вас. Видаліть звичайну версію в «Програмах» Windows і запустіть це встановлення знову.
 
 [Files]
 Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -73,24 +75,45 @@ Source: "..\crates\ajazz-core\fonts\OFL.txt"; DestDir: "{app}"; DestName: "LICEN
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Check: RegularGone
 
 [Code]
 const
   { The entry the program makes for "Start with Windows". }
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'AJAZZBatteryTrayRust';
-  { The regular app: its entry under "Apps", its start-up entry, and the
-    name it holds while it runs, so that only one copy runs. }
+  { The regular app: its entry under "Apps" and its start-up entry. }
   RegularKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9829045F-37F0-4AC3-ACBD-1B5E4129A179}_is1';
   RegularRunValue = 'AJAZZBatteryTray';
-  RegularMutex = 'Local\AJAZZBatteryTray_AJ179_APEX';
+  { The exit code when the regular app could not be removed. }
+  NotRemovedCode = 20;
+  { Values for CreateFile, with the meaning Windows gives them. }
+  GenericReadWrite = $C0000000;
+  FileShareDelete = 4;
+  OpenExisting = 3;
+  NoHandle = -1;
 
 var
-  { Whether setup holds the name of the regular app. }
-  RegularHeld: Boolean;
+  { The open program file of the regular app, or NoHandle. }
+  Regular: Integer;
+  { See GetCustomSetupExitCode. }
+  EndCode: Integer;
   { The lock file of the program while setup holds it. }
   Lock: TFileStream;
+
+function CreateFile(Name: String; Access, Share: Cardinal; Security: Integer;
+  Creation, Flags: Cardinal; Template: Integer): Integer;
+external 'CreateFileW@kernel32.dll stdcall';
+
+function CloseHandle(Handle: Integer): Boolean;
+external 'CloseHandle@kernel32.dll stdcall';
+
+{ Called first. }
+function InitializeSetup: Boolean;
+begin
+  Regular := NoHandle;
+  Result := True;
+end;
 
 { The installed program file. }
 function ProgramFile: String;
@@ -136,44 +159,102 @@ begin
   Result := RegKeyExists(HKLM, RegularKey);
 end;
 
-{ Keep the regular app from starting until setup ends. Returns False
+{ For the last page: starting this program next to the regular app would
+  make both ask the same dock. }
+function RegularGone: Boolean;
+begin
+  Result := not RegularInstalled;
+end;
+
+{ The program file of the regular app. }
+function RegularFile: String;
+var
+  Folder: String;
+begin
+  RegQueryStringValue(HKLM, RegularKey, 'InstallLocation', Folder);
+  Result := AddBackslash(Folder) + 'AJAZZBatteryTray.exe';
+end;
+
+{ Open a program file so that nobody can start it, in no session of this
+  computer, but its uninstaller can still delete it. Windows does this in
+  one step and refuses it (NoHandle) while the program runs. }
+function HoldProgram(Name: String): Integer;
+begin
+  Result := CreateFile(Name, GenericReadWrite, FileShareDelete, 0, OpenExisting, 0, 0);
+end;
+
+{ Whether a program file is in use, for example by another user. }
+function InUse(Name: String): Boolean;
+var
+  Handle: Integer;
+begin
+  Result := False;
+  if not FileExists(Name) then
+    Exit;
+  Handle := HoldProgram(Name);
+  Result := Handle = NoHandle;
+  if not Result then
+    CloseHandle(Handle);
+end;
+
+{ Keep the regular app from starting until it is removed. Returns False
   while it runs. }
 function HoldRegularApp: Boolean;
 begin
-  if RegularInstalled and not RegularHeld then
-    if not CheckForMutexes(RegularMutex) then
-    begin
-      CreateMutex(RegularMutex);
-      RegularHeld := True;
-    end;
-  Result := RegularHeld or not RegularInstalled;
+  if (Regular = NoHandle) and RegularInstalled and FileExists(RegularFile) then
+  begin
+    Regular := HoldProgram(RegularFile);
+    Result := Regular <> NoHandle;
+  end
+  else
+    Result := True;
 end;
 
-{ When the regular app started with Windows, start this program instead.
-  Folder is where the regular app was. }
-procedure TakeOverStart(Folder: String);
+{ Let go of the program file of the regular app. }
+procedure ReleaseRegularApp;
+begin
+  if Regular <> NoHandle then
+    CloseHandle(Regular);
+  Regular := NoHandle;
+end;
+
+{ Whether setup has the rights of the user who started it. After the
+  password of another account it sees the settings and the start-up entry
+  of that account. }
+function SameAccount: Boolean;
+var
+  Code: Integer;
+begin
+  Result := ExecAsOriginalUser(ExpandConstant('{cmd}'),
+    '/C if /I "%APPDATA%"=="' + ExpandConstant('{userappdata}') + '" (exit 0) else (exit 1)',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+{ When the regular app (its program file is given) started with Windows,
+  start this program instead. }
+procedure TakeOverStart(OldProgram: String);
 var
   Command: String;
 begin
   if RegQueryStringValue(HKCU, RunKey, RegularRunValue, Command) then
-    if CompareText(Command, '"' + AddBackslash(Folder) + 'AJAZZBatteryTray.exe"') = 0 then
+    if CompareText(Command, '"' + OldProgram + '"') = 0 then
     begin
       RegWriteStringValue(HKCU, RunKey, RunValue, '"' + ProgramFile + '"');
       RegDeleteValue(HKCU, RunKey, RegularRunValue);
     end;
 end;
 
-{ Remove the regular app with its own uninstaller, if it is installed. }
-procedure RemoveRegularApp;
+{ Run the uninstaller of the regular app. Returns whether the app is gone. }
+function RunRegularUninstaller: Boolean;
 var
-  Folder, Remover: String;
+  Remover: String;
   Code, Waited: Integer;
 begin
-  if not RegQueryStringValue(HKLM, RegularKey, 'UninstallString', Remover) then
+  Result := False;
+  RegQueryStringValue(HKLM, RegularKey, 'UninstallString', Remover);
+  if not Exec(RemoveQuotes(Remover), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
+    SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
     Exit;
-  RegQueryStringValue(HKLM, RegularKey, 'InstallLocation', Folder);
-  Exec(RemoveQuotes(Remover), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
-    SW_HIDE, ewWaitUntilTerminated, Code);
   { The uninstaller may go on in a copy of itself: wait up to 30 s. }
   Waited := 0;
   while RegularInstalled and (Waited < 300) do
@@ -181,10 +262,33 @@ begin
     Sleep(100);
     Waited := Waited + 1;
   end;
-  if RegularInstalled then
-    SuppressibleMsgBox(CustomMessage('NotRemoved'), mbError, MB_OK, IDOK)
+  Result := not RegularInstalled;
+end;
+
+{ Remove the regular app, if it is installed. When that fails, it stays
+  as it was, with its start-up entry, and setup ends with NotRemovedCode.
+  Running setup again tries it again. }
+procedure RemoveRegularApp;
+var
+  OldProgram: String;
+begin
+  if not RegularInstalled then
+    Exit;
+  OldProgram := RegularFile;
+  if RunRegularUninstaller then
+    TakeOverStart(OldProgram)
   else
-    TakeOverStart(Folder);
+  begin
+    EndCode := NotRemovedCode;
+    SuppressibleMsgBox(CustomMessage('NotRemoved'), mbError, MB_OK, IDOK);
+  end;
+  ReleaseRegularApp;
+end;
+
+{ The exit code when setup came to its end; 0 means that all went well. }
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := EndCode;
 end;
 
 { The text of the page before the installation. }
@@ -215,9 +319,10 @@ end;
 { Called before files are copied; a text stops the installation. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if HoldRegularApp and TakeLock then
-    Result := ''
-  else
+  Result := '';
+  if RegularInstalled and not SameAccount then
+    Result := CustomMessage('OtherAccount')
+  else if InUse(ProgramFile) or not HoldRegularApp or not TakeLock then
     Result := CustomMessage('StillRunning');
 end;
 
@@ -240,7 +345,7 @@ end;
   is kept until the program is gone. }
 function InitializeUninstall: Boolean;
 begin
-  Result := TakeLock;
+  Result := not InUse(ProgramFile) and TakeLock;
   if not Result then
     SuppressibleMsgBox(CustomMessage('StillRunning'), mbError, MB_OK, IDOK);
 end;

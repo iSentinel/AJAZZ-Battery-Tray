@@ -150,14 +150,53 @@ $regularKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{982904
 Assert ((Invoke-Program $RegularSetup $silent) -eq 0) 'the regular app is installed'
 Set-StartCommand "`"$regular`"" 'AJAZZBatteryTray'
 
-# The regular app holds this name while it runs.
-$running = [Threading.Mutex]::new($true, 'Local\AJAZZBatteryTray_AJ179_APEX')
+# Whether only the regular app is there, and still starts with Windows.
+function Test-Untouched {
+    (Test-Path $regular) -and -not (Test-Path $program) -and
+        (Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`""
+}
+
+# The stand-in runs until it is stopped.
+$running = Start-Process $regular 'watch' -PassThru
 try {
     Assert ((Invoke-Program $Setup $silent) -ne 0) 'a running regular app is not replaced'
-    Assert ((Test-Path $regular) -and -not (Test-Path $program)) 'nothing has changed'
-} finally { $running.Dispose() }
+    Assert (Test-Untouched) 'nothing has changed'
+} finally { $running.Kill(); $running.WaitForExit() }
 
-Assert ((Invoke-Program $Setup $silent) -eq 0) 'the program is installed instead of the regular app'
+# Setup compares the settings folder of the user who started it with its own.
+$appData = $env:APPDATA
+$env:APPDATA = 'C:\Users\somebody else'
+try {
+    Assert ((Invoke-Program $Setup $silent) -ne 0) 'nothing is replaced for another account'
+    Assert (Test-Untouched) 'nothing has changed for another account'
+} finally { $env:APPDATA = $appData }
+
+# Setup waits in the gap: the regular app must not start any more.
+$null = New-Item $gap -ItemType File -Force
+$env:AJAZZ_SETUP_TEST_GAP = $gap
+try {
+    $changing = Start-Process $GapSetup -ArgumentList $silent -PassThru
+    $null = $changing.Handle
+    Assert (Wait-Until { Test-Path "$gap.reached" }) 'the replacement has begun'
+    $refused = $false
+    try { (Start-Process $regular 'watch' -PassThru).Kill() } catch { $refused = $true }
+    Assert $refused 'the regular app cannot start during the replacement'
+    # An uninstaller that fails: the stand-in does not know its options.
+    $uninstaller = Join-Path $folder 'unins000.exe'
+    Move-Item $uninstaller "$uninstaller.kept"
+    Copy-Item (Join-Path $PSScriptRoot '..\target\release\ajazz.exe') $uninstaller
+} finally {
+    Remove-Item $gap, "$gap.reached" -ErrorAction SilentlyContinue
+    $env:AJAZZ_SETUP_TEST_GAP = $null
+}
+Assert ($changing.WaitForExit(60000)) 'the failed replacement ends'
+Assert ($changing.ExitCode -eq 20) 'setup reports that the regular app was not removed'
+Assert ((Test-Path $regular) -and (Test-Path $regularKey)) 'the regular app is still installed'
+Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the regular app still starts with Windows'
+Assert ($null -eq (Get-StartCommand)) 'the program does not start with Windows next to it'
+Move-Item -Force "$uninstaller.kept" $uninstaller
+
+Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the regular app'
 Assert (Test-Path $program) 'the program is in the folder of the regular app'
 Assert (-not (Test-Path $regular)) 'the file of the regular app is gone'
 Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Windows'
