@@ -133,7 +133,7 @@ jobs:
           first start. How to start them and what was tried on real devices
           is in `README-tray.md` and `README.md` inside each archive.
           On Windows `ajazz-rust-setup-windows-x64.exe` installs the tray app
-          into the folder of the supported app and leaves that app in place.
+          in place of the supported app, which it removes; its settings stay.
           Checksums of all files: `ajazz-rust-SHA256SUMS`.
           NOTES
           gh release create "$TAG" release/* --verify-tag \

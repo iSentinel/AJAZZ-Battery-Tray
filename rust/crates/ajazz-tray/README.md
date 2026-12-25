@@ -256,9 +256,16 @@ into `C:\Program Files\AJAZZ Battery Tray`, the folder of the regular app,
 and adds it to the Start menu. Windows asks for administrator rights; agree
 with the account you use the program with.
 
-The regular AJAZZ Battery Tray stays installed: each program has its own
-file and its own line under "Apps". Do not run both at the same time. The
-setup program is not signed, so Windows may warn before it starts.
+**It replaces the regular AJAZZ Battery Tray.** When that app is installed,
+setup says so before it begins, asks you to close it if it runs, and
+removes it after the new files are in place. If the regular app started
+with Windows, this program does so from then on. The settings and history
+of the regular app stay in their folder, but this program does not take
+them over. To go back, remove this program and install the regular app
+again. A portable copy of the regular app is left alone; do not run both
+at the same time.
+
+The setup program is not signed, so Windows may warn before it starts.
 
 Test copies made before 25 December 2026 were installed for one user, in
 another folder. Remove such a copy first, or Windows lists the program

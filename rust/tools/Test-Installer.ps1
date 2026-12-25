@@ -6,8 +6,7 @@
     there, and removes it again. Also checks that nothing is removed or
     replaced while the program runs, and that the start-up entry goes only
     when it belongs to the installed copy. At the end it installs the
-    program next to the regular app, in the folder both use, and checks that
-    removing one leaves the other.
+    regular app and checks that the setup program replaces it.
 
     Needs administrator rights and changes the installed programs and the
     start-up entry of the current user, so use it on a build machine, not on
@@ -99,24 +98,15 @@ function Uninstall {
     Assert (Wait-Until { Test-LockFree }) 'the lock is given back after the removal'
 }
 
-# Remove the program with this AppId, as the Windows settings do, and wait
-# until its file is gone.
-function Uninstall-App([string]$Id, [string]$File) {
-    $key = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$Id}_is1"
-    $command = (Get-ItemProperty $key).UninstallString.Trim('"')
-    $null = Invoke-Program $command $silent
-    Assert (Wait-Until { -not (Test-Path $File) }) "$File is removed"
-}
-
 # The start-up command stored now, or nothing.
-function Get-StartCommand {
-    (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).$runValue
+function Get-StartCommand([string]$Name = $runValue) {
+    (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).$Name
 }
 
 # Store a start-up command.
-function Set-StartCommand([string]$Command) {
+function Set-StartCommand([string]$Command, [string]$Name = $runValue) {
     if (-not (Test-Path $runKey)) { $null = New-Item $runKey }
-    Set-ItemProperty $runKey $runValue $Command
+    Set-ItemProperty $runKey $Name $Command
 }
 
 Assert ((Install) -eq 0) 'the program is installed'
@@ -152,17 +142,30 @@ Assert (Test-Path $program) 'the program is there after the update'
 $null = Test-Gap $remover $silent 'the removal'
 Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed after the gap'
 
-# Both programs in the folder they use without /DIR.
-$shared = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray'
-$rustApp = 'F8E57D16-CCDC-4F96-B239-F428A9A843FC', "$shared\ajazz-tray.exe"
-$regularApp = '9829045F-37F0-4AC3-ACBD-1B5E4129A179', "$shared\AJAZZBatteryTray.exe"
+# The regular app is replaced, in the folder both use without /DIR.
+$folder = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray'
+$program = Join-Path $folder 'ajazz-tray.exe'
+$regular = Join-Path $folder 'AJAZZBatteryTray.exe'
+$regularKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9829045F-37F0-4AC3-ACBD-1B5E4129A179}_is1'
 Assert ((Invoke-Program $RegularSetup $silent) -eq 0) 'the regular app is installed'
-Assert ((Invoke-Program $Setup $silent) -eq 0) 'the program is installed next to it'
-Assert ((Test-Path $rustApp[1]) -and (Test-Path $regularApp[1])) 'both are in the same folder'
-Uninstall-App @rustApp
-Assert (Test-Path $regularApp[1]) 'the regular app stays'
-Assert (Wait-Until { Test-LockFree }) 'the lock is given back'
-Assert ((Invoke-Program $Setup $silent) -eq 0) 'the program is installed next to it again'
-Uninstall-App @regularApp
-Assert (Test-Path $rustApp[1]) 'the program stays when the regular app is removed'
-Uninstall-App @rustApp
+Set-StartCommand "`"$regular`"" 'AJAZZBatteryTray'
+
+# The regular app holds this name while it runs.
+$running = [Threading.Mutex]::new($true, 'Local\AJAZZBatteryTray_AJ179_APEX')
+try {
+    Assert ((Invoke-Program $Setup $silent) -ne 0) 'a running regular app is not replaced'
+    Assert ((Test-Path $regular) -and -not (Test-Path $program)) 'nothing has changed'
+} finally { $running.Dispose() }
+
+Assert ((Invoke-Program $Setup $silent) -eq 0) 'the program is installed instead of the regular app'
+Assert (Test-Path $program) 'the program is in the folder of the regular app'
+Assert (-not (Test-Path $regular)) 'the file of the regular app is gone'
+Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Windows'
+Assert ($null -eq (Get-StartCommand 'AJAZZBatteryTray')) 'the regular app does not start with Windows'
+Assert ((Get-StartCommand) -eq "`"$program`"") 'the program starts with Windows instead'
+
+# Its uninstaller has the next free number.
+$remover = (Get-ChildItem $folder 'unins*.exe').FullName
+Assert (@($remover).Count -eq 1) 'one uninstaller is left'
+$null = Invoke-Program $remover $silent
+Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed from that folder'

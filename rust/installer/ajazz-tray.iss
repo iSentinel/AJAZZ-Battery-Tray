@@ -1,9 +1,8 @@
 ﻿; Setup program of the experimental Rust tray for Windows x64.
 ;
 ; It installs into the folder of the regular AJAZZ Battery Tray, which
-; needs administrator rights. The regular app stays: the two have
-; different file names, AppIds and shortcuts, and Inno Setup gives each
-; its own uninstaller (unins000.exe, unins001.exe).
+; needs administrator rights, and then removes the regular app with that
+; app's own uninstaller. Settings and history of the regular app stay.
 ;
 ; Build it with Inno Setup 6 after "cargo build -p ajazz-tray --release":
 ;   ISCC.exe /DAppVersion=1.2.3 installer\ajazz-tray.iss
@@ -57,6 +56,12 @@ Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 en.StillRunning=AJAZZ Battery Tray is running. Choose "Exit" in the menu of its tray icon, then try again.
 ru.StillRunning=AJAZZ Battery Tray сейчас работает. Выберите «Выход» в меню значка и повторите.
 uk.StillRunning=AJAZZ Battery Tray зараз працює. Виберіть «Вихід» у меню значка та повторіть.
+en.Replaces=The regular version of AJAZZ Battery Tray will be removed. Its settings stay.
+ru.Replaces=Обычная версия AJAZZ Battery Tray будет удалена. Её настройки останутся.
+uk.Replaces=Звичайну версію AJAZZ Battery Tray буде видалено. Її налаштування залишаться.
+en.NotRemoved=The regular version of AJAZZ Battery Tray could not be removed. Remove it in the Windows settings under "Apps".
+ru.NotRemoved=Не удалось удалить обычную версию AJAZZ Battery Tray. Удалите её в «Приложениях» Windows.
+uk.NotRemoved=Не вдалося видалити звичайну версію AJAZZ Battery Tray. Видаліть її в «Програмах» Windows.
 
 [Files]
 Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -75,8 +80,15 @@ const
   { The entry the program makes for "Start with Windows". }
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'AJAZZBatteryTrayRust';
+  { The regular app: its entry under "Apps", its start-up entry, and the
+    name it holds while it runs, so that only one copy runs. }
+  RegularKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9829045F-37F0-4AC3-ACBD-1B5E4129A179}_is1';
+  RegularRunValue = 'AJAZZBatteryTray';
+  RegularMutex = 'Local\AJAZZBatteryTray_AJ179_APEX';
 
 var
+  { Whether setup holds the name of the regular app. }
+  RegularHeld: Boolean;
   { The lock file of the program while setup holds it. }
   Lock: TFileStream;
 
@@ -118,6 +130,72 @@ begin
   Lock := nil;
 end;
 
+{ Whether the regular app is installed. }
+function RegularInstalled: Boolean;
+begin
+  Result := RegKeyExists(HKLM, RegularKey);
+end;
+
+{ Keep the regular app from starting until setup ends. Returns False
+  while it runs. }
+function HoldRegularApp: Boolean;
+begin
+  if RegularInstalled and not RegularHeld then
+    if not CheckForMutexes(RegularMutex) then
+    begin
+      CreateMutex(RegularMutex);
+      RegularHeld := True;
+    end;
+  Result := RegularHeld or not RegularInstalled;
+end;
+
+{ When the regular app started with Windows, start this program instead.
+  Folder is where the regular app was. }
+procedure TakeOverStart(Folder: String);
+var
+  Command: String;
+begin
+  if RegQueryStringValue(HKCU, RunKey, RegularRunValue, Command) then
+    if CompareText(Command, '"' + AddBackslash(Folder) + 'AJAZZBatteryTray.exe"') = 0 then
+    begin
+      RegWriteStringValue(HKCU, RunKey, RunValue, '"' + ProgramFile + '"');
+      RegDeleteValue(HKCU, RunKey, RegularRunValue);
+    end;
+end;
+
+{ Remove the regular app with its own uninstaller, if it is installed. }
+procedure RemoveRegularApp;
+var
+  Folder, Remover: String;
+  Code, Waited: Integer;
+begin
+  if not RegQueryStringValue(HKLM, RegularKey, 'UninstallString', Remover) then
+    Exit;
+  RegQueryStringValue(HKLM, RegularKey, 'InstallLocation', Folder);
+  Exec(RemoveQuotes(Remover), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '',
+    SW_HIDE, ewWaitUntilTerminated, Code);
+  { The uninstaller may go on in a copy of itself: wait up to 30 s. }
+  Waited := 0;
+  while RegularInstalled and (Waited < 300) do
+  begin
+    Sleep(100);
+    Waited := Waited + 1;
+  end;
+  if RegularInstalled then
+    SuppressibleMsgBox(CustomMessage('NotRemoved'), mbError, MB_OK, IDOK)
+  else
+    TakeOverStart(Folder);
+end;
+
+{ The text of the page before the installation. }
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := MemoDirInfo;
+  if RegularInstalled then
+    Result := Result + NewLine + NewLine + CustomMessage('Replaces');
+end;
+
 #ifdef TestGap
 { Only in the setup made for Test-Installer.ps1: wait between taking the
   lock and touching the program, for as long as the test's file exists. }
@@ -137,14 +215,14 @@ end;
 { Called before files are copied; a text stops the installation. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if TakeLock then
+  if HoldRegularApp and TakeLock then
     Result := ''
   else
     Result := CustomMessage('StillRunning');
 end;
 
-{ The lock is kept until every file is in its place, and given back
-  before the last page offers to start the program. }
+{ The regular app goes once every file is in its place. The lock is given
+  back before the last page offers to start the program. }
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
 #ifdef TestGap
@@ -152,7 +230,10 @@ begin
     WaitForTest;
 #endif
   if CurStep = ssPostInstall then
+  begin
+    RemoveRegularApp;
     GiveLockBack;
+  end;
 end;
 
 { Called before anything is removed; False stops the removal. The lock
