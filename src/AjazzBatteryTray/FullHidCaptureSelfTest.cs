@@ -17,7 +17,8 @@ internal static class FullHidCaptureSelfTest
         Func<bool>[] checks =
         {
             AnswerArrivesUnchanged, WorkerNeedsStartFromTray, TimeLimitStopsWorker,
-            ClosingStopsWorker, WorkerEndsWithParent, OnlyOneCopyUsesDevices
+            ClosingStopsWorker, WorkerEndsWithParent, OnlyOneCopyUsesDevices,
+            WorkerStopsWithoutStartSignal
         };
         for (int i = 0; i < checks.Length; i++)
         {
@@ -88,6 +89,21 @@ internal static class FullHidCaptureSelfTest
         if (!worker.WaitForExit(WaitMilliseconds)) return false;
         using AjazzIoLease? lease = AjazzIoLease.TryAcquire();
         return lease is not null;
+    }
+
+    /// <summary>
+    /// The input stays open, but the start signal never comes. The worker must
+    /// end by its own limit, so this check takes about 42 seconds.
+    /// </summary>
+    private static bool WorkerStopsWithoutStartSignal()
+    {
+        using Process worker = FullHidCapture.StartWorker(FullHidCapture.CaptureWorker);
+        try
+        {
+            return worker.WaitForExit(FullHidCapture.WorkerLimitSeconds * 1000 + WaitMilliseconds) &&
+                worker.ExitCode == FullHidCapture.ExitStopped;
+        }
+        finally { FullHidCapture.StopWorker(worker); }
     }
 
     /// <summary>Start a worker that never answers and wait until it holds the device lock.</summary>

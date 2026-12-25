@@ -29,13 +29,16 @@ internal static class FullHidCapture
     internal const string SampleWorker = "--full-hid-sample-worker";
     internal const string HangingWorker = "--full-hid-hanging-worker";
 
+    /// <summary>Limit of the worker itself, in case the tray does not stop it.</summary>
+    internal const int WorkerLimitSeconds = TimeoutSeconds + 2;
+
     /// <summary>First line of the worker: it holds the device lock and begins.</summary>
     internal const string ReadyLine = "ready";
 
     private const byte StartByte = 0x41;
     private const int ExitFailed = 1;
     private const int ExitBusy = 3;
-    private const int ExitStopped = 124;
+    internal const int ExitStopped = 124;
 
     /// <summary>Answer of the test worker; the letters check the text encoding.</summary>
     internal static readonly Result Sample = new("sample", "unverified", "HID — тест, їжак");
@@ -126,7 +129,7 @@ internal static class FullHidCapture
         // A second limit, in case the tray itself no longer reacts. It also
         // covers a start signal that never comes.
         using var ownLimit = new System.Threading.Timer(_ => Environment.Exit(ExitStopped), null,
-            TimeSpan.FromSeconds(TimeoutSeconds + 2), Timeout.InfiniteTimeSpan);
+            TimeSpan.FromSeconds(WorkerLimitSeconds), Timeout.InfiniteTimeSpan);
         using Stream input = Console.OpenStandardInput();
         if (input.ReadByte() != StartByte) return ExitFailed;
         EndWithParent(input);
