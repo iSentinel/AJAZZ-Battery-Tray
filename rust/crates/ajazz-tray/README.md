@@ -260,7 +260,9 @@ setup says so before it begins, asks you to close it if it runs, and
 removes it after the new files are in place. If the regular app started
 with Windows, this program does so from then on. If the
 regular app cannot be removed, setup says so, ends with exit code 20 and
-leaves that app as it was; start setup again to retry. If you gave the
+leaves that app as it was; start setup again to retry. If only the start
+with Windows could not be taken over, setup says so and ends with code 21;
+turn it on in the window then. If you gave the
 password of another Windows account, setup changes nothing and asks you to
 remove the regular app yourself first. The settings and history
 of the regular app stay in their folder, but this program does not take
