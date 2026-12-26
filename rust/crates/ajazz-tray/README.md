@@ -252,10 +252,27 @@ new version" or turned the daily check on.
 
 `ajazz-rust-setup-windows-x64.exe` (an artifact of the same name in the
 "Test experimental Rust core" workflow on GitHub) installs the program
-for the current user, without administrator rights, and adds it to the
-Start menu. The regular AJAZZ Battery Tray stays as it is; do not run
-both at the same time. The setup program is not signed, so Windows may
-warn before it starts.
+into `C:\Program Files\AJAZZ Battery Tray`, the folder of the regular app,
+and adds it to the Start menu. Windows asks for administrator rights.
+
+**It replaces the regular AJAZZ Battery Tray.** When that app is installed,
+setup says so before it begins, asks you to close it if it runs, and
+removes it after the new files are in place. If the regular app started
+with Windows, this program does so from then on. If the
+regular app cannot be removed, setup says so, ends with exit code 20 and
+leaves that app as it was; start setup again to retry. If you gave the
+password of another Windows account, setup changes nothing and asks you to
+remove the regular app yourself first. The settings and history
+of the regular app stay in their folder, but this program does not take
+them over. To go back, remove this program and install the regular app
+again. A portable copy of the regular app is left alone; do not run both
+at the same time.
+
+The setup program is not signed, so Windows may warn before it starts.
+
+Test copies made before 25 December 2026 were installed for one user, in
+another folder. Remove such a copy first, or Windows lists the program
+twice.
 
 A newer version is installed over the old one. Choose "Exit" in the menu
 of the icon first: a running program is not replaced or removed, and it

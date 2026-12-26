@@ -5,22 +5,27 @@
     Installs the program silently into a temporary folder, checks what is
     there, and removes it again. Also checks that nothing is removed or
     replaced while the program runs, and that the start-up entry goes only
-    when it belongs to the installed copy.
+    when it belongs to the installed copy. At the end it installs the
+    regular app and checks that the setup program replaces it.
 
-    Changes the start-up entry of the current user while it runs, so use it
-    on a build machine, not on a computer where the program is installed.
+    Needs administrator rights and changes the installed programs and the
+    start-up entry of the current user, so use it on a build machine, not on
+    a computer where one of the programs is installed.
     The program itself is started in the moment between the check "is it
     running?" and the change of its files. It must refuse to run then.
 .PARAMETER Setup
     The setup program to check.
 .PARAMETER GapSetup
     The same setup built with /DTestGap, which waits in that moment.
+.PARAMETER RegularSetup
+    The setup program of the regular app. The program inside may be any file.
 .EXAMPLE
-    ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe -GapSetup target/installer/test-gap-setup.exe
+    ./tools/Test-Installer.ps1 -Setup target/installer/ajazz-rust-setup-windows-x64.exe -GapSetup target/installer/test-gap-setup.exe -RegularSetup target/installer/test-regular-setup.exe
 #>
 param(
     [Parameter(Mandatory)][string]$Setup,
-    [Parameter(Mandatory)][string]$GapSetup
+    [Parameter(Mandatory)][string]$GapSetup,
+    [Parameter(Mandatory)][string]$RegularSetup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -94,14 +99,14 @@ function Uninstall {
 }
 
 # The start-up command stored now, or nothing.
-function Get-StartCommand {
-    (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).$runValue
+function Get-StartCommand([string]$Name = $runValue) {
+    (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).$Name
 }
 
 # Store a start-up command.
-function Set-StartCommand([string]$Command) {
+function Set-StartCommand([string]$Command, [string]$Name = $runValue) {
     if (-not (Test-Path $runKey)) { $null = New-Item $runKey }
-    Set-ItemProperty $runKey $runValue $Command
+    Set-ItemProperty $runKey $Name $Command
 }
 
 Assert ((Install) -eq 0) 'the program is installed'
@@ -136,3 +141,70 @@ Assert ($code -eq 0) 'the update reports success'
 Assert (Test-Path $program) 'the program is there after the update'
 $null = Test-Gap $remover $silent 'the removal'
 Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed after the gap'
+
+# The regular app is replaced, in the folder both use without /DIR.
+$folder = Join-Path $env:ProgramFiles 'AJAZZ Battery Tray'
+$program = Join-Path $folder 'ajazz-tray.exe'
+$regular = Join-Path $folder 'AJAZZBatteryTray.exe'
+$regularKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{9829045F-37F0-4AC3-ACBD-1B5E4129A179}_is1'
+Assert ((Invoke-Program $RegularSetup $silent) -eq 0) 'the regular app is installed'
+Set-StartCommand "`"$regular`"" 'AJAZZBatteryTray'
+
+# Whether only the regular app is there, and still starts with Windows.
+function Test-Untouched {
+    (Test-Path $regular) -and -not (Test-Path $program) -and
+        (Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`""
+}
+
+# The stand-in runs until it is stopped.
+$running = Start-Process $regular 'watch' -PassThru
+try {
+    Assert ((Invoke-Program $Setup $silent) -ne 0) 'a running regular app is not replaced'
+    Assert (Test-Untouched) 'nothing has changed'
+} finally { $running.Kill(); $running.WaitForExit() }
+
+# Setup compares the settings folder of the user who started it with its own.
+$appData = $env:APPDATA
+$env:APPDATA = 'C:\Users\somebody else'
+try {
+    Assert ((Invoke-Program $Setup $silent) -ne 0) 'nothing is replaced for another account'
+    Assert (Test-Untouched) 'nothing has changed for another account'
+} finally { $env:APPDATA = $appData }
+
+# Setup waits in the gap: the regular app must not start any more.
+$null = New-Item $gap -ItemType File -Force
+$env:AJAZZ_SETUP_TEST_GAP = $gap
+try {
+    $changing = Start-Process $GapSetup -ArgumentList $silent -PassThru
+    $null = $changing.Handle
+    Assert (Wait-Until { Test-Path "$gap.reached" }) 'the replacement has begun'
+    $refused = $false
+    try { (Start-Process $regular 'watch' -PassThru).Kill() } catch { $refused = $true }
+    Assert $refused 'the regular app cannot start during the replacement'
+    # An uninstaller that fails: the stand-in does not know its options.
+    $uninstaller = Join-Path $folder 'unins000.exe'
+    Move-Item $uninstaller "$uninstaller.kept"
+    Copy-Item (Join-Path $PSScriptRoot '..\target\release\ajazz.exe') $uninstaller
+} finally {
+    Remove-Item $gap, "$gap.reached" -ErrorAction SilentlyContinue
+    $env:AJAZZ_SETUP_TEST_GAP = $null
+}
+Assert ($changing.WaitForExit(60000)) 'the failed replacement ends'
+Assert ($changing.ExitCode -eq 20) 'setup reports that the regular app was not removed'
+Assert ((Test-Path $regular) -and (Test-Path $regularKey)) 'the regular app is still installed'
+Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the regular app still starts with Windows'
+Assert ($null -eq (Get-StartCommand)) 'the program does not start with Windows next to it'
+Move-Item -Force "$uninstaller.kept" $uninstaller
+
+Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the regular app'
+Assert (Test-Path $program) 'the program is in the folder of the regular app'
+Assert (-not (Test-Path $regular)) 'the file of the regular app is gone'
+Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Windows'
+Assert ($null -eq (Get-StartCommand 'AJAZZBatteryTray')) 'the regular app does not start with Windows'
+Assert ((Get-StartCommand) -eq "`"$program`"") 'the program starts with Windows instead'
+
+# Its uninstaller has the next free number.
+$remover = (Get-ChildItem $folder 'unins*.exe').FullName
+Assert (@($remover).Count -eq 1) 'one uninstaller is left'
+$null = Invoke-Program $remover $silent
+Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed from that folder'
