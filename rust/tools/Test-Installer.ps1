@@ -218,14 +218,19 @@ Assert ((Invoke-Program $RegularSetup $silent) -eq 0) 'the regular app is instal
 Set-StartCommand "`"$regular`"" 'AJAZZBatteryTray'
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
 $deny = [Security.AccessControl.RegistryAccessRule]::new($user, 'SetValue', 'Deny')
-$rights = Get-Acl $runKey
+# Opened before the change: Set-Acl could not undo it, as it asks for the
+# right that is taken away here.
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(
+    'Software\Microsoft\Windows\CurrentVersion\Run', 'ReadWriteSubTree', 'ChangePermissions, ReadPermissions')
+$rights = $key.GetAccessControl('Access')
 $rights.AddAccessRule($deny)
-Set-Acl $runKey $rights
+$key.SetAccessControl($rights)
 try {
     Assert ((Invoke-Program $Setup $silent) -eq 21) 'setup reports that the program does not start with Windows'
 } finally {
     $rights.RemoveAccessRuleSpecific($deny)
-    Set-Acl $runKey $rights
+    $key.SetAccessControl($rights)
+    $key.Dispose()
 }
 Assert ((Test-Path $program) -and -not (Test-Path $regular)) 'the regular app is replaced all the same'
 Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the old start-up entry is kept'
