@@ -203,8 +203,36 @@ Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Wi
 Assert ($null -eq (Get-StartCommand 'AJAZZBatteryTray')) 'the regular app does not start with Windows'
 Assert ((Get-StartCommand) -eq "`"$program`"") 'the program starts with Windows instead'
 
-# Its uninstaller has the next free number.
-$remover = (Get-ChildItem $folder 'unins*.exe').FullName
-Assert (@($remover).Count -eq 1) 'one uninstaller is left'
-$null = Invoke-Program $remover $silent
-Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed from that folder'
+# Remove the program from that folder. Its uninstaller has the next free number.
+function Remove-Replacement {
+    $remover = (Get-ChildItem $folder 'unins*.exe').FullName
+    Assert (@($remover).Count -eq 1) 'one uninstaller is left'
+    $null = Invoke-Program $remover $silent
+    Assert (Wait-Until { -not (Test-Path $program) }) 'the program is removed from that folder'
+    Assert (Wait-Until { Test-LockFree }) 'the lock is given back'
+}
+Remove-Replacement
+
+# Nobody may change the start-up entries: setup must say so.
+Assert ((Invoke-Program $RegularSetup $silent) -eq 0) 'the regular app is installed again'
+Set-StartCommand "`"$regular`"" 'AJAZZBatteryTray'
+$user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+$deny = [Security.AccessControl.RegistryAccessRule]::new($user, 'SetValue', 'Deny')
+# Opened before the change: Set-Acl could not undo it, as it asks for the
+# right that is taken away here.
+$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey(
+    'Software\Microsoft\Windows\CurrentVersion\Run', 'ReadWriteSubTree', 'ChangePermissions, ReadPermissions')
+$rights = $key.GetAccessControl('Access')
+$rights.AddAccessRule($deny)
+$key.SetAccessControl($rights)
+try {
+    Assert ((Invoke-Program $Setup $silent) -eq 21) 'setup reports that the program does not start with Windows'
+} finally {
+    $rights.RemoveAccessRuleSpecific($deny)
+    $key.SetAccessControl($rights)
+    $key.Dispose()
+}
+Assert ((Test-Path $program) -and -not (Test-Path $regular)) 'the regular app is replaced all the same'
+Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the old start-up entry is kept'
+Remove-ItemProperty $runKey 'AJAZZBatteryTray'
+Remove-Replacement

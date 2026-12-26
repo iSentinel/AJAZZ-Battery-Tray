@@ -61,6 +61,9 @@ uk.Replaces=Звичайну версію AJAZZ Battery Tray буде видал
 en.NotRemoved=The regular version of AJAZZ Battery Tray could not be removed. Both versions are installed now. Do not run them at the same time. Start this setup again, or remove the regular version in the Windows settings under "Apps".
 ru.NotRemoved=Не удалось удалить обычную версию AJAZZ Battery Tray. Сейчас установлены обе версии. Не запускайте их одновременно. Запустите эту установку ещё раз или удалите обычную версию в «Приложениях» Windows.
 uk.NotRemoved=Не вдалося видалити звичайну версію AJAZZ Battery Tray. Зараз встановлено обидві версії. Не запускайте їх одночасно. Запустіть це встановлення ще раз або видаліть звичайну версію в «Програмах» Windows.
+en.NoStart=AJAZZ Battery Tray is installed, but it could not be set to start with Windows. Turn on "Start with Windows" in the window of the program.
+ru.NoStart=Программа AJAZZ Battery Tray установлена, но включить её запуск вместе с Windows не удалось. Включите «Запускать вместе с Windows» в окне программы.
+uk.NoStart=Програму AJAZZ Battery Tray встановлено, але ввімкнути її запуск разом із Windows не вдалося. Увімкніть «Запускати разом із Windows» у вікні програми.
 en.OtherAccount=Setup runs with the rights of another Windows account, so it cannot replace the regular version for you. Remove the regular version in the Windows settings under "Apps", then start this setup again.
 ru.OtherAccount=Установка запущена с правами другой учётной записи Windows, поэтому не может заменить обычную версию для вас. Удалите обычную версию в «Приложениях» Windows и запустите эту установку снова.
 uk.OtherAccount=Встановлення запущено з правами іншого облікового запису Windows, тому не може замінити звичайну версію для вас. Видаліть звичайну версію в «Програмах» Windows і запустіть це встановлення знову.
@@ -87,6 +90,9 @@ const
   RegularRunValue = 'AJAZZBatteryTray';
   { The exit code when the regular app could not be removed. }
   NotRemovedCode = 20;
+  { The exit code when this program does not start with Windows although
+    the regular app did. }
+  NoStartCode = 21;
   { Values for CreateFile, with the meaning Windows gives them. }
   GenericReadWrite = $C0000000;
   FileShareDelete = 4;
@@ -230,18 +236,26 @@ begin
     '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
+{ Tell the user about a problem and remember the exit code for it. The
+  message is not shown when setup runs without questions. }
+procedure Report(Message: String; Code: Integer);
+begin
+  EndCode := Code;
+  SuppressibleMsgBox(CustomMessage(Message), mbError, MB_OK, IDOK);
+end;
+
 { When the regular app (its program file is given) started with Windows,
-  start this program instead. }
+  start this program instead. The old entry goes only after that worked. }
 procedure TakeOverStart(OldProgram: String);
 var
   Command: String;
 begin
   if RegQueryStringValue(HKCU, RunKey, RegularRunValue, Command) then
     if CompareText(Command, '"' + OldProgram + '"') = 0 then
-    begin
-      RegWriteStringValue(HKCU, RunKey, RunValue, '"' + ProgramFile + '"');
-      RegDeleteValue(HKCU, RunKey, RegularRunValue);
-    end;
+      if RegWriteStringValue(HKCU, RunKey, RunValue, '"' + ProgramFile + '"') then
+        RegDeleteValue(HKCU, RunKey, RegularRunValue)
+      else
+        Report('NoStart', NoStartCode);
 end;
 
 { Run the uninstaller of the regular app. Returns whether the app is gone. }
@@ -278,10 +292,7 @@ begin
   if RunRegularUninstaller then
     TakeOverStart(OldProgram)
   else
-  begin
-    EndCode := NotRemovedCode;
-    SuppressibleMsgBox(CustomMessage('NotRemoved'), mbError, MB_OK, IDOK);
-  end;
+    Report('NotRemoved', NotRemovedCode);
   ReleaseRegularApp;
 end;
 
