@@ -7,4 +7,8 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5007", MODE="0660
 KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4026", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 # AULA L99 keyboard 2.4 GHz dongle (USB 05AC:024F): only interface 3,
 # the battery interface (FF60). The typing interfaces stay closed.
-KERNEL=="hidraw*", SUBSYSTEMS=="usb", ATTRS{bInterfaceNumber}=="03", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# The interface number and the USB IDs sit on different parent devices,
+# and one rule can match ATTRS of only one of them, so the first line
+# copies them into variables (usb_id) and the second line checks those.
+KERNEL=="hidraw*", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", IMPORT{builtin}="usb_id"
+KERNEL=="hidraw*", ENV{ID_VENDOR_ID}=="05ac", ENV{ID_MODEL_ID}=="024f", ENV{ID_USB_INTERFACE_NUM}=="03", MODE="0660", GROUP="plugdev", TAG+="uaccess"
