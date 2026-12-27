@@ -5,9 +5,10 @@ Every polling interval the loop:
 1. finds the dock (it may be plugged in or out at any moment);
 2. sets the dock clock when the dock has just appeared, and again
    after each clock interval (5 minutes by default);
-3. reads the mouse battery through the dock and over Bluetooth,
-   writes the results to the log and saves charge changes to the
-   history file (see :mod:`history`);
+3. reads the mouse battery through the dock and over Bluetooth (and,
+   when turned on, the AULA L99 keyboard through its dongle), writes
+   the results to the log and saves charge changes to the history
+   file (see :mod:`history`);
 4. logs a warning for low battery or a lost connection
    (see :mod:`alerts`) and keeps the latest values in a small file
    for desktop widgets (see :func:`history.write_state`);
@@ -23,8 +24,8 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from ajazz_linux import (alerts, bluetooth, dock, dock_charge, hidraw,
-                         history, protocol)
+from ajazz_linux import (alerts, aula_l99, bluetooth, dock, dock_charge,
+                         hidraw, history, protocol)
 
 
 @dataclass
@@ -42,6 +43,9 @@ class DaemonSettings:
         block_charge_display: ``True`` when ``--no-dock-charge`` was
             given; the low charge screen then stays off for the whole
             run, even if the setting is turned on in the window.
+        aula_l99: Set to ``True`` to also read the AULA L99 keyboard
+            through its 2.4 GHz dongle (off by default, because other
+            keyboards share its USB IDs).
     """
 
     poll_interval: float = 60.0
@@ -50,6 +54,7 @@ class DaemonSettings:
     bluetooth_name: str | None = None
     dock_charge: bool = True
     block_charge_display: bool = False
+    aula_l99: bool = False
 
 
 @dataclass
@@ -127,12 +132,23 @@ def _read_docks(settings: DaemonSettings,
     return readings
 
 
+def _read_keyboards() -> list[Reading]:
+    """Read the AULA L99 through every dongle found."""
+    readings = []
+    for device in aula_l99.find_dongles():
+        result = aula_l99.read_battery(device)
+        readings.append(Reading(f"{aula_l99.LABEL} {device.node}",
+                                result.percent, result.reason))
+    return readings
+
+
 def poll_once(settings: DaemonSettings,
               schedule: ClockSchedule) -> list[Reading]:
-    """Collect every battery value once (dock first, then Bluetooth).
+    """Collect every battery value once.
 
-    Used by both the background loop and the tray icon, so the two
-    always behave the same way.
+    Order: docks and mouse cables, then Bluetooth, then the L99
+    keyboard (when turned on). Used by both the background loop and
+    the tray icon, so the two always behave the same way.
     """
     readings = _read_docks(settings, schedule)
     if settings.bluetooth_name is not None:
@@ -140,13 +156,15 @@ def poll_once(settings: DaemonSettings,
             detail = "BlueZ" if item.percent is not None else "not connected"
             readings.append(Reading(f"Bluetooth {item.name}", item.percent,
                                     detail))
+    if settings.aula_l99:
+        readings.extend(_read_keyboards())
     return readings
 
 
 def log_readings(readings: list[Reading]) -> None:
     """Write one log line per reading, or a note when nothing is found."""
     if not readings:
-        logger.info("No dock or Bluetooth device found")
+        logger.info("No dock, Bluetooth or keyboard device found")
     for item in readings:
         if item.percent is None:
             logger.info("{}: battery unknown ({})", item.label, item.detail)

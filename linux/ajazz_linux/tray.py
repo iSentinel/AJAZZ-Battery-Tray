@@ -211,6 +211,7 @@ class TrayApp(QObject):
     def _apply_settings(self, settings: config.Settings) -> None:
         """Use settings changed in the window right away."""
         self._style = settings.icon_style
+        self._settings.aula_l99 = settings.aula_l99
         self._icon.setIcon(make_icon(pick_main(self._readings), self._style))
         if self._settings.block_charge_display:
             return

@@ -2,6 +2,7 @@
 
 use ajazz_hid::aula_l99::{
     check_endpoint, is_battery_endpoint, query_battery, ApprovedReportsOnly, ReportDevice,
+    REPLY_TIMEOUT,
 };
 use ajazz_hid::{DeviceId, HidError, InterfaceInfo};
 use ajazz_protocol::aula_l99::{battery_request, is_approved_request, Rejection};
@@ -16,6 +17,8 @@ struct FakeDongle {
     write_fails: bool,
     /// When set, the system accepts only this many bytes of a report.
     accepts_only: Option<usize>,
+    /// How long each read was allowed to wait.
+    timeouts: Vec<Duration>,
 }
 
 impl ReportDevice for FakeDongle {
@@ -27,7 +30,8 @@ impl ReportDevice for FakeDongle {
         Ok(self.accepts_only.unwrap_or(report.len()))
     }
 
-    fn read_input(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {
+    fn read_input(&mut self, timeout: Duration) -> Result<Option<Vec<u8>>, HidError> {
+        self.timeouts.push(timeout);
         self.reads.pop_front().unwrap_or(Ok(None))
     }
 }
@@ -54,6 +58,18 @@ fn reads_the_battery_and_sends_only_the_approved_query() {
     assert_eq!(query.percent(), Some(87));
     assert_eq!(device.written.len(), 1);
     assert!(is_approved_request(&device.written[0]));
+}
+
+#[test]
+fn waits_long_enough_for_a_slow_keyboard() {
+    // Reply captured on Linux on 2026-12-27: 94%, 0.6-0.9 s after the query.
+    let mut reply = report(&[0x20, 0x01, 0x00, 0x5e]);
+    reply[31] = 0x7f;
+    let mut device = dongle(vec![Ok(Some(reply))]);
+    let query = query_battery(&mut device);
+    assert_eq!(query.percent(), Some(94));
+    assert!(REPLY_TIMEOUT >= Duration::from_millis(1500));
+    assert_eq!(device.timeouts, vec![REPLY_TIMEOUT]);
 }
 
 #[test]

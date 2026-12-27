@@ -161,12 +161,15 @@ class BatteryTab(QWidget):
         return row
 
     def _settings_box(self) -> QGroupBox:
-        """Return the group with the two settings."""
+        """Return the group with the settings."""
         box = QGroupBox()
         form = QFormLayout(box)
         charge = QCheckBox(tr("setting dock charge"))
         charge.setChecked(self._settings.dock_charge)
         charge.toggled.connect(self._set_dock_charge)
+        keyboard = QCheckBox(tr("setting aula l99"))
+        keyboard.setChecked(self._poll.aula_l99)
+        keyboard.toggled.connect(self._set_aula_l99)
         style = QComboBox()
         for name in config.ICON_STYLES:
             style.addItem(tr(f"icon {name}"), name)
@@ -175,12 +178,19 @@ class BatteryTab(QWidget):
         style.currentIndexChanged.connect(
             lambda index: self._set_icon_style(style.itemData(index)))
         form.addRow(charge)
+        form.addRow(keyboard)
         form.addRow(tr("setting icon"), style)
         return box
 
     def _set_dock_charge(self, enabled: bool) -> None:
         """Store the "low charge on the dock" choice."""
         self._settings.dock_charge = enabled
+        self._on_change()
+
+    def _set_aula_l99(self, enabled: bool) -> None:
+        """Store the "also read the AULA L99" choice and use it now."""
+        self._settings.aula_l99 = enabled
+        self._poll.aula_l99 = enabled
         self._on_change()
 
     def _set_icon_style(self, style: str) -> None:

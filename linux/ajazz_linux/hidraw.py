@@ -15,6 +15,7 @@ sent unless :func:`ajazz_linux.protocol.is_approved_request` agrees.
 import fcntl
 import re
 import struct
+from collections.abc import Iterable
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,12 +46,13 @@ _MAX_DESCRIPTOR = 4096  # HID_MAX_DESCRIPTOR_SIZE in the kernel
 
 @dataclass(frozen=True)
 class HidrawDevice:
-    """One ``hidraw`` interface that belongs to the AJAZZ dock.
+    """One ``hidraw`` interface of a supported device.
 
     Attributes:
         node: Device file, for example ``/dev/hidraw3``.
         interface: USB interface number of this ``hidraw`` node.
-        product: USB product ID (a key of ``protocol.PRODUCT_IDS``).
+        product: USB product ID (for AJAZZ, a key of
+            ``protocol.PRODUCT_IDS``).
     """
 
     node: Path
@@ -92,13 +94,49 @@ def _interface_number(device_dir: Path) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _has_vendor_usage(device_dir: Path) -> bool:
-    """Check that the report descriptor declares the vendor usage."""
+def _has_usage(device_dir: Path, usage: bytes) -> bool:
+    """Check that the report descriptor contains the ``usage`` bytes."""
     try:
         descriptor = (device_dir / "report_descriptor").read_bytes()
     except OSError:
         return False
-    return VENDOR_USAGE_BYTES in descriptor
+    return usage in descriptor
+
+
+def find_interfaces(vendor: int, products: Iterable[int], interface: int,
+                    usage: bytes,
+                    sysfs_root: Path = SYSFS_HIDRAW) -> list[HidrawDevice]:
+    """List every ``hidraw`` node of one kind of command interface.
+
+    A node matches when all three agree: the USB vendor and product ID,
+    the USB interface number and the usage bytes in its report
+    descriptor. Only files in ``/sys`` are read; nothing is sent.
+
+    Args:
+        vendor: USB vendor ID, for example ``0x3151``.
+        products: Accepted USB product IDs.
+        interface: USB interface number of the command interface.
+        usage: Bytes the report descriptor must contain.
+        sysfs_root: Folder to scan; tests pass a fake folder here.
+
+    Returns:
+        Matching devices sorted by node name (may be empty).
+    """
+    found = []
+    for entry in sorted(sysfs_root.glob("hidraw*")):
+        device_dir = entry / "device"
+        ids = _read_ids(device_dir)
+        if ids is None or ids[0] != vendor or ids[1] not in products:
+            continue
+        number = _interface_number(device_dir)
+        if number != interface:
+            logger.debug("{}: interface {} skipped", entry.name, number)
+            continue
+        if not _has_usage(device_dir, usage):
+            logger.debug("{}: no vendor usage, skipped", entry.name)
+            continue
+        found.append(HidrawDevice(Path("/dev") / entry.name, number, ids[1]))
+    return found
 
 
 def find_docks(sysfs_root: Path = SYSFS_HIDRAW) -> list[HidrawDevice]:
@@ -110,22 +148,9 @@ def find_docks(sysfs_root: Path = SYSFS_HIDRAW) -> list[HidrawDevice]:
     Returns:
         Matching devices sorted by node name (may be empty).
     """
-    found = []
-    for entry in sorted(sysfs_root.glob("hidraw*")):
-        device_dir = entry / "device"
-        ids = _read_ids(device_dir)
-        if (ids is None or ids[0] != protocol.VENDOR_ID
-                or ids[1] not in protocol.PRODUCT_IDS):
-            continue
-        interface = _interface_number(device_dir)
-        if interface != protocol.INTERFACE_NUMBER:
-            logger.debug("{}: interface {} skipped", entry.name, interface)
-            continue
-        if not _has_vendor_usage(device_dir):
-            logger.debug("{}: no vendor usage, skipped", entry.name)
-            continue
-        found.append(
-            HidrawDevice(Path("/dev") / entry.name, interface, ids[1]))
+    found = find_interfaces(protocol.VENDOR_ID, protocol.PRODUCT_IDS,
+                            protocol.INTERFACE_NUMBER, VENDOR_USAGE_BYTES,
+                            sysfs_root)
     logger.debug("Found {} dock interface(s)", len(found))
     return found
 
@@ -151,21 +176,24 @@ def _descriptor(fd: int) -> bytes:
     return bytes(buffer[4:4 + length])
 
 
-def check_endpoint(fd: int, product: int) -> None:
-    """Make sure the open file is the expected dock or mouse interface.
+def check_endpoint(fd: int, product: int, vendor: int = protocol.VENDOR_ID,
+                   usage: bytes = VENDOR_USAGE_BYTES) -> None:
+    """Make sure the open file is the expected command interface.
 
     The file itself is asked (not ``/sys``), so the answer is about
-    exactly the device that will receive the messages.
+    exactly the device that will receive the messages. By default it
+    checks for the AJAZZ dock or mouse; other devices pass their own
+    ``vendor`` and ``usage``.
 
     Raises:
         PermissionError: If it is another device or another interface.
         OSError: If the device cannot answer (for example unplugged).
     """
     ids = _device_ids(fd)
-    if ids != (protocol.VENDOR_ID, product):
+    if ids != (vendor, product):
         raise PermissionError(
             f"unexpected device {ids[0]:04x}:{ids[1]:04x}, nothing sent")
-    if VENDOR_USAGE_BYTES not in _descriptor(fd):
+    if usage not in _descriptor(fd):
         raise PermissionError("not the command interface, nothing sent")
 
 

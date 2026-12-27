@@ -27,8 +27,10 @@ pub const COMMAND_USAGE_PAGE: u16 = 0xFF60;
 /// Usage of that interface inside the page.
 pub const COMMAND_USAGE: u16 = 0x61;
 
-/// How long to wait for each reply report.
-const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
+/// How long to wait for each reply report. The owner's keyboard answered
+/// 0.6-0.9 s after the query through the dongle on Linux, so a shorter
+/// wait would take a slow answer for a sleeping keyboard.
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 /// How many reports to look at before giving up. The keyboard can send
 /// other reports on the same interface; they are skipped.
 const MAX_REPLIES: usize = 3;
@@ -114,8 +116,8 @@ impl Query {
 
 /// Ask an open dongle interface for the keyboard battery level.
 ///
-/// Sends the one approved query, then reads up to three reports (300 ms
-/// each) and stops at the first valid battery reply. A sleeping keyboard
+/// Sends the one approved query, then reads up to three reports (up to
+/// [`REPLY_TIMEOUT`] each) and stops at the first valid battery reply. A sleeping keyboard
 /// does not answer; the result then has no replies and no error. If the
 /// system accepted only a part of the query, nothing is read at all.
 pub fn query_battery(device: &mut dyn ReportDevice) -> Query {

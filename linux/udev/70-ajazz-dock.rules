@@ -5,3 +5,6 @@
 KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5007", MODE="0660", GROUP="plugdev", TAG+="uaccess"
 # AJ159 APEX connected with a USB cable.
 KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4026", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+# AULA L99 keyboard 2.4 GHz dongle (USB 05AC:024F): only interface 3,
+# the battery interface (FF60). The typing interfaces stay closed.
+KERNEL=="hidraw*", SUBSYSTEMS=="usb", ATTRS{bInterfaceNumber}=="03", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", MODE="0660", GROUP="plugdev", TAG+="uaccess"

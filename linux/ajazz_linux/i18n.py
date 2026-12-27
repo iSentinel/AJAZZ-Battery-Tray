@@ -32,6 +32,8 @@ TEXTS = {
         "chart title": "Charge over the last 7 days",
         "no history": "No history yet",
         "setting dock charge": "Show low charge on the dock screen",
+        "setting aula l99": ("Also read the AULA L99 keyboard "
+                             "(2.4 GHz dongle)"),
         "setting icon": "Tray icon",
         "icon number": "Number",
         "icon battery": "Battery",
@@ -89,6 +91,8 @@ TEXTS = {
         "chart title": "Заряд за последние 7 дней",
         "no history": "Истории пока нет",
         "setting dock charge": "Показывать низкий заряд на экране дока",
+        "setting aula l99": ("Читать и клавиатуру AULA L99 "
+                             "(донгл 2.4 ГГц)"),
         "setting icon": "Значок в трее",
         "icon number": "Число",
         "icon battery": "Батарейка",
@@ -145,6 +149,8 @@ TEXTS = {
         "chart title": "Заряд за останні 7 днів",
         "no history": "Історії поки немає",
         "setting dock charge": "Показувати низький заряд на екрані дока",
+        "setting aula l99": ("Читати й клавіатуру AULA L99 "
+                             "(донгл 2.4 ГГц)"),
         "setting icon": "Значок у треї",
         "icon number": "Число",
         "icon battery": "Батарейка",

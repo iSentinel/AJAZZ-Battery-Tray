@@ -43,12 +43,23 @@ examples:
 
 
 def _add_bluetooth_option(parser: argparse.ArgumentParser) -> None:
-    """Add the shared ``--bluetooth [NAME]`` option to ``parser``."""
+    """Add the shared ``--bluetooth [NAME]`` and ``--aula-l99`` options."""
     parser.add_argument(
         "--bluetooth", metavar="NAME", nargs="?", const="", default=None,
         help="also read Bluetooth batteries; NAME keeps only devices "
              "whose name contains it (all devices if NAME is omitted)",
     )
+    parser.add_argument(
+        "--aula-l99", action="store_true",
+        help="also read the AULA L99 keyboard battery through its "
+             "2.4 GHz dongle (USB 05AC:024F); can also be turned on "
+             "in the application window",
+    )
+
+
+def _wants_l99(args: argparse.Namespace) -> bool:
+    """True when the L99 reading is asked for by option or setting."""
+    return args.aula_l99 or config.load().aula_l99
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -191,6 +202,7 @@ def _loop_settings(args: argparse.Namespace) -> daemon.DaemonSettings:
         bluetooth_name=args.bluetooth,
         dock_charge=config.load().dock_charge and not args.no_dock_charge,
         block_charge_display=args.no_dock_charge,
+        aula_l99=_wants_l99(args),
     )
 
 
@@ -233,14 +245,15 @@ def _reading_text(item: daemon.Reading) -> str:
 def cmd_battery(args: argparse.Namespace) -> int:
     """Print battery levels from the dock and, if asked, Bluetooth."""
     settings = daemon.DaemonSettings(sync_clock=False,
-                                     bluetooth_name=args.bluetooth)
+                                     bluetooth_name=args.bluetooth,
+                                     aula_l99=_wants_l99(args))
     readings = daemon.poll_once(settings, daemon.ClockSchedule(0))
     if args.json:
         print(json.dumps([item.to_dict() for item in readings], indent=2))
     else:
         for item in readings:
             print(_reading_text(item))
-    if not readings and args.bluetooth is None:
+    if not readings and args.bluetooth is None and not settings.aula_l99:
         return _no_dock_message()
     return 0
 
@@ -360,7 +373,8 @@ def cmd_app(args: argparse.Namespace) -> int:
                      "'sudo apt install python3-pyqt6'.", error)
         return 1
     settings = daemon.DaemonSettings(sync_clock=False, dock_charge=False,
-                                     bluetooth_name=args.bluetooth)
+                                     bluetooth_name=args.bluetooth,
+                                     aula_l99=_wants_l99(args))
     return app.run(settings)
 
 
