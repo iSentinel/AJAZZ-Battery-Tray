@@ -13,7 +13,8 @@ through BlueZ (100%). On 2026-12-18 an AJ179 APEX with its dock
 answered the battery and `info` questions (see
 `docs/AJ179_PROTOCOL.md`), on a USB cable too, and its dock clock
 was set correctly. The dock screen, polling rate and DPI writes
-also worked on the AJ179. AULA L99 is not tested yet.
+also worked on the AJ179. On 2026-12-27 the AULA L99 keyboard
+answered the battery question through its 2.4 GHz dongle (94%).
 
 ## What it does
 
@@ -22,6 +23,7 @@ also worked on the AJ179. AULA L99 is not tested yet.
 | Mouse battery | 2.4 GHz dock | Sends `F7` request, reads report `05` |
 | Dock screen clock | USB (dock) | Sends `28` message with local date and time |
 | Mouse battery | Bluetooth | Reads the value Linux (BlueZ) already publishes |
+| AULA L99 keyboard battery (opt-in) | 2.4 GHz dongle `05AC:024F` | Sends the battery question `20 01` on interface 3, reads the answer |
 
 For a single battery query use `ajazz-linux battery`. Both tray and
 daemon enable clock updates and low-charge screen changes by default.
@@ -81,6 +83,7 @@ ajazz-linux list                 # show the dock interfaces found
 ajazz-linux battery              # read battery once through the dock
 ajazz-linux battery --bluetooth  # also show Bluetooth batteries
 ajazz-linux battery --json       # values as JSON for scripts/status bars
+ajazz-linux battery --aula-l99   # also the AULA L99 keyboard (dongle)
 ajazz-linux tray --bluetooth     # tray icon (see below)
 ajazz-linux app                  # application window (see below)
 ajazz-linux sync-time            # set the dock clock to local time
@@ -90,6 +93,15 @@ ajazz-linux -v battery           # same, with detailed messages
 
 `--bluetooth NAME` keeps only Bluetooth devices whose name contains
 `NAME`, for example `--bluetooth AJ159`.
+
+`--aula-l99` (for `battery`, `tray`, `daemon` and `app`) also reads
+the AULA L99 keyboard through its 2.4 GHz dongle. It is off by
+default because other keyboards use the same USB IDs (`05AC:024F`);
+it can also be turned on in the application window. Only the battery
+question is sent, and only to the dongle's interface 3. The keyboard
+answers only while it is in 2.4 GHz mode and awake; on the cable or
+Bluetooth it shows "no answer". The udev rule gives access to that
+one interface, so typing stays private.
 
 `info` only asks questions (identity, firmware version, mouse
 options, DPI table), in the same form as the official AJAZZ web
@@ -204,8 +216,8 @@ ajazz-linux app --bluetooth AJ159     # or "Open application" in the tray
 - **Battery**: every value with a guess of the time left (from the
   speed the charge dropped since the last charging), a chart of the
   last 7 days, "Refresh now", "Sync dock clock now" and the settings
-  (low charge on the dock screen, tray icon look). Settings are kept
-  in `~/.config/ajazz-linux/settings.json`.
+  (low charge on the dock screen, AULA L99 keyboard, tray icon look).
+  Settings are kept in `~/.config/ajazz-linux/settings.json`.
 - **Dock screen**: text in any color (kept or shown for some seconds),
   a picture file, the computer load once or every minute, a pomodoro
   timer (minutes left, then "DONE") and "Back to date and time".

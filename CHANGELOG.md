@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — Linux: AULA L99 keyboard battery
+- **AULA L99** battery through its 2.4 GHz dongle (`05AC:024F`,
+  interface 3) in `ajazz-linux battery`, the tray, the daemon and the
+  window. Off by default: turn it on with `--aula-l99` or in the window.
+  Only the battery question is sent. Checked on the owner's keyboard
+  on 2026-12-27 (94%).
+- The udev rule gives access to that one dongle interface only.
+- The keyboard answers 0.6-0.9 s after the question, so the Linux and
+  Rust readers now wait up to 2 s for each answer (was 0.3 s in Rust,
+  which stopped at the first silence).
+
 ## Unreleased — Windows app: time limit for the full report
 - **Full APEX comparison report** can no longer block the program when the
   device never answers. The reading runs in a second copy of the program,

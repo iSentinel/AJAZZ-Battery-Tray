@@ -8,7 +8,10 @@ Settings:
 * ``dock_charge`` - show a low charge on the dock screen (default on;
   the ``--no-dock-charge`` option turns it off for one run);
 * ``icon_style`` - tray icon look: ``"number"`` (colored badge with the
-  percent) or ``"battery"`` (battery outline filled to the charge).
+  percent) or ``"battery"`` (battery outline filled to the charge);
+* ``aula_l99`` - also read the AULA L99 keyboard through its 2.4 GHz
+  dongle (default off; the ``--aula-l99`` option turns it on for one
+  run).
 """
 
 import json
@@ -27,6 +30,7 @@ class Settings:
 
     dock_charge: bool = True
     icon_style: str = "number"
+    aula_l99: bool = False
 
 
 def default_path() -> Path:
