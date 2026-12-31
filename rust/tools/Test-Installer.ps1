@@ -39,6 +39,7 @@ $folder = Join-Path ([IO.Path]::GetTempPath()) "ajazz setup $PID"
 $program = Join-Path $folder 'ajazz-tray.exe'
 $remover = Join-Path $folder 'unins000.exe'
 $lock = Join-Path $env:APPDATA 'ajazz-tray\running.lock'
+$request = Join-Path (Split-Path $lock) 'close.request'
 $gap = "$folder.gap"
 $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 
@@ -56,6 +57,22 @@ function Invoke-Program([string]$File, [string[]]$Arguments) {
 # Install into the temporary folder and return the exit code.
 $installOptions = $silent + "/DIR=`"$folder`""
 function Install { Invoke-Program $Setup $installOptions }
+
+# Do something while setup sees another account than the signed-in one, as
+# after the password of another account. Setup compares both names; here
+# only the domain it finds for itself is changed.
+function Invoke-AsOther([scriptblock]$Action) {
+    $domain = $env:USERDOMAIN
+    $env:USERDOMAIN = 'another-computer'
+    try { & $Action } finally { $env:USERDOMAIN = $domain }
+}
+
+# Start the remover and wait until it gave up. It goes on in a copy of itself.
+function Invoke-RefusedRemoval {
+    $null = Invoke-Program $remover $silent
+    Start-Sleep 3
+    Assert (Wait-Until { -not (Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%/SECONDPHASE%'") }) 'the remover ends'
+}
 
 # Wait until a check gives true, at most 60 seconds. Returns its answer.
 function Wait-Until([scriptblock]$Check) {
@@ -138,9 +155,30 @@ $null = $running.Handle
 # moment, and a program that starts just then ends as a second copy.
 Start-Sleep 5
 Assert (-not $running.HasExited -and -not (Test-LockFree)) 'the program runs'
+Invoke-AsOther {
+    Assert ((Install) -ne 0) 'a running program is not replaced for another account'
+    Invoke-RefusedRemoval
+    Assert (Test-Path $remover) 'a running program is not removed for another account'
+}
+Assert (-not $running.HasExited -and -not (Test-Path $request)) 'the program of the other account still runs'
 Assert ((Install) -eq 0) 'a running program is replaced'
 Assert ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) 'the program closed by itself before'
-Assert (-not (Test-Path (Join-Path (Split-Path $lock) 'close.request'))) 'no request to close is left'
+Assert (-not (Test-Path $request)) 'no request to close is left'
+
+Invoke-AsOther { Assert ((Install) -eq 0) 'a program that does not run is replaced for any account' }
+
+# A program that is just starting removes a request as an old one, so setup
+# must ask again. Here the test holds the lock and removes the request.
+$running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+$changing = Start-Process $Setup -ArgumentList $installOptions -PassThru
+$null = $changing.Handle
+try {
+    foreach ($time in 'once', 'again') {
+        Assert (Wait-Until { Test-Path $request }) "the program is asked $time"
+        Remove-Item $request
+    }
+} finally { $running.Dispose() }
+Assert ($changing.WaitForExit(60000) -and $changing.ExitCode -eq 0) 'setup goes on after the program closed'
 
 # Start a stand-in that runs until it is ended, under the given name.
 $standIn = Join-Path $PSScriptRoot '..\target\release\ajazz.exe'
@@ -169,10 +207,7 @@ Assert ($running.WaitForExit(1000) -and $running.ExitCode -ne 0) 'the program wa
 $running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
 try {
     Assert ((Install) -ne 0) 'a program that cannot be closed is not replaced'
-    $null = Invoke-Program $remover $silent
-    Start-Sleep 3
-    # The remover goes on in a copy of itself, which gives up in the end.
-    Assert (Wait-Until { -not (Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%/SECONDPHASE%'") }) 'the remover ends'
+    Invoke-RefusedRemoval
     Assert (Test-Path $remover) 'a program that cannot be closed is not removed'
 } finally { $running.Dispose() }
 
@@ -209,13 +244,8 @@ function Test-Untouched {
         (Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`""
 }
 
-# Setup compares the settings folder of the user who started it with its own.
-$appData = $env:APPDATA
-$env:APPDATA = 'C:\Users\somebody else'
-try {
-    Assert ((Invoke-Program $Setup $silent) -ne 0) 'nothing is replaced for another account'
-    Assert (Test-Untouched) 'nothing has changed for another account'
-} finally { $env:APPDATA = $appData }
+Invoke-AsOther { Assert ((Invoke-Program $Setup $silent) -ne 0) 'nothing is replaced for another account' }
+Assert (Test-Untouched) 'nothing has changed for another account'
 
 # Setup waits in the gap: the regular app must not start any more.
 $null = New-Item $gap -ItemType File -Force

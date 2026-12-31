@@ -291,7 +291,9 @@ version shows the charge on the dock screen, choose "Exit" in its menu
 yourself first. The program cannot start while setup is working. Only the
 installed copy of this user is ended. A copy started from another folder is
 asked too, but never ended by force, and one of another user is left alone;
-setup then says that the program still runs and changes nothing. The
+setup then says that the program still runs and changes nothing. The same
+happens when you give the password of another Windows account while the
+program runs: setup closes nothing then, neither for you nor for them. The
 program is removed in the Windows settings under "Apps"; its start-up
 entry goes with it, your settings, names and history stay.
 
