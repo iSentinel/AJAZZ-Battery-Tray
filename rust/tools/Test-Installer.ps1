@@ -3,8 +3,9 @@
     Checks the setup program of the Rust tray by using it.
 .DESCRIPTION
     Installs the program silently into a temporary folder, checks what is
-    there, and removes it again. Also checks that nothing is removed or
-    replaced while the program runs, and that the start-up entry goes only
+    there, and removes it again. Also checks that a running program is
+    closed first, that nothing is removed or replaced when that is not
+    possible, and that the start-up entry goes only
     when it belongs to the installed copy. At the end it installs the
     regular app and checks that the setup program replaces it.
 
@@ -130,13 +131,25 @@ foreach ($name in 'ajazz-tray.exe', 'README-tray.md', 'LICENSE', 'LICENSE-Inter-
 }
 Assert ((Install) -eq 0) 'it can be installed again over itself'
 
-# The running program holds its lock file open like this.
+# The running program is asked to close. It ends with 0 then; a program
+# that Windows had to end would give 1.
+$running = Start-Process $program -PassThru
+$null = $running.Handle
+Assert (Wait-Until { -not (Test-LockFree) }) 'the program runs'
+Start-Sleep 3
+Assert ((Install) -eq 0) 'a running program is replaced'
+Assert ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) 'the program closed by itself before'
+Assert (-not (Test-Path (Join-Path (Split-Path $lock) 'close.request'))) 'no request to close is left'
+
+# A copy that setup cannot close holds the lock file open like this.
 $running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
 try {
-    Assert ((Install) -ne 0) 'a running program is not replaced'
+    Assert ((Install) -ne 0) 'a program that cannot be closed is not replaced'
     $null = Invoke-Program $remover $silent
     Start-Sleep 3
-    Assert (Test-Path $remover) 'a running program is not removed'
+    # The remover goes on in a copy of itself, which gives up in the end.
+    Assert (Wait-Until { -not (Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%/SECONDPHASE%'") }) 'the remover ends'
+    Assert (Test-Path $remover) 'a program that cannot be closed is not removed'
 } finally { $running.Dispose() }
 
 Set-StartCommand '"C:\other\ajazz-tray.exe"'
@@ -172,13 +185,6 @@ function Test-Untouched {
         (Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`""
 }
 
-# The stand-in runs until it is stopped.
-$running = Start-Process $regular 'watch' -PassThru
-try {
-    Assert ((Invoke-Program $Setup $silent) -ne 0) 'a running regular app is not replaced'
-    Assert (Test-Untouched) 'nothing has changed'
-} finally { $running.Kill(); $running.WaitForExit() }
-
 # Setup compares the settings folder of the user who started it with its own.
 $appData = $env:APPDATA
 $env:APPDATA = 'C:\Users\somebody else'
@@ -212,7 +218,13 @@ Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the regular a
 Assert ($null -eq (Get-StartCommand)) 'the program does not start with Windows next to it'
 Move-Item -Force "$uninstaller.kept" $uninstaller
 
-Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the regular app'
+# The stand-in runs until it is ended.
+$running = Start-Process $regular 'watch' -PassThru
+$null = $running.Handle
+Start-Sleep 1
+Assert (-not $running.HasExited) 'the regular app runs'
+Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the running regular app'
+Assert $running.HasExited 'the regular app was closed'
 Assert (Test-Path $program) 'the program is in the folder of the regular app'
 Assert (-not (Test-Path $regular)) 'the file of the regular app is gone'
 Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Windows'

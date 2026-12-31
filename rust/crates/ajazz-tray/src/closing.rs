@@ -2,7 +2,18 @@
 //! limited time for the worker to give the dock screens their clock
 //! back, and then closes whatever happened.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
+
+/// Name of the file, next to the settings, with which the Windows setup
+/// program (`installer/ajazz-tray.iss`) asks the program to close.
+pub const REQUEST_FILE: &str = "close.request";
+
+/// Whether the file at `path` asks the program to close. The file is
+/// removed, so each request counts once.
+pub fn is_requested(path: &Path) -> bool {
+    std::fs::remove_file(path).is_ok()
+}
 
 /// How long the program waits after "Exit" at most.
 pub const CLOSING_TIME: Duration = Duration::from_secs(15);

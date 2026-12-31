@@ -45,8 +45,8 @@ UninstallDisplayName={#AppName}
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
-; A running copy must be closed with "Exit", which gives the dock its
-; clock back. So setup asks for that instead of closing the program.
+; Setup closes the program in its own way, see CloseProgram: that gives
+; the dock its clock back.
 CloseApplications=no
 
 [Languages]
@@ -55,9 +55,12 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 
 [CustomMessages]
-en.StillRunning=AJAZZ Battery Tray is running. Choose "Exit" in the menu of its tray icon, then try again.
-ru.StillRunning=AJAZZ Battery Tray сейчас работает. Выберите «Выход» в меню значка и повторите.
-uk.StillRunning=AJAZZ Battery Tray зараз працює. Виберіть «Вихід» у меню значка та повторіть.
+en.StillRunning=AJAZZ Battery Tray is running and could not be closed. Choose "Exit" in the menu of its tray icon, then try again.
+ru.StillRunning=AJAZZ Battery Tray работает, и закрыть программу не удалось. Выберите «Выход» в меню значка и повторите.
+uk.StillRunning=AJAZZ Battery Tray працює, і закрити програму не вдалося. Виберіть «Вихід» у меню значка та повторіть.
+en.Closes=If AJAZZ Battery Tray is running, setup closes it.
+ru.Closes=Если AJAZZ Battery Tray сейчас работает, установщик закроет программу.
+uk.Closes=Якщо AJAZZ Battery Tray зараз працює, установник закриє програму.
 en.Replaces=The regular version of AJAZZ Battery Tray will be removed. Its settings stay.
 ru.Replaces=Обычная версия AJAZZ Battery Tray будет удалена. Её настройки останутся.
 uk.Replaces=Звичайну версію AJAZZ Battery Tray буде видалено. Її налаштування залишаться.
@@ -92,7 +95,13 @@ const
   { The entry the program makes for "Start with Windows". }
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'AJAZZBatteryTrayRust';
-  { The regular app: its entry under "Apps" and its start-up entry. }
+  { Seconds the program gets to close by itself (it needs 15 at most, see
+    closing.rs), and seconds until Windows has ended a program. }
+  CloseSeconds = 20;
+  EndSeconds = 5;
+  { The regular app: its program, its entry under "Apps" and its start-up
+    entry. }
+  RegularExe = 'AJAZZBatteryTray.exe';
   RegularKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9829045F-37F0-4AC3-ACBD-1B5E4129A179}_is1';
   RegularRunValue = 'AJAZZBatteryTray';
   { The exit code when the regular app could not be removed. }
@@ -185,7 +194,7 @@ var
   Folder: String;
 begin
   RegQueryStringValue(HKLM, RegularKey, 'InstallLocation', Folder);
-  Result := AddBackslash(Folder) + 'AJAZZBatteryTray.exe';
+  Result := AddBackslash(Folder) + RegularExe;
 end;
 
 { Open a program file so that nobody can start it, in no session of this
@@ -229,6 +238,72 @@ begin
   if Regular <> NoHandle then
     CloseHandle(Regular);
   Regular := NoHandle;
+end;
+
+{ Try up to the given number of seconds to get hold of this program.
+  Returns False when it still runs then. }
+function WaitForProgram(Seconds: Integer): Boolean;
+var
+  Left: Integer;
+begin
+  Left := Seconds * 4;
+  Result := not InUse(ProgramFile) and TakeLock;
+  while not Result and (Left > 0) do
+  begin
+    Sleep(250);
+    Left := Left - 1;
+    Result := not InUse(ProgramFile) and TakeLock;
+  end;
+end;
+
+{ End every copy of a program that runs for this user, without asking it. }
+procedure EndProgram(Name: String);
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'),
+    '/F /IM "' + Name + '" /FI "USERNAME eq ' + GetUserNameString + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ Close this program and keep it from starting. It is asked first, with a
+  file it looks for, so it can give the dock its clock back. Versions that
+  do not know the file, and a copy that hangs, are ended. Returns False
+  when the program still runs, for example for another user. }
+function CloseProgram: Boolean;
+var
+  Request: String;
+begin
+  Result := WaitForProgram(0);
+  if Result then
+    Exit;
+  Request := ExpandConstant('{userappdata}\ajazz-tray\close.request');
+  SaveStringToFile(Request, '', False);
+  Result := WaitForProgram(CloseSeconds);
+  DeleteFile(Request);
+  if Result then
+    Exit;
+  EndProgram('{#AppExe}');
+  Result := WaitForProgram(EndSeconds);
+end;
+
+{ End the regular app and keep it from starting. It leaves nothing on the
+  dock, so it needs no time to tidy up. Returns False when it still runs. }
+function CloseRegularApp: Boolean;
+var
+  Left: Integer;
+begin
+  Result := HoldRegularApp;
+  if Result then
+    Exit;
+  EndProgram(RegularExe);
+  Left := EndSeconds * 4;
+  while not Result and (Left > 0) do
+  begin
+    Sleep(250);
+    Left := Left - 1;
+    Result := HoldRegularApp;
+  end;
 end;
 
 { Whether setup has the rights of the user who started it. After the
@@ -313,9 +388,9 @@ end;
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
   MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 begin
-  Result := MemoDirInfo;
+  Result := MemoDirInfo + NewLine + NewLine + CustomMessage('Closes');
   if RegularInstalled then
-    Result := Result + NewLine + NewLine + CustomMessage('Replaces');
+    Result := Result + NewLine + CustomMessage('Replaces');
 end;
 
 #ifdef TestGap
@@ -340,7 +415,7 @@ begin
   Result := '';
   if RegularInstalled and not SameAccount then
     Result := CustomMessage('OtherAccount')
-  else if InUse(ProgramFile) or not HoldRegularApp or not TakeLock then
+  else if not CloseProgram or not CloseRegularApp then
     Result := CustomMessage('StillRunning');
 end;
 
@@ -363,7 +438,7 @@ end;
   is kept until the program is gone. }
 function InitializeUninstall: Boolean;
 begin
-  Result := not InUse(ProgramFile) and TakeLock;
+  Result := CloseProgram;
   if not Result then
     SuppressibleMsgBox(CustomMessage('StillRunning'), mbError, MB_OK, IDOK);
 end;
