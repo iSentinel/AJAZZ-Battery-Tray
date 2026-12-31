@@ -141,6 +141,29 @@ Assert ((Install) -eq 0) 'a running program is replaced'
 Assert ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) 'the program closed by itself before'
 Assert (-not (Test-Path (Join-Path (Split-Path $lock) 'close.request'))) 'no request to close is left'
 
+# Start a stand-in that runs until it is ended, under the given name.
+$standIn = Join-Path $PSScriptRoot '..\target\release\ajazz.exe'
+function Start-StandIn([string]$File, [switch]$Installed) {
+    if (-not $Installed) {
+        $null = New-Item -ItemType Directory -Force (Split-Path $File)
+        Copy-Item $standIn $File
+    }
+    $started = Start-Process $File 'watch' -PassThru
+    $null = $started.Handle
+    Start-Sleep 1
+    if ($started.HasExited) { throw "$File ended by itself" }
+    $started
+}
+
+# Programs of the same names in another folder must survive everything.
+$elsewhere = "$folder elsewhere"
+$others = 'ajazz-tray.exe', 'AJAZZBatteryTray.exe' | ForEach-Object { Start-StandIn (Join-Path $elsewhere $_) }
+
+# A program that does not know the request is ended.
+$running = Start-StandIn $program
+Assert ((Install) -eq 0) 'a program that does not answer is replaced'
+Assert ($running.WaitForExit(1000) -and $running.ExitCode -ne 0) 'the program was ended'
+
 # A copy that setup cannot close holds the lock file open like this.
 $running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
 try {
@@ -218,13 +241,15 @@ Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the regular a
 Assert ($null -eq (Get-StartCommand)) 'the program does not start with Windows next to it'
 Move-Item -Force "$uninstaller.kept" $uninstaller
 
-# The stand-in runs until it is ended.
-$running = Start-Process $regular 'watch' -PassThru
-$null = $running.Handle
-Start-Sleep 1
-Assert (-not $running.HasExited) 'the regular app runs'
+$running = Start-StandIn $regular -Installed
 Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the running regular app'
-Assert $running.HasExited 'the regular app was closed'
+Assert ($running.WaitForExit(1000)) 'the regular app was closed'
+foreach ($other in $others) {
+    Assert (-not $other.HasExited) 'a program of the same name in another folder still runs'
+    $other.Kill()
+    $other.WaitForExit()
+}
+Remove-Item -Recurse $elsewhere
 Assert (Test-Path $program) 'the program is in the folder of the regular app'
 Assert (-not (Test-Path $regular)) 'the file of the regular app is gone'
 Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Windows'

@@ -287,8 +287,10 @@ closed first: setup asks it to close, so the dock gets its clock back, and
 ends it when it did not do so after 20 seconds. The versions before
 31 December 2026 do not know this request and are always ended; when such a
 version shows the charge on the dock screen, choose "Exit" in its menu
-yourself first. The program cannot start while setup is working. A copy
-that runs for another user of the computer is not closed. The
+yourself first. The program cannot start while setup is working. Only the
+installed copy of this user is ended. A copy started from another folder is
+asked too, but never ended by force, and one of another user is left alone;
+setup then says that the program still runs and changes nothing. The
 program is removed in the Windows settings under "Apps"; its start-up
 entry goes with it, your settings, names and history stay.
 
