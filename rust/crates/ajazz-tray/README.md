@@ -263,8 +263,7 @@ into `C:\Program Files\AJAZZ Battery Tray`, the folder of the regular app,
 and adds it to the Start menu. Windows asks for administrator rights.
 
 **It replaces the regular AJAZZ Battery Tray.** When that app is installed,
-setup says so before it begins, asks you to close it if it runs, and
-removes it after the new files are in place. If the regular app started
+setup says so before it begins, closes it if it runs, and removes it after the new files are in place. If the regular app started
 with Windows, this program does so from then on. If the
 regular app cannot be removed, setup says so, ends with exit code 20 and
 leaves that app as it was; start setup again to retry. If only the start
@@ -284,9 +283,17 @@ Test copies made before 25 December 2026 were installed for one user, in
 another folder. Remove such a copy first, or Windows lists the program
 twice.
 
-A newer version is installed over the old one. Choose "Exit" in the menu
-of the icon first: a running program is not replaced or removed, and it
-cannot start while that is going on. The
+A newer version is installed over the old one. A running program is
+closed first: setup asks it to close, so the dock gets its clock back, and
+ends it when it did not do so after 20 seconds. The versions before
+31 December 2026 do not know this request and are always ended; when such a
+version shows the charge on the dock screen, choose "Exit" in its menu
+yourself first. The program cannot start while setup is working. Only the
+installed copy of this user is ended. A copy started from another folder is
+asked too, but never ended by force, and one of another user is left alone;
+setup then says that the program still runs and changes nothing. The same
+happens when you give the password of another Windows account while the
+program runs: setup closes nothing then, neither for you nor for them. The
 program is removed in the Windows settings under "Apps"; its start-up
 entry goes with it, your settings, names and history stay.
 

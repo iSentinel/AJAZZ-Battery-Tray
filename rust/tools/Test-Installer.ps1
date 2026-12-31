@@ -3,8 +3,9 @@
     Checks the setup program of the Rust tray by using it.
 .DESCRIPTION
     Installs the program silently into a temporary folder, checks what is
-    there, and removes it again. Also checks that nothing is removed or
-    replaced while the program runs, and that the start-up entry goes only
+    there, and removes it again. Also checks that a running program is
+    closed first, that nothing is removed or replaced when that is not
+    possible, and that the start-up entry goes only
     when it belongs to the installed copy. At the end it installs the
     regular app and checks that the setup program replaces it.
 
@@ -38,6 +39,7 @@ $folder = Join-Path ([IO.Path]::GetTempPath()) "ajazz setup $PID"
 $program = Join-Path $folder 'ajazz-tray.exe'
 $remover = Join-Path $folder 'unins000.exe'
 $lock = Join-Path $env:APPDATA 'ajazz-tray\running.lock'
+$request = Join-Path (Split-Path $lock) 'close.request'
 $gap = "$folder.gap"
 $silent = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 
@@ -55,6 +57,22 @@ function Invoke-Program([string]$File, [string[]]$Arguments) {
 # Install into the temporary folder and return the exit code.
 $installOptions = $silent + "/DIR=`"$folder`""
 function Install { Invoke-Program $Setup $installOptions }
+
+# Do something while setup sees another account than the signed-in one, as
+# after the password of another account. Setup compares both names; here
+# only the domain it finds for itself is changed.
+function Invoke-AsOther([scriptblock]$Action) {
+    $domain = $env:USERDOMAIN
+    $env:USERDOMAIN = 'another-computer'
+    try { & $Action } finally { $env:USERDOMAIN = $domain }
+}
+
+# Start the remover and wait until it gave up. It goes on in a copy of itself.
+function Invoke-RefusedRemoval {
+    $null = Invoke-Program $remover $silent
+    Start-Sleep 3
+    Assert (Wait-Until { -not (Get-CimInstance Win32_Process -Filter "CommandLine LIKE '%/SECONDPHASE%'") }) 'the remover ends'
+}
 
 # Wait until a check gives true, at most 60 seconds. Returns its answer.
 function Wait-Until([scriptblock]$Check) {
@@ -129,13 +147,68 @@ foreach ($name in 'ajazz-tray.exe', 'README-tray.md', 'LICENSE', 'LICENSE-Inter-
 }
 Assert ((Install) -eq 0) 'it can be installed again over itself'
 
-# The running program holds its lock file open like this.
+# The running program is asked to close. It ends with 0 then; a program
+# that Windows had to end would give 1.
+$running = Start-Process $program -PassThru
+$null = $running.Handle
+# Look at the lock only once the program has it: a look takes the lock for a
+# moment, and a program that starts just then ends as a second copy.
+Start-Sleep 5
+Assert (-not $running.HasExited -and -not (Test-LockFree)) 'the program runs'
+Invoke-AsOther {
+    Assert ((Install) -ne 0) 'a running program is not replaced for another account'
+    Invoke-RefusedRemoval
+    Assert (Test-Path $remover) 'a running program is not removed for another account'
+}
+Assert (-not $running.HasExited -and -not (Test-Path $request)) 'the program of the other account still runs'
+Assert ((Install) -eq 0) 'a running program is replaced'
+Assert ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) 'the program closed by itself before'
+Assert (-not (Test-Path $request)) 'no request to close is left'
+
+Invoke-AsOther { Assert ((Install) -eq 0) 'a program that does not run is replaced for any account' }
+
+# A program that is just starting removes a request as an old one, so setup
+# must ask again. Here the test holds the lock and removes the request.
+$running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
+$changing = Start-Process $Setup -ArgumentList $installOptions -PassThru
+$null = $changing.Handle
+try {
+    foreach ($time in 'once', 'again') {
+        Assert (Wait-Until { Test-Path $request }) "the program is asked $time"
+        Remove-Item $request
+    }
+} finally { $running.Dispose() }
+Assert ($changing.WaitForExit(60000) -and $changing.ExitCode -eq 0) 'setup goes on after the program closed'
+
+# Start a stand-in that runs until it is ended, under the given name.
+$standIn = Join-Path $PSScriptRoot '..\target\release\ajazz.exe'
+function Start-StandIn([string]$File, [switch]$Installed) {
+    if (-not $Installed) {
+        $null = New-Item -ItemType Directory -Force (Split-Path $File)
+        Copy-Item $standIn $File
+    }
+    $started = Start-Process $File 'watch' -PassThru
+    $null = $started.Handle
+    Start-Sleep 1
+    if ($started.HasExited) { throw "$File ended by itself" }
+    $started
+}
+
+# Programs of the same names in another folder must survive everything.
+$elsewhere = "$folder elsewhere"
+$others = 'ajazz-tray.exe', 'AJAZZBatteryTray.exe' | ForEach-Object { Start-StandIn (Join-Path $elsewhere $_) }
+
+# A program that does not know the request is ended.
+$running = Start-StandIn $program
+Assert ((Install) -eq 0) 'a program that does not answer is replaced'
+Assert ($running.WaitForExit(1000) -and $running.ExitCode -ne 0) 'the program was ended'
+
+# A copy that setup cannot close holds the lock file open like this.
 $running = [IO.File]::Open($lock, 'OpenOrCreate', 'ReadWrite', 'ReadWrite, Delete')
 try {
-    Assert ((Install) -ne 0) 'a running program is not replaced'
-    $null = Invoke-Program $remover $silent
-    Start-Sleep 3
-    Assert (Test-Path $remover) 'a running program is not removed'
+    Assert ((Install) -ne 0) 'a program that cannot be closed is not replaced'
+    Invoke-RefusedRemoval
+    Assert (Test-Path $remover) 'a program that cannot be closed is not removed'
 } finally { $running.Dispose() }
 
 Set-StartCommand '"C:\other\ajazz-tray.exe"'
@@ -171,20 +244,8 @@ function Test-Untouched {
         (Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`""
 }
 
-# The stand-in runs until it is stopped.
-$running = Start-Process $regular 'watch' -PassThru
-try {
-    Assert ((Invoke-Program $Setup $silent) -ne 0) 'a running regular app is not replaced'
-    Assert (Test-Untouched) 'nothing has changed'
-} finally { $running.Kill(); $running.WaitForExit() }
-
-# Setup compares the settings folder of the user who started it with its own.
-$appData = $env:APPDATA
-$env:APPDATA = 'C:\Users\somebody else'
-try {
-    Assert ((Invoke-Program $Setup $silent) -ne 0) 'nothing is replaced for another account'
-    Assert (Test-Untouched) 'nothing has changed for another account'
-} finally { $env:APPDATA = $appData }
+Invoke-AsOther { Assert ((Invoke-Program $Setup $silent) -ne 0) 'nothing is replaced for another account' }
+Assert (Test-Untouched) 'nothing has changed for another account'
 
 # Setup waits in the gap: the regular app must not start any more.
 $null = New-Item $gap -ItemType File -Force
@@ -211,7 +272,15 @@ Assert ((Get-StartCommand 'AJAZZBatteryTray') -eq "`"$regular`"") 'the regular a
 Assert ($null -eq (Get-StartCommand)) 'the program does not start with Windows next to it'
 Move-Item -Force "$uninstaller.kept" $uninstaller
 
-Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the regular app'
+$running = Start-StandIn $regular -Installed
+Assert ((Invoke-Program $Setup $silent) -eq 0) 'running setup again replaces the running regular app'
+Assert ($running.WaitForExit(1000)) 'the regular app was closed'
+foreach ($other in $others) {
+    Assert (-not $other.HasExited) 'a program of the same name in another folder still runs'
+    $other.Kill()
+    $other.WaitForExit()
+}
+Remove-Item -Recurse $elsewhere
 Assert (Test-Path $program) 'the program is in the folder of the regular app'
 Assert (-not (Test-Path $regular)) 'the file of the regular app is gone'
 Assert (-not (Test-Path $regularKey)) 'the regular app is no longer listed in Windows'

@@ -1,7 +1,7 @@
 //! Tests for the rule that closing the tray never takes longer than
 //! the fixed waiting time.
 
-use ajazz_tray::closing::{Closing, CLOSING_TIME};
+use ajazz_tray::closing::{is_requested, Closing, CLOSING_TIME};
 use std::time::{Duration, Instant};
 
 #[test]
@@ -36,4 +36,14 @@ fn a_second_exit_does_not_move_the_deadline() {
     assert!(!closing.start(start + Duration::from_secs(10)));
     assert_eq!(closing.deadline(), Some(start + CLOSING_TIME));
     assert!(closing.timed_out(start + CLOSING_TIME));
+}
+
+#[test]
+fn a_request_to_close_counts_once() {
+    let name = format!("ajazz-close-{}.request", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    assert!(!is_requested(&path));
+    std::fs::write(&path, "").unwrap();
+    assert!(is_requested(&path));
+    assert!(!is_requested(&path));
 }

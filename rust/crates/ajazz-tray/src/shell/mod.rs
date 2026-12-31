@@ -29,7 +29,7 @@ pub(crate) use window::run as run_window;
 pub(crate) use window_host::WINDOW_ARGUMENT;
 
 use ajazz_tray::backup::{copy_files, CopyError};
-use ajazz_tray::closing::Closing;
+use ajazz_tray::closing::{is_requested, Closing, REQUEST_FILE};
 use ajazz_tray::history::History;
 use ajazz_tray::local_api::{access_text, hex, PORT};
 use ajazz_tray::local_server::{ApiServer, Store};
@@ -79,6 +79,8 @@ pub(crate) enum Message {
     DoubleClicked,
     /// The look for a newer version has ended.
     UpdateChecked(Outcome),
+    /// The setup program asks this program to close.
+    CloseRequested,
     /// The worker has tidied up; the program can close.
     Finished {
         /// False when a dock screen may still show the charge.
@@ -408,6 +410,7 @@ impl Shell {
             Event::UserEvent(Message::WindowClosed { failed }) => self.window_closed(failed),
             Event::UserEvent(Message::DoubleClicked) => self.ask(Request::Refresh),
             Event::UserEvent(Message::UpdateChecked(outcome)) => self.show_update(&outcome),
+            Event::UserEvent(Message::CloseRequested) => self.close(),
             Event::UserEvent(Message::Finished { restored }) => self.finish(restored),
             _ => false,
         };
@@ -623,11 +626,29 @@ fn forward_clicks(event_loop: &EventLoop<Message>) {
     }));
 }
 
+/// Watch for the request of the setup program to close; it exists on
+/// Windows only. The file is looked for once a second.
+fn watch_for_close_request(messages: EventLoopProxy<Message>) {
+    let path = settings_path().map(|path| path.with_file_name(REQUEST_FILE));
+    let Some(path) = path.filter(|_| cfg!(windows)) else {
+        return;
+    };
+    // A request left over from before this start is not for this copy.
+    is_requested(&path);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if is_requested(&path) {
+            let _ = messages.send_event(Message::CloseRequested);
+        }
+    });
+}
+
 /// Start the worker and the window system loop; never returns.
 fn run_event_loop() {
     let mut event_loop = EventLoopBuilder::<Message>::with_user_event().build();
     system::prepare(&mut event_loop);
     forward_clicks(&event_loop);
+    watch_for_close_request(event_loop.create_proxy());
     let (ask_worker, requests) = channel();
     let worker_proxy = event_loop.create_proxy();
     let settings = starting_settings();
