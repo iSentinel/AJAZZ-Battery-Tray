@@ -214,10 +214,17 @@ jobs:
         if: runner.os == 'macOS'
         timeout-minutes: 5
         run: |
-          defaults write com.isentinel.ajazzbatterytray.highsierra LegacyPollSeconds -int 15
+          # Both regular apps were used here; the one for new systems counts.
+          regular=com.isentinel.ajazzbatterytray
+          defaults write $regular.highsierra LegacyPollSeconds -int 60
+          defaults write $regular PollSeconds -int 15
+          defaults write $regular UILanguage -string uk
+          defaults write $regular NotifyOnDisconnect -bool false
           bash macos/test-app.sh
           # The first start takes over the choices of the regular app.
-          grep -x interval=15 "$HOME/Library/Application Support/ajazz-tray/settings.txt"
+          for line in interval=15 language=uk unplug_alert=false; do
+            grep -x "$line" "$HOME/Library/Application Support/ajazz-tray/settings.txt"
+          done
       - name: Smoke test (no device on the runner)
         run: |
           bin=target/release/${{ matrix.binary }}
