@@ -4,6 +4,24 @@ This table separates **implemented code**, **GitHub CI results**, and
 **tests actually completed with a physical mouse**. A successful build
 is not evidence that a dock clock or wireless handover works on hardware.
 
+## Latest owner results — 2026-12-31
+
+These rows are newer than the sections below.
+
+| What was checked | Result |
+| --- | --- |
+| AJ179 APEX through its dock (USB revision 0002), Windows app from `main`, .NET 11, Windows 11 | **Confirmed 2026-12-25:** 100 %, 6 of 6 valid replies |
+| AJ179 APEX and white AJ159 APEX through the dock, Rust `ajazz` on Windows | **Confirmed 2026-12-23:** both 100 % |
+| White AJ159 APEX through its dock (USB revision 0300), Rust tray on Debian with KDE | **Confirmed 2026-12-24:** 100 %, model in the menu, charge panel on the dock screen |
+| Dock clock set from Linux | **Confirmed:** AJ159 dock 2026-12-13, AJ179 dock 2026-12-18 |
+| AULA L99, Windows app and Rust tray | **Confirmed:** 57 % (2026-12-23, Rust), 76 % (2026-12-25, Windows app) |
+| AULA L99 on Linux | **Confirmed 2026-12-27:** 94 % |
+| Rust tray on Windows: saved settings, notification when the receiver is unplugged | **Confirmed 2026-12-23** |
+| Blue AJ159 APEX | **Not confirmed:** the dock answered with zero charge on 2026-12-19, perhaps on the dock of the AJ179 ([#53](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/53)) |
+| Orange AJ159 APEX on macOS High Sierra | **Not confirmed:** not seen by the app, no report yet ([#53](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/53)) |
+| AJ179 between USB and Bluetooth, after sleep | **Pending** ([#34](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/34)) |
+| Rust setup program on a real Windows computer, any Rust program on a Mac | **Pending** |
+
 ## AULA L99 experiment — 2026-11-18
 
 | Capability | Code / CI | Physical validation |
