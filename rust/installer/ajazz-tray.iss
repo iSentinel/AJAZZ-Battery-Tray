@@ -99,9 +99,7 @@ const
     closing.rs), and seconds until Windows has ended a program. }
   CloseSeconds = 20;
   EndSeconds = 5;
-  { The regular app: its program, its entry under "Apps" and its start-up
-    entry. }
-  RegularExe = 'AJAZZBatteryTray.exe';
+  { The regular app: its entry under "Apps" and its start-up entry. }
   RegularKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9829045F-37F0-4AC3-ACBD-1B5E4129A179}_is1';
   RegularRunValue = 'AJAZZBatteryTray';
   { The exit code when the regular app could not be removed. }
@@ -194,7 +192,7 @@ var
   Folder: String;
 begin
   RegQueryStringValue(HKLM, RegularKey, 'InstallLocation', Folder);
-  Result := AddBackslash(Folder) + RegularExe;
+  Result := AddBackslash(Folder) + 'AJAZZBatteryTray.exe';
 end;
 
 { Open a program file so that nobody can start it, in no session of this
@@ -256,20 +254,33 @@ begin
   end;
 end;
 
-{ End every copy of a program that runs for this user, without asking it. }
-procedure EndProgram(Name: String);
+{ End the program that runs from exactly this file for this user, without
+  asking it. A program of the same name in another folder, such as a
+  portable copy, and one of another user are left alone. }
+procedure EndProgram(FileName: String);
 var
+  Quoted, Script: String;
   Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'),
-    '/F /IM "' + Name + '" /FI "USERNAME eq ' + GetUserNameString + '"',
+  { In a PowerShell text a single quote is written twice. }
+  Quoted := FileName;
+  StringChangeEx(Quoted, #39, #39#39, True);
+  Script :=
+    '$file = [IO.Path]::GetFullPath(''' + Quoted + ''');' +
+    '$user = [Security.Principal.WindowsIdentity]::GetCurrent().Name;' +
+    'Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object {' +
+    ' $_.Path -and [IO.Path]::GetFullPath($_.Path) -eq $file -and $_.UserName -eq $user' +
+    ' } | Stop-Process -Force';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "' + Script + '"',
     '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 { Close this program and keep it from starting. It is asked first, with a
   file it looks for, so it can give the dock its clock back. Versions that
-  do not know the file, and a copy that hangs, are ended. Returns False
-  when the program still runs, for example for another user. }
+  do not know the file, and a copy that hangs, are ended if they are the
+  installed copy. Returns False when the program still runs, for example
+  from another folder or for another user. }
 function CloseProgram: Boolean;
 var
   Request: String;
@@ -283,7 +294,7 @@ begin
   DeleteFile(Request);
   if Result then
     Exit;
-  EndProgram('{#AppExe}');
+  EndProgram(ProgramFile);
   Result := WaitForProgram(EndSeconds);
 end;
 
@@ -296,7 +307,7 @@ begin
   Result := HoldRegularApp;
   if Result then
     Exit;
-  EndProgram(RegularExe);
+  EndProgram(RegularFile);
   Left := EndSeconds * 4;
   while not Result and (Left > 0) do
   begin
