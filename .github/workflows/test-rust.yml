@@ -188,6 +188,26 @@ jobs:
               *) echo "expected 10.13"; exit 1 ;;
             esac
           done
+      # A program that names one system function 10.13 lacks does not start
+      # there, whatever minimum version is written in it.
+      - name: Check the programs need nothing newer than macOS 10.13
+        if: runner.os == 'macOS'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet loguru
+          cd tools
+          "$RUNNER_TEMP/python/bin/python" -m unittest test_check_macos_symbols.py
+          for program in ajazz ajazz-tray; do
+            "$RUNNER_TEMP/python/bin/python" check_macos_symbols.py \
+              "../target/release/$program" --macos 10.13
+          done
+      - name: Pack the macOS app
+        if: runner.os == 'macOS'
+        run: bash macos/build-app.sh
+      - name: Start the macOS app and its window
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: bash macos/test-app.sh
       - name: Smoke test (no device on the runner)
         run: |
           bin=target/release/${{ matrix.binary }}
@@ -215,4 +235,10 @@ jobs:
         with:
           name: ajazz-rust-setup-windows-x64
           path: rust/target/installer/ajazz-rust-setup-windows-x64.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: ajazz-rust-app-macos-intel-10.13
+          path: rust/target/macos/ajazz-rust-app-macos-intel-10.13.zip
           if-no-files-found: error
