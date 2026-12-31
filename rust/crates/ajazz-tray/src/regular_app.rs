@@ -162,6 +162,12 @@ fn own_choices(stored: &Value, key: &str) -> String {
     line
 }
 
+/// Whether the names file with this `text` has a line for `device`.
+fn has_line(text: &str, device: &str) -> bool {
+    let mut listed = text.lines().filter_map(split_line);
+    listed.any(|(name, _)| name == device)
+}
+
 /// Where this program keeps what belongs to single devices.
 #[derive(Debug, Clone, Copy)]
 pub struct OwnFiles<'a> {
@@ -243,8 +249,17 @@ impl RegularDevices {
         if self.done.contains(device) {
             return Ok(false);
         }
+        // Asked first: the user's own line counts, whatever the files of
+        // the regular app say and even when they cannot be read.
+        let names = read_or_empty(files.names);
+        if names.as_deref().is_ok_and(|text| has_line(text, device)) {
+            self.unsaved.remove(device);
+            self.done.insert(device.to_owned());
+            return Ok(false);
+        }
         let choices = own_choices(&self.stored()?, key);
         self.unsaved.insert(device.to_owned(), choices.clone());
+        names?;
         let taken = self.save(
             (device, &choices),
             &self.history_file(key, device),
@@ -258,7 +273,7 @@ impl RegularDevices {
 
     /// Write the `choices` for `device` and the lines of the regular app's
     /// `history` file to the files of this program. Returns false when
-    /// there is nothing to write or the device already has a line.
+    /// there is nothing to write.
     fn save(
         &self,
         (device, choices): (&str, &str),
@@ -266,14 +281,11 @@ impl RegularDevices {
         files: OwnFiles<'_>,
         now: u64,
     ) -> io::Result<bool> {
-        let text = read_or_empty(files.names)?;
-        let mut listed = text.lines().filter_map(split_line);
         let own_history = match files.history {
             Some(folder) if history.try_exists()? => Some(folder.join(file_name(device))),
             _ => None,
         };
-        let nothing = choices.is_empty() && own_history.is_none();
-        if nothing || listed.any(|(name, _)| name == device) {
+        if choices.is_empty() && own_history.is_none() {
             return Ok(false);
         }
         // The line comes last: without it the next start tries again.
