@@ -198,13 +198,21 @@ fn load_settings() -> Settings {
     settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
 }
 
-/// At the very first start, use the choices of the regular app. When
-/// nothing is found or saved, the defaults stay in use.
-fn take_over_settings() {
+/// The settings to start with: the saved ones or, at the very first
+/// start, the choices of the regular app if it was used here.
+///
+/// When those cannot be saved, they are used all the same and the user is
+/// told. There is still no file then, so the next start tries again.
+fn starting_settings() -> Settings {
     let first_start = settings_path().is_some_and(|path| matches!(path.try_exists(), Ok(false)));
-    if let Some(settings) = first_start.then(system::regular_app_settings).flatten() {
-        save_settings(settings);
+    let Some(taken) = first_start.then(system::regular_app_settings).flatten() else {
+        return load_settings();
+    };
+    if !save_settings(taken) {
+        let unchanged = ComesBack::after(taken, taken);
+        system::notify(&save_failed(unchanged, language_of(taken)));
     }
+    taken
 }
 
 /// Save the settings. Returns false when they could not be saved.
@@ -595,7 +603,6 @@ pub fn run() {
         }
         other => other,
     };
-    take_over_settings();
     run_event_loop();
 }
 
@@ -644,7 +651,7 @@ fn run_event_loop() {
     watch_for_close_request(event_loop.create_proxy());
     let (ask_worker, requests) = channel();
     let worker_proxy = event_loop.create_proxy();
-    let settings = load_settings();
+    let settings = starting_settings();
     let history = history_folder().map(History::new);
     let store = Store::default();
     let files = (history, Arc::clone(&store));
