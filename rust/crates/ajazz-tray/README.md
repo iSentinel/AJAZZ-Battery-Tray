@@ -297,11 +297,15 @@ separate icons and the daily look for a new version. A choice the regular
 app has not stored keeps the default of this program. The files of the
 regular app are only read.
 
-Not taken over yet: names, colors, levels and intervals of single
-devices, and the battery history.
+When a device is seen for the first time, its battery history of the last
+30 days is added to the one of this program. On Windows its name, icon
+color, notification levels, reading interval and "not in the tray" come
+along too. This happens once per device: it then has a line in
+`device-names.txt`, and a device with a line is left alone. A mouse on a
+cable is new here, because the regular app reads docks only.
 
-To take the choices over again, choose "Exit", delete `settings.txt` of
-this program and start it.
+To take everything over again, choose "Exit", delete `settings.txt` and
+`device-names.txt` of this program and start it.
 
 ## macOS (Intel, 10.13 High Sierra or newer)
 

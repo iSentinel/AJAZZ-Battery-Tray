@@ -9,6 +9,7 @@ use crate::{
     InterfaceInfo,
 };
 use hidapi::{BusType, HidApi, HidDevice};
+use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::ffi::CString;
 use std::time::Duration;
@@ -28,6 +29,13 @@ pub struct SystemHid {
     listed: RefCell<Vec<(CString, InterfaceInfo)>>,
     /// Extra facts of the same interfaces, in the same order.
     details: RefCell<Vec<InterfaceDetails>>,
+}
+
+/// The key under which the regular Windows app keeps its choices for the
+/// receiver at `path`: the SHA-256 checksum of the path in capitals.
+fn regular_app_key(path: &[u8]) -> String {
+    let checksum = Sha256::digest(path.to_ascii_uppercase());
+    checksum.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
 /// Plain name of a connection type.
@@ -57,6 +65,17 @@ impl SystemHid {
 type EndpointCheck = fn(&InterfaceInfo) -> Result<(), HidError>;
 
 impl SystemHid {
+    /// The battery interfaces of the latest listing with the keys the
+    /// regular Windows app uses for them. A key is only good for finding
+    /// that app's files on this computer; do not show or send it.
+    pub fn regular_app_keys(&self) -> Vec<(DeviceId, String)> {
+        let listed = self.listed.borrow();
+        let batteries = listed.iter().filter(|(_, info)| info.is_battery_endpoint());
+        batteries
+            .map(|(path, info)| (info.identity, regular_app_key(path.to_bytes())))
+            .collect()
+    }
+
     /// Open the interface at `position` of the latest listing, but only
     /// if `check` allows that kind of interface.
     fn open_device(&self, position: usize, check: EndpointCheck) -> Result<SystemDevice, HidError> {
@@ -180,5 +199,20 @@ impl ReportDevice for SystemDevice {
             .read_timeout(&mut buffer, milliseconds)
             .map_err(system_error)?;
         Ok((count > 0).then(|| buffer[..count].to_vec()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::regular_app_key;
+
+    #[test]
+    fn the_key_is_the_one_of_the_regular_app() {
+        let path =
+            r"\\?\hid#vid_3151&pid_5007&mi_02#7&abc&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        // Made with another program from the path in capitals.
+        let key = "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84";
+        assert_eq!(regular_app_key(path.as_bytes()), key);
+        assert_eq!(regular_app_key(path.to_uppercase().as_bytes()), key);
     }
 }

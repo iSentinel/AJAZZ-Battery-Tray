@@ -1,6 +1,9 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{chart_path, language_of, names_path, random_hex, report_path, system, Message};
+use super::{
+    chart_path, language_of, names_path, random_hex, regular_app_folder, report_path, system,
+    Message,
+};
 use ajazz_cli::diagnose::write_report;
 use ajazz_core::history::Reading;
 use ajazz_core::monitor::BatteryState;
@@ -22,6 +25,7 @@ use ajazz_tray::names::{prepare_file, Names};
 use ajazz_tray::notice::{
     chart_failed, clock_result, is_wanted, names_failed, notice_for, report_result, Notice,
 };
+use ajazz_tray::regular_app::{OwnFiles, RegularDevices, AULA_KEY};
 use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
@@ -137,6 +141,8 @@ struct Worker {
     report_note: Option<String>,
     /// The user's own device names, read again before every reading.
     names: Names,
+    /// What the regular app knows about single devices, if it was used.
+    regular: Option<RegularDevices>,
     /// Makes the snapshots for the local API and where they go; `None`
     /// when the system gave no random bytes at start.
     api: Option<(Publisher, Store)>,
@@ -155,6 +161,7 @@ impl Worker {
             clock_note: None,
             report_note: None,
             names: Names::default(),
+            regular: regular_app_folder().and_then(RegularDevices::open),
             api,
         }
     }
@@ -189,6 +196,35 @@ impl Worker {
         };
         view.arrange_icons(&choices, language_of(settings));
         (view, notices)
+    }
+
+    /// Take over what the regular app knows about the devices seen for
+    /// the first time. Returns whether there was something new.
+    fn take_over_devices(&mut self) -> bool {
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let places = (names_path(), self.history.as_ref(), since_1970);
+        let (Some(regular), Some(backend)) = (self.regular.as_mut(), self.hid.as_ref()) else {
+            return false;
+        };
+        let (Some(names), Some(history), Ok(since_1970)) = places else {
+            return false;
+        };
+        let files = OwnFiles {
+            names: &names,
+            history: history.folder(),
+        };
+        let keys = backend.regular_app_keys().into_iter();
+        let named = keys.filter_map(|(identity, key)| Some((self.service.name_of(identity)?, key)));
+        // The regular app reads one keyboard only.
+        let keyboard = (format!("{AULA_KIND} #1"), AULA_KEY.to_owned());
+        let states = self.service.states();
+        let has_keyboard = states.iter().any(|(name, _)| *name == keyboard.0);
+        let mut found = false;
+        for (device, key) in named.chain(has_keyboard.then_some(keyboard)) {
+            let taken = regular.take_over((&device, &key), files, since_1970.as_secs());
+            found |= taken.unwrap_or(false);
+        }
+        found
     }
 
     /// Send the local time `time` to each of `docks`. Returns how many
@@ -381,6 +417,12 @@ impl Worker {
     /// clocks if needed, and return the messages for the main thread.
     fn round(&mut self, wake: Wake) -> Vec<Message> {
         let (mut view, mut notices) = self.read(wake.settings);
+        if self.take_over_devices() {
+            // Once more, now with the names and levels just taken over.
+            let (named, more) = self.read(wake.settings);
+            view = named;
+            notices.extend(more);
+        }
         self.publish();
         let language = language_of(wake.settings);
         view.lines.extend(self.record_history(wake.settings));

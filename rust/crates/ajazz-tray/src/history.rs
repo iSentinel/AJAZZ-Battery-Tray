@@ -53,6 +53,21 @@ fn rewrite(path: &Path, samples: &[Sample]) -> io::Result<()> {
     std::fs::rename(&draft, path)
 }
 
+/// Add the observations in the file `other` to the file at `path`, for
+/// example those of the regular app. Lines too old to keep at `now` are
+/// left out; `other` is only read. Nothing happens when it has none.
+pub fn add_from(path: &Path, other: &Path, now: u64) -> io::Result<()> {
+    let mut samples = read_samples(other);
+    if samples.is_empty() {
+        return Ok(());
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    samples.extend(read_samples(path));
+    rewrite(path, &retain(samples, now))
+}
+
 /// Add `sample` to `stretch`, the latest run of measurements that an
 /// estimate can be based on.
 ///

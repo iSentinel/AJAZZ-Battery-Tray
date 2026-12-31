@@ -245,6 +245,11 @@ impl Service {
         }
     }
 
+    /// The name of one device, if it is being tracked.
+    pub fn name_of(&self, device: DeviceId) -> Option<String> {
+        self.devices.get(&device).map(Tracked::name)
+    }
+
     /// Current state of every device seen so far, sorted by name.
     pub fn states(&self) -> Vec<(String, BatteryState)> {
         let devices = self.devices.values();
