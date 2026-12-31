@@ -128,3 +128,14 @@ fn verbose_never_shows_bytes_of_a_rejected_report() {
     assert!(out.contains("  report of 32 bytes not shown -> not a battery reply"));
     assert!(!out.contains("AB"), "{out}");
 }
+
+#[test]
+fn the_report_asks_the_keyboard_only_with_the_option() {
+    let (code, out, _) = ajazz("diagnose", battery_reply(76));
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("AULA L99 dongle (05AC:024F): not asked; reading it is turned off"));
+
+    let (code, out, _) = ajazz("diagnose --aula-l99", battery_reply(76));
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("AULA L99 dongle (05AC:024F): battery 76%"));
+}

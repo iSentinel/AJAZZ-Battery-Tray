@@ -185,7 +185,8 @@ real desktop yet. Please report what you see.
 - "Save diagnostic report" in the window writes a report for support and
   opens it in Notepad (macOS: the default text editor). It lists every
   AJAZZ interface with its USB revision, the battery replies of
-  supported docks and the connected models that are not supported yet.
+  supported docks, of the AULA L99 keyboard when reading it is turned on,
+  and the connected models that are not supported yet.
   It is the same report as `ajazz diagnose`; nothing is sent to a model
   that is not supported. The file is `diagnostic-report.txt` next to
   the settings file, and its path is shown as a menu line.

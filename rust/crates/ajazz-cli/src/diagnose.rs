@@ -5,11 +5,21 @@
 //! asks only supported docks and cabled mice for the battery. Devices
 //! that are unknown or not tested are described, never opened.
 
+use crate::aula;
 use crate::device::{describe_interface, is_ours, open_backend, read_flags, report_battery};
 use crate::{Failure, System, EXIT_OK};
-use ajazz_hid::{catalogue, HidBackend, InterfaceInfo};
+use ajazz_hid::{aula_l99, catalogue, HidBackend, InterfaceInfo};
 use std::io::Write;
 use std::time::Duration;
+
+/// What the user wants in the report.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ReportOptions {
+    /// List every HID interface instead of AJAZZ ones only.
+    pub show_all: bool,
+    /// Also ask an AULA L99 keyboard dongle for the battery.
+    pub aula_l99: bool,
+}
 
 /// Text for the extra facts of one interface, or `None` when the system
 /// does not give them.
@@ -38,10 +48,13 @@ fn write_interfaces(
     writeln!(out, "{} interface(s) shown\n", shown.len())
 }
 
-/// Ask every supported battery interface and print each reply.
+/// Ask every supported battery interface and print each reply. A
+/// keyboard dongle is asked only when the user turned it on: other
+/// keyboards have the same USB IDs.
 fn write_battery(
     backend: &dyn HidBackend,
     interfaces: &[InterfaceInfo],
+    with_aula: bool,
     sleep: &dyn Fn(Duration),
     out: &mut impl Write,
 ) -> std::io::Result<()> {
@@ -53,6 +66,17 @@ fn write_battery(
     }
     if asked == 0 {
         writeln!(out, "no supported dock or cabled mouse found")?;
+    }
+    let is_dongle = |info: &&InterfaceInfo| aula_l99::is_battery_endpoint(info);
+    for info in interfaces.iter().filter(is_dongle) {
+        if with_aula {
+            aula::report_battery(backend, info, true, out)?;
+        } else {
+            writeln!(
+                out,
+                "AULA L99 dongle (05AC:024F): not asked; reading it is turned off"
+            )?;
+        }
     }
     writeln!(out)
 }
@@ -102,14 +126,13 @@ fn write_unsupported(interfaces: &[InterfaceInfo], out: &mut impl Write) -> std:
 
 /// Write the whole report for the interfaces of `backend`.
 ///
-/// `show_all` lists every HID interface instead of AJAZZ ones only.
 /// `sleep` waits between a battery request and its reply. Only supported
-/// docks and cabled mice are asked for the battery; nothing is sent to
-/// any other device. Used by `ajazz diagnose` and by the tray menu, so
+/// docks and cabled mice, and an AULA L99 dongle if `options` say so, are
+/// asked for the battery; nothing is sent to any other device. Used by `ajazz diagnose` and by the tray menu, so
 /// both give the same report.
 pub fn write_report(
     backend: &dyn HidBackend,
-    show_all: bool,
+    options: ReportOptions,
     sleep: &dyn Fn(Duration),
     out: &mut impl Write,
 ) -> std::io::Result<()> {
@@ -127,14 +150,14 @@ pub fn write_report(
     writeln!(out, "Serial numbers and device paths are not included.\n")?;
     let shown: Vec<&InterfaceInfo> = interfaces
         .iter()
-        .filter(|info| show_all || is_ours(info))
+        .filter(|info| options.show_all || is_ours(info))
         .collect();
     write_interfaces(backend, &shown, out)?;
-    write_battery(backend, &interfaces, sleep, out)?;
+    write_battery(backend, &interfaces, options.aula_l99, sleep, out)?;
     write_unsupported(&interfaces, out)
 }
 
-/// Run `ajazz diagnose [--all]`.
+/// Run `ajazz diagnose [--all] [--aula-l99]`.
 ///
 /// Always succeeds when the report could be written, even with no
 /// device connected: an empty report is an answer too.
@@ -143,8 +166,9 @@ pub(crate) fn run_diagnose(
     out: &mut impl Write,
     system: &System,
 ) -> Result<i32, Failure> {
-    let [show_all] = read_flags(args, ["--all"])?;
+    let [show_all, aula_l99] = read_flags(args, ["--all", "--aula-l99"])?;
+    let options = ReportOptions { show_all, aula_l99 };
     let (backend, _) = open_backend(system)?;
-    write_report(backend.as_ref(), show_all, system.sleep, out)?;
+    write_report(backend.as_ref(), options, system.sleep, out)?;
     Ok(EXIT_OK)
 }

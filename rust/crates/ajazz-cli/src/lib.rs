@@ -66,7 +66,7 @@ USAGE:
     ajazz list [--all]
     ajazz battery [--verbose] [--repeat] [--aula-l99]
     ajazz battery --json [--aula-l99]
-    ajazz diagnose [--all]
+    ajazz diagnose [--all] [--aula-l99]
     ajazz watch [--interval SECONDS] [--count N]
     ajazz sync-time
     ajazz dock-screen charge | clock
@@ -105,7 +105,9 @@ DEVICE COMMANDS (need a connected dock or mouse):
                but not supported, and the battery replies of supported
                docks. Sends only the battery status request, and only to
                supported docks and mice. With --all, list every HID
-               device. Save it with: ajazz diagnose > report.txt
+               device. With --aula-l99, also ask an AULA L99 keyboard
+               dongle, as for battery.
+               Save it with: ajazz diagnose > report.txt
     watch      Keep reading the battery and print a line only when
                something changes: new level, mouse asleep (last known
                value), receiver unplugged, low battery below 50/25/10 %.

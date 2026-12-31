@@ -1,6 +1,6 @@
-//! AULA L99 part of the `battery` command (used with `--aula-l99`).
+//! AULA L99 part of the `battery` and `diagnose` commands (used with
+//! `--aula-l99`).
 
-use crate::Failure;
 use ajazz_hid::aula_l99::{query_battery, Query};
 use ajazz_hid::{HidBackend, InterfaceInfo};
 use std::io::Write;
@@ -55,7 +55,7 @@ pub(crate) fn report_battery(
     info: &InterfaceInfo,
     verbose: bool,
     out: &mut impl Write,
-) -> Result<bool, Failure> {
+) -> std::io::Result<bool> {
     let mut device = match backend.open_reports(info.position) {
         Ok(device) => device,
         Err(error) => {
