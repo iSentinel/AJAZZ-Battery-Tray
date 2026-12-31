@@ -29,8 +29,9 @@ and not tried on a real desktop yet. Please report what you see.
   so on). A level turned on while the battery is already below it
   notifies once at the next reading, unless that level was already
   passed together with a more urgent notification (then it waits until
-  the mouse is charged again). The sender is shown as "Windows
-  PowerShell", because the program has no identity of its own there yet. Notifications follow the Windows settings (Focus
+  the mouse is charged again). The sender is "AJAZZ
+  Battery Tray" after an installation with the setup program, and
+  "Windows PowerShell" for a copy that was only unpacked. Notifications follow the Windows settings (Focus
   assist can hide them).
 - Texts in English, Russian and Ukrainian. The language follows Windows;
   the choice "Language" in the window overrides it. Device names and error details stay

@@ -26,7 +26,7 @@ use windows::Devices::Enumeration::{
 use windows::Foundation::IReference;
 use windows_collections::IIterable;
 use windows_future::IAsyncOperation;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE};
 use winreg::RegKey;
 
 /// Nothing to prepare on Windows before the window system loop starts.
@@ -160,12 +160,23 @@ pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
 /// notification switches.
 pub(crate) const CAN_NOTIFY: bool = true;
 
-/// Show a Windows notification. The program has no identity of its own yet, so the
-/// notification is sent under the identity of Windows PowerShell, which
-/// every Windows has; that name appears as the sender. A failure is
-/// ignored: the icon still shows the state.
+/// The name this program gives Windows with its notifications. The setup
+/// program (`installer/ajazz-tray.iss`) registers it.
+const NOTIFICATION_ID: &str = "iSentinel.AjazzBatteryTray.Rust";
+
+/// Who sends the notifications: this program once it was installed.
+/// Windows drops notifications of a sender it does not know, so a copy
+/// that was not installed uses Windows PowerShell, which is always there.
+fn sender() -> &'static str {
+    let key = format!(r"Software\Classes\AppUserModelId\{NOTIFICATION_ID}");
+    let registered = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key);
+    registered.map_or(Toast::POWERSHELL_APP_ID, |_| NOTIFICATION_ID)
+}
+
+/// Show a Windows notification. A failure is ignored: the icon still
+/// shows the state.
 pub(crate) fn notify(notice: &Notice) {
-    let toast = Toast::new(Toast::POWERSHELL_APP_ID)
+    let toast = Toast::new(sender())
         .title(&notice.title)
         .text1(&notice.body);
     let _ = toast.show();

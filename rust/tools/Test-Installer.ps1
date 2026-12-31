@@ -31,6 +31,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = 'AJAZZBatteryTrayRust'
+$sender = 'iSentinel.AjazzBatteryTray.Rust'
 $folder = Join-Path ([IO.Path]::GetTempPath()) "ajazz setup $PID"
 $program = Join-Path $folder 'ajazz-tray.exe'
 $remover = Join-Path $folder 'unins000.exe'
@@ -109,7 +110,21 @@ function Set-StartCommand([string]$Command, [string]$Name = $runValue) {
     Set-ItemProperty $runKey $Name $Command
 }
 
+# What Windows says about notifications of a sender, such as "Enabled";
+# empty when it does not know the sender. Only the older PowerShell that
+# comes with Windows can ask this.
+function Get-NotificationSetting([string]$Sender) {
+    $manager = 'Windows.UI.Notifications.ToastNotificationManager'
+    powershell.exe -NoProfile -Command "
+        try {
+            [void][$manager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+            [$manager]::CreateToastNotifier('$Sender').Setting
+        } catch { }"
+}
+
 Assert ((Install) -eq 0) 'the program is installed'
+Assert (-not (Get-NotificationSetting 'iSentinel.Unknown')) 'an unknown sender cannot notify'
+Assert (Wait-Until { Get-NotificationSetting $sender }) 'the program can notify in its own name'
 foreach ($name in 'ajazz-tray.exe', 'README-tray.md', 'LICENSE', 'LICENSE-Inter-font.txt') {
     Assert (Test-Path (Join-Path $folder $name)) "$name is there"
 }
@@ -127,6 +142,7 @@ try {
 Set-StartCommand '"C:\other\ajazz-tray.exe"'
 Uninstall
 Assert (-not (Test-Path $program)) 'the program is removed'
+Assert (-not (Test-Path "HKLM:\Software\Classes\AppUserModelId\$sender")) 'its sender name is removed'
 Assert ($null -ne (Get-StartCommand)) 'the start-up entry of another copy stays'
 
 Assert ((Install) -eq 0) 'the program is installed again'
