@@ -261,10 +261,15 @@ begin
   Result := '';
   if not WTSQuerySessionInformation(0, CurrentSession, Kind, Buffer, Bytes) then
     Exit;
+  if Buffer = 0 then
+    Exit;
   { Two bytes for each letter, and an empty one at the end. }
-  Result := StringOfChar(' ', Bytes div 2);
-  CopyText(Result, Buffer, Bytes div 2);
-  SetLength(Result, Bytes div 2 - 1);
+  if Bytes > 2 then
+  begin
+    Result := StringOfChar(' ', Bytes div 2);
+    CopyText(Result, Buffer, Bytes div 2);
+    SetLength(Result, Bytes div 2 - 1);
+  end;
   WTSFreeMemory(Buffer);
 end;
 
