@@ -1,7 +1,7 @@
 //! What differs on Windows: notifications, the start-up entry in the
 //! registry and the place of the settings file.
 
-use super::Message;
+use super::{regular_app_folder, Message};
 use ajazz_tray::bluetooth::{known_device, merged, BluetoothDevice};
 use ajazz_tray::notice::Notice;
 use ajazz_tray::regular_app::from_windows_file;
@@ -39,9 +39,7 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
 
 /// The choices made in the regular Windows app, if it was used here.
 pub(crate) fn regular_app_settings() -> Option<Settings> {
-    let file = settings_folder()?
-        .join("AJAZZBatteryTray")
-        .join("settings.json");
+    let file = regular_app_folder()?.join("settings.json");
     from_windows_file(&std::fs::read_to_string(file).ok()?)
 }
 

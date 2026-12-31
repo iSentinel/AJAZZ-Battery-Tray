@@ -1,13 +1,16 @@
 //! The worker thread: reads the battery and reports to the main thread.
 
-use super::{chart_path, language_of, names_path, random_hex, report_path, system, Message};
+use super::{
+    chart_path, language_of, names_path, random_hex, regular_app_folder, report_path, system,
+    Message,
+};
 use ajazz_cli::diagnose::write_report;
 use ajazz_core::history::Reading;
 use ajazz_core::monitor::BatteryState;
 use ajazz_core::schedule::ClockSchedule;
 use ajazz_core::screen::ScreenMode;
 use ajazz_hid::system::SystemHid;
-use ajazz_hid::DeviceId;
+use ajazz_hid::{DeviceId, HidBackend};
 use ajazz_service::clock::{local_date, local_now, local_text, sync_dock_clock, ClockTime};
 use ajazz_service::load::computer_load;
 use ajazz_service::screen::{DockLevel, ScreenKeeper};
@@ -22,6 +25,7 @@ use ajazz_tray::names::{prepare_file, Names};
 use ajazz_tray::notice::{
     chart_failed, clock_result, is_wanted, names_failed, notice_for, report_result, Notice,
 };
+use ajazz_tray::regular_app::{OwnFiles, RegularDevices, AULA_KEY};
 use ajazz_tray::report_file::replace_report;
 use ajazz_tray::request::{wait_for_settings, Request, Wake};
 use ajazz_tray::settings::Settings;
@@ -116,6 +120,48 @@ fn read_view(
     }
 }
 
+/// Gives the keys the regular app uses for the devices listed last.
+type KeysOf<'a> = dyn Fn() -> Vec<(DeviceId, String)> + 'a;
+
+/// Take over what the `regular` app knows about every device plugged in
+/// now, without reading a battery. Returns false when something could not
+/// be read or saved; the next call then tries again.
+fn take_over_found(
+    service: &mut Service,
+    (backend, keys): (&dyn HidBackend, &KeysOf),
+    regular: &mut RegularDevices,
+    (files, now): (OwnFiles, u64),
+) -> bool {
+    if service.find_devices(backend).is_err() {
+        // Nothing can be read either, and the reading says why.
+        return true;
+    }
+    let keys = keys().into_iter();
+    let named = keys.filter_map(|(identity, key)| Some((service.name_of(identity)?, key)));
+    // The regular app reads one keyboard only.
+    let keyboard = (format!("{AULA_KIND} #1"), AULA_KEY.to_owned());
+    let states = service.states();
+    let has_keyboard = states.iter().any(|(name, _)| *name == keyboard.0);
+    let mut all_done = true;
+    for (device, key) in named.chain(has_keyboard.then_some(keyboard)) {
+        all_done &= regular.take_over((&device, &key), files, now).is_ok();
+    }
+    all_done
+}
+
+/// Use what is chosen for single devices in the next reading: `names`
+/// from the file, and what the `regular` app has but could not be saved.
+fn use_choices(service: &mut Service, names: &mut Names, regular: Option<&RegularDevices>) {
+    for (device, choices) in regular.iter().flat_map(|regular| regular.unsaved()) {
+        names.add_line(device, choices);
+    }
+    service.set_device_thresholds(names.alerts().clone());
+    let seconds = |(device, seconds): (&String, &u32)| {
+        (device.clone(), Duration::from_secs(u64::from(*seconds)))
+    };
+    service.set_device_intervals(names.intervals().iter().map(seconds).collect());
+}
+
 /// What the worker thread keeps between readings.
 struct Worker {
     service: Service,
@@ -137,6 +183,8 @@ struct Worker {
     report_note: Option<String>,
     /// The user's own device names, read again before every reading.
     names: Names,
+    /// What the regular app knows about single devices, if it was used.
+    regular: Option<RegularDevices>,
     /// Makes the snapshots for the local API and where they go; `None`
     /// when the system gave no random bytes at start.
     api: Option<(Publisher, Store)>,
@@ -155,6 +203,7 @@ impl Worker {
             clock_note: None,
             report_note: None,
             names: Names::default(),
+            regular: regular_app_folder().and_then(RegularDevices::open),
             api,
         }
     }
@@ -164,14 +213,9 @@ impl Worker {
         self.service.set_aula_l99(settings.aula_l99);
         self.service.set_ask_models(true);
         self.service.set_thresholds(settings.alerts);
+        let all_taken_over = self.take_over_devices(settings);
         self.names = names_path().map_or_else(Names::default, |path| Names::load(&path));
-        let own_levels = self.names.alerts().clone();
-        self.service.set_device_thresholds(own_levels);
-        let seconds = |(device, seconds): (&String, &u32)| {
-            (device.clone(), Duration::from_secs(u64::from(*seconds)))
-        };
-        let own_intervals = self.names.intervals().iter().map(seconds).collect();
-        self.service.set_device_intervals(own_intervals);
+        use_choices(&mut self.service, &mut self.names, self.regular.as_ref());
         let moment = (settings, self.started.elapsed());
         let bluetooth = bluetooth_lines(settings);
         let shown = (&mut self.names, bluetooth.as_slice());
@@ -188,7 +232,42 @@ impl Worker {
             separate: settings.device_icons,
         };
         view.arrange_icons(&choices, language_of(settings));
+        if !all_taken_over {
+            let line = text(language_of(settings), Text::TakeOverFailed);
+            view.lines.push(line.to_owned());
+        }
         (view, notices)
+    }
+
+    /// Take over what the regular app knows about the devices that are
+    /// plugged in now. This comes before the first reading, because that
+    /// one may already raise an alert. Returns false when something could
+    /// not be taken over yet.
+    fn take_over_devices(&mut self, settings: Settings) -> bool {
+        if self.regular.is_some() && self.hid.is_none() {
+            // A failure is reported by the reading that follows.
+            self.hid = SystemHid::new().ok();
+        }
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let places = (names_path(), self.history.as_ref(), since_1970);
+        let (Some(regular), Some(backend)) = (self.regular.as_mut(), self.hid.as_ref()) else {
+            return true;
+        };
+        let (Some(names), Some(history), Ok(since_1970)) = places else {
+            return true;
+        };
+        let files = OwnFiles {
+            names: &names,
+            history: settings.history.then(|| history.folder()),
+        };
+        let keys = || backend.regular_app_keys();
+        let system = (backend as &dyn HidBackend, &keys as &KeysOf);
+        take_over_found(
+            &mut self.service,
+            system,
+            regular,
+            (files, since_1970.as_secs()),
+        )
     }
 
     /// Send the local time `time` to each of `docks`. Returns how many
@@ -467,11 +546,13 @@ mod tests {
     use super::*;
     use ajazz_core::history::{format_row, Sample, HEADER};
     use ajazz_core::monitor::Event;
-    use ajazz_hid::{FeatureDevice, HidBackend, HidError, InterfaceInfo};
+    use ajazz_hid::{FeatureDevice, HidError, InterfaceInfo};
+    use ajazz_tray::regular_app::from_windows_file;
     use std::path::Path;
 
-    /// Fake system with one dock whose mouse is awake at 54 %.
-    struct OneDock;
+    /// Fake system with one dock whose mouse is awake at this charge.
+    #[derive(Clone, Copy)]
+    struct OneDock(u8);
 
     impl FeatureDevice for OneDock {
         fn send_feature(&mut self, _report: &[u8]) -> Result<(), HidError> {
@@ -479,7 +560,7 @@ mod tests {
         }
 
         fn get_feature(&mut self, report_id: u8, length: usize) -> Result<Vec<u8>, HidError> {
-            let mut reply = vec![report_id, 0, 0, 54, 1, 0, 1, 2];
+            let mut reply = vec![report_id, 0, 0, self.0, 1, 0, 1, 2];
             reply.resize(length, 0);
             Ok(reply)
         }
@@ -500,7 +581,7 @@ mod tests {
         }
 
         fn open(&self, _position: usize) -> Result<Box<dyn FeatureDevice>, HidError> {
-            Ok(Box::new(OneDock))
+            Ok(Box::new(*self))
         }
     }
 
@@ -512,12 +593,12 @@ mod tests {
         }
     }
 
-    /// A worker that has just read [`OneDock`] and keeps its history in
+    /// A worker that has just read [`OneDock`] at 54 % and keeps its history in
     /// `folder`.
     fn worker(folder: &Path) -> (Worker, PathBuf) {
         let _ = std::fs::remove_dir_all(folder);
         let mut worker = Worker::new(Some(History::new(folder.to_owned())), None);
-        worker.service.poll(&OneDock, &|_| {}).unwrap();
+        worker.service.poll(&OneDock(54), &|_| {}).unwrap();
         let device = worker.service.states()[0].0.clone();
         (worker, folder.join(file_name(&device)))
     }
@@ -581,5 +662,71 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(notices(&updates, &names, off).len(), 2);
+    }
+
+    /// The pop-ups of one first start next to the regular app, whose
+    /// settings file is `stored`, with the mouse at `percent`: those of
+    /// the first reading and those of one a minute later. The device files
+    /// are in `folder`; `saved` tells whether they could be written.
+    fn first_notices(folder: &Path, stored: &str, percent: u8, saved: bool) -> [Vec<Notice>; 2] {
+        let regular = folder.join("regular");
+        std::fs::create_dir_all(&regular).unwrap();
+        std::fs::write(regular.join("settings.json"), stored).unwrap();
+        let names_file = folder.join("names.txt");
+        let files = OwnFiles {
+            names: &names_file,
+            history: None,
+        };
+        let settings = from_windows_file(stored).unwrap();
+        let (dock, mut service) = (OneDock(percent), Service::new());
+        let mut regular = RegularDevices::open(regular).unwrap();
+        service.set_thresholds(settings.alerts);
+        [0, 60].map(|second| {
+            let keys = || vec![(DeviceId::of(b"dock"), "KEY".to_owned())];
+            let system = (&dock as &dyn HidBackend, &keys as &KeysOf);
+            let taken = take_over_found(&mut service, system, &mut regular, (files, 0));
+            assert_eq!(taken, saved);
+            let mut names = Names::load(&names_file);
+            use_choices(&mut service, &mut names, Some(&regular));
+            let now = Duration::from_secs(second);
+            let updates = service.poll_at(&dock, &|_| {}, now).unwrap();
+            notices(&updates, &names, settings)
+        })
+    }
+
+    #[test]
+    fn a_device_silent_in_the_regular_app_is_silent_from_the_first_reading() {
+        let folder = folder("silent");
+        let stored = r#"{"AlertBelow50": true, "DeviceAlertMasks": {"KEY": 0}}"#;
+        assert_eq!(first_notices(&folder, stored, 40, true), [vec![], vec![]]);
+        // The same when its choices cannot be saved: a folder is in the way.
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(folder.join("names.txt")).unwrap();
+        assert_eq!(first_notices(&folder, stored, 40, false), [vec![], vec![]]);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn with_the_notifications_off_there_no_device_notifies_here() {
+        let folder = folder("muted");
+        let stored = r#"{"NotificationsEnabled": false, "DeviceAlertMasks": {"KEY": 6},
+            "DeviceAliases": {"KEY": "Desk"}}"#;
+        // The second round is the next start with the saved files.
+        for _ in 0..2 {
+            assert_eq!(first_notices(&folder, stored, 20, true), [vec![], vec![]]);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_level_of_the_regular_app_notifies_once_with_the_own_name() {
+        let folder = folder("once");
+        let stored = r#"{"AlertBelow50": false, "DeviceAlertMasks": {"KEY": 1},
+            "DeviceAliases": {"KEY": "Desk"}, "DevicePollIntervals": {"KEY": 300}}"#;
+        let [first, second] = first_notices(&folder, stored, 40, true);
+        assert_eq!(first.len(), 1);
+        assert!(first[0].title.contains("Desk") || first[0].body.contains("Desk"));
+        assert_eq!(second, []);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

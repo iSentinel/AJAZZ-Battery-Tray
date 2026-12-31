@@ -121,6 +121,13 @@ fn open_history() {
     }
 }
 
+/// Where the regular app keeps its files on Windows and macOS. On Linux
+/// this program does not take the place of the regular app.
+pub(crate) fn regular_app_folder() -> Option<PathBuf> {
+    let folder = system::settings_folder().filter(|_| cfg!(not(target_os = "linux")))?;
+    Some(folder.join("AJAZZBatteryTray"))
+}
+
 /// Where the user's own device names are kept: next to the settings
 /// file.
 pub(crate) fn names_path() -> Option<PathBuf> {

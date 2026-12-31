@@ -11,3 +11,5 @@ ajazz-protocol = { path = "../ajazz-protocol" }
 # Thin wrapper over the operating system HID interface (Windows HID,
 # macOS IOKit, Linux hidraw). The only crate here that talks to hardware.
 hidapi = "2.6"
+# The key the regular Windows app keeps its choices for one receiver under.
+sha2 = "0.11"
