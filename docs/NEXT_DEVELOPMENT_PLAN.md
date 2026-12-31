@@ -1,36 +1,32 @@
 # Next development plan — Peripheral Manager
 
-Status: PROPOSED / planning only, 2026-12-18.
-Owner requested recording the architecture, optimization, and feature proposals
-for future implementation. This document does not authorize a release, merge,
-hardware write, or API exposure. Versions are illustrative milestones; existing
-roadmap commitments remain in force.
+Status: IN PROGRESS. Written on 2026-12-18, state updated on 2026-12-31.
+This document does not authorize a release, merge, hardware write, or API
+exposure. Versions are illustrative milestones; existing roadmap commitments
+remain in force. Progress is tracked in
+[#407](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/407).
 
-## 1. Verified starting point (snapshot)
+## 1. Where the project stands (2026-12-31)
 
-- Default branch: `main` at `95cdf35ad9e18a814c9ee9d24378232bbf51ba8e`
-  (0.3.0-beta.60).
-- Published [v0.4.0-beta.1](https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/tag/v0.4.0-beta.1)
-  and separate Intel [v0.4.0-highsierra.1](https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/tag/v0.4.0-highsierra.1)
-  point to `a2022ed8e8e92259a1f90479b2fdc8a09ccc64ad`, not the current main.
-  The beta release is marked non-prerelease in GitHub; treat explicit tag/channel
-  semantics separately from the GitHub prerelease flag.
-- Windows C#/.NET 8/WinForms; modern macOS Swift/AppKit; legacy Intel macOS
-  High Sierra Objective-C/AppKit; Linux Python/PyQt6/CLI/Plasma in #402.
-  Preserve existing delivery paths and the separate legacy macOS edition.
-- Open PR snapshot (prior review, refreshed head identities on 2026-12-18):
-
-| PR | Reviewed head | CI workflows at audit snapshot | Integration status |
-| --- | --- | --- | --- |
-| [#402](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/402) | 392e38af9be5e4cbec62c7cd11f3d97e52a10bbe | 4/4 success | Linux baseline and F7 findings; physical Windows/Apple and packaging acceptance separate |
-| [#403](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/403) | e531cad84770a3b7a2701f48640fc33c3a21c043 | 3/3 success | AJ179/AJ159 identity and readback evidence; stacked on older #402 base |
-| [#404](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/404) | 241dd0fb637742f08a65d7a34699d2e8916ef9eb | 4/4 success | All-platform updater; unresolved security/rollback findings; stacked on older #402 base |
-| [#405](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/405) | c202cde56b27d00781f4e78ed46493f54357565f | 3/3 success | Windows/macOS alternative to #404; unresolved shared updater findings |
-| [#99](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/99) | 4e94b93ea1aa95bc61ba40b22457ad4ac9feafb9 | 16/19 success | Draft, 440 files, 53,579 insertions and 1,453 deletions; three failed evidence workflows |
-
-These 30/33 successful runs are historical snapshot evidence, not a new
-test run or release authorization. Recheck all heads and checks before
-integration. An approval on an earlier commit is not acceptance of a new one.
+- Published versions are still
+  [v0.4.0-beta.1](https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/tag/v0.4.0-beta.1)
+  and, for macOS 10.13,
+  [v0.4.0-highsierra.1](https://github.com/iSentinel/AJAZZ-Battery-Tray/releases/tag/v0.4.0-highsierra.1),
+  both of 2026-12-14. Nothing below is published yet.
+- Released apps: Windows C#/WinForms (.NET 11 in `main`), macOS Swift,
+  High Sierra Objective-C. Linux Python tool and tray are in `main`.
+- Rust: shared core, `ajazz` command line tool and a tray program for
+  Windows, macOS and Linux are in `main` as an experiment. The Windows setup
+  program replaces the regular app
+  ([#460](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/460),
+  [#466](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/466)). It was
+  tried on a build machine only, not on the owner's computer.
+- Stage S3 (connect the core to the old apps) is dropped for Windows and
+  High Sierra, because the Rust program takes the place of those apps. For
+  the macOS Swift app and the Linux Python app nothing is decided yet.
+- [#99](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/99) and
+  [#411](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/411) were closed
+  without merging; their branches are kept.
 
 ## 2. Guiding decisions
 
@@ -50,8 +46,8 @@ integration. An approval on an earlier commit is not acceptance of a new one.
    rollback and privacy. No firmware/bootloader work or generic raw writes.
 6. Adopt [measurable validation gates](RUST_QUALIFICATION_PLAN.md). No optimization
    claim until comparable measurements exist; do not infer physical support from CI.
-7. Keep the .NET support/security migration ([#144](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/144))
-   and toolchain inventory ([#142](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/142))
+7. The .NET support/security migration ([#144](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/144))
+   is done. Keep the toolchain inventory ([#142](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/142))
    active while Windows C# remains supported; Rust is not a shortcut around them.
 
 ## 3. Delivery sequence
@@ -74,8 +70,9 @@ while unresolved P0 safety or release blockers remain.
 ## 4. Prioritized implementation backlog
 
 IDs are stable planning identifiers, not GitHub issue or PR numbers.
-All rows are OPEN / PLANNED unless explicitly described as existing partial
-work. Reuse existing reviewed code; link and close rather than duplicate
+The table keeps the plan as written on 2026-12-18; the state of each row is in
+[section 7](#7-state-of-the-backlog-2026-12-31).
+Reuse existing reviewed code; link and close rather than duplicate
 work already completed on a verified integrated head.
 
 | ID | Priority | Work item / rationale | Acceptance |
@@ -125,15 +122,55 @@ same typed snapshot. Actions must select a specific instance, report outcomes
 and avoid hidden configuration changes. Support screen-reader/keyboard access,
 scaling, dark/light/high-contrast and long localized labels.
 
-## 6. Next actionable engineering task
+## 6. Next steps
 
-Complete S0 integration review, then create a bounded read-only Rust PoC PR.
-First deliverable: repository-backed fixtures with provenance and a decoder
-whose result matches the accepted existing implementation. Add a CLI
-`list`, `battery`, `diagnose --offline`, and `replay` interface only after
-coverage is proven. Add explicitly invoked dock RTC synchronization as a
-separate reviewed scope after the read-only PoC and physical verification;
-it is a write and is not authorized by this planning document.
+1. Rust tray: High Sierra app bundle
+   ([#471](https://github.com/iSentinel/AJAZZ-Battery-Tray/pull/471)), then
+   take over the settings and history of the regular app, then Windows
+   notifications under the name of the program.
+2. Owner checks on real devices: the Windows setup program, the blue and the
+   orange AJ159 ([#53](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/53)),
+   the AJ179 between USB and Bluetooth
+   ([#34](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/34)).
+3. Before the next release: list of third-party components and licences
+   ([#142](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/142)).
+4. After the move to Rust: the ideas in
+   [#470](https://github.com/iSentinel/AJAZZ-Battery-Tray/issues/470).
 
-No code migration, changed CI defaults, package publication, firmware
-operation, or direct main changes are performed by this plan.
+A release is published only when the owner asks for it.
+
+## 7. State of the backlog (2026-12-31)
+
+DONE: merged and covered by automatic tests. PARTLY: some of the row is merged.
+OPEN: not started. DROPPED: not needed any more. DONE does not mean checked on
+real devices; that is in the [validation matrix](VALIDATION_MATRIX.md).
+
+| ID | State | What is there, what is missing |
+| --- | --- | --- |
+| INT-01 | DONE | #402 and #403 merged. |
+| INT-02 | DROPPED | #99 closed without merging. .NET 11 (#461) and the separate process for the full HID report (#463) were written anew. |
+| INT-03 | DONE | #405 merged for Windows and macOS, #404 closed. |
+| PROTO-01 | DONE | Shared replies in `protocol/fixtures` (#408, #409), replayed by the Rust, C# and Linux tests. |
+| PROTO-02 | PARTLY | Rust checks the interface and the exact request before sending (#412, #414, #422). The older apps keep their own lists. |
+| IO-01 | PARTLY | Windows: time limit for the full report (#463 to #465). Rust: a blocked device is reported (#448), but the reading is not stopped. |
+| IO-02 | PARTLY | Windows: one lock for all copies of the app (#463). Rust: one copy per user (#449), but no lock shared with the regular app. Linux: file lock. |
+| IO-03 | PARTLY | Own reading interval per device (#439). Waiting longer while a mouse sleeps is missing. |
+| ID-01 | PARTLY | Devices are told apart while the program runs (#415). Two equal docks can still swap names after a restart. |
+| DATA-01 | PARTLY | Rust settings are saved in one step, with a copy and restore (#416, #438). Taking over the settings of the regular app is in progress. |
+| DATA-02 | PARTLY | History, hours left and chart (#426, #430, #447). Charging sessions and CSV import are missing. |
+| UI-01 | OPEN | Useful only if the C# app stays; decide after the move to Rust. |
+| UI-02 | PARTLY | Program window with choices per device (#455 to #459). Scaling, contrast and keyboard use are not checked. |
+| UI-03 | DONE | Rust tray and window for Windows, macOS and Linux. |
+| UPD-01 | PARTLY | macOS checks a publisher signature of the checksum file. Windows checks SHA-256 only. |
+| UPD-02 | PARTLY | Portable Windows copy: the file is checked again before the swap, old copy comes back when the start fails (#405). No publisher signature. |
+| UPD-03 | OPEN | Linux has no automatic update; #411 was closed. |
+| UPD-04 | PARTLY | macOS: signature and bundle checks, health check and return to the old copy (#405). High Sierra has no automatic update. |
+| DEV-01 | PARTLY | Mouse model on Windows, Linux and in Rust (#403, #452). DPI, polling rate and firmware are read on Linux only. |
+| DEV-02 | PARTLY | Linux tool sets DPI and polling rate and reads them back. No profiles, nothing in the other apps. |
+| DOCK-01 | PARTLY | Clock, charge and a panel with date and load on the dock screen (#423, #424, #454). Brightness and pictures are missing. |
+| KEY-01 | PARTLY | AULA L99 charge on Windows, in Rust (#414) and on Linux (#469). Sleep and wake are not checked. |
+| KEY-02 | OPEN | Needs a recording of the original program first. |
+| INTG-01 | PARTLY | Local read-only API in the Windows app and in Rust (#435), Home Assistant preview. No Prometheus. |
+| PERF-01 | PARTLY | First four-minute measurements, see [rust/README.md](../rust/README.md) (#462). The 168-hour run and measurements with devices are missing. |
+| CI-01 | PARTLY | Fixed Rust version and dependencies, tests on three systems, random replies for the Rust decoder. Licence list and security advisory check are missing (#142). |
+| PKG-01 | PARTLY | Rust setup program for Windows (#460, #466, #467) and Linux packages for the Python tool. Rust app for macOS is in #471. |
