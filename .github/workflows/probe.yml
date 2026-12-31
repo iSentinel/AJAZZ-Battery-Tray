@@ -1,0 +1,14 @@
+name: Probe notifications
+on:
+  push:
+    branches: [claude/probe-toast-1798687100]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File probe.ps1
