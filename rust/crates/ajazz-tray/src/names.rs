@@ -159,15 +159,21 @@ impl Names {
     pub fn parse(text: &str) -> Self {
         let mut names = Self::default();
         for (device, value) in text.lines().filter_map(split_line) {
-            let mut parts = value.split('|');
-            if let Some(name) = parts.next().and_then(usable) {
-                names.by_device.insert(device.to_owned(), name.to_owned());
-            }
-            for part in parts {
-                names.take_part(device, part);
-            }
+            names.add_line(device, value);
         }
         names
+    }
+
+    /// Remember what one line of the file says: `value` is the text after
+    /// `device=`.
+    pub fn add_line(&mut self, device: &str, value: &str) {
+        let mut parts = value.split('|');
+        if let Some(name) = parts.next().and_then(usable) {
+            self.by_device.insert(device.to_owned(), name.to_owned());
+        }
+        for part in parts {
+            self.take_part(device, part);
+        }
     }
 
     /// Remember what one part of a line after the name says. The first
@@ -338,6 +344,14 @@ pub fn prepare_file(path: &Path, devices: &[String]) -> std::io::Result<()> {
     change_file(path, |text| with_missing_devices(text, devices))
 }
 
+/// The text of the file at `path`; a missing file counts as empty.
+pub(crate) fn read_or_empty(path: &Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(String::new()),
+        read => read,
+    }
+}
+
 /// Replace the text of the file at `path` with what `change` makes of
 /// it; `None` leaves the file alone. A missing file counts as empty.
 ///
@@ -348,12 +362,7 @@ pub(crate) fn change_file(
     path: &Path,
     change: impl Fn(&str) -> Option<String>,
 ) -> std::io::Result<()> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
-    };
-    let Some(next) = change(&text) else {
+    let Some(next) = change(&read_or_empty(path)?) else {
         return Ok(());
     };
     if let Some(folder) = path.parent() {
