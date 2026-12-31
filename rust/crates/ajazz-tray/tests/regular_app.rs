@@ -296,3 +296,33 @@ fn what_cannot_be_read_is_tried_again() {
     assert!(devices.unsaved().is_empty());
     fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn an_own_line_counts_even_when_the_old_files_cannot_be_read() {
+    let (folder, regular) = regular_app("own-line", AULA_KEY);
+    let names = folder.join("names.txt");
+    let files = OwnFiles {
+        names: &names,
+        history: Some(&folder.join("history")),
+    };
+    let device = (KEYBOARD, AULA_KEY);
+    let mut devices = RegularDevices::open(regular.clone()).unwrap();
+    // A folder in the place of the history file cannot be read as one.
+    fs::create_dir(regular.join("aula-l99-history.csv")).unwrap();
+    assert!(devices.take_over(device, files, 0).is_err());
+    assert!(!devices.unsaved().is_empty());
+
+    // The user gives the device a name here before the next try.
+    let own = format!("{KEYBOARD}=My keyboard\n");
+    fs::write(&names, &own).unwrap();
+    assert!(!devices.take_over(device, files, 0).unwrap());
+    assert!(devices.unsaved().is_empty(), "nothing covers the own name");
+
+    // The next start, with damaged settings of the regular app as well.
+    fs::write(regular.join("settings.json"), "{").unwrap();
+    let mut devices = RegularDevices::open(regular).unwrap();
+    assert!(!devices.take_over(device, files, 0).unwrap());
+    assert!(devices.unsaved().is_empty());
+    assert_eq!(fs::read_to_string(&names).unwrap(), own);
+    fs::remove_dir_all(&folder).unwrap();
+}
