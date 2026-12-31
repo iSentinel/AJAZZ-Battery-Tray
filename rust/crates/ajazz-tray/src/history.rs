@@ -8,9 +8,9 @@ use ajazz_core::history::{
     estimate_drain, format_row, parse_row, retain, should_record, Reading, Sample, HEADER,
     KEEP_ROWS, KEEP_SECONDS, MAX_GAP_SECONDS,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// Old lines are removed from a file once in this many seconds (a day).
@@ -31,11 +31,23 @@ pub fn file_name(device: &str) -> String {
     format!("{name}.csv")
 }
 
+/// Every usable line of the file at `path`; none when there is no file.
+/// A file that is there but cannot be read is an error, so it is never
+/// mistaken for an empty one and written over.
+fn load_samples(path: &Path) -> io::Result<Vec<Sample>> {
+    let bytes = match std::fs::read(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+        read => read?,
+    };
+    // A damaged character costs its own line only.
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.lines().filter_map(parse_row).collect())
+}
+
 /// Every readable observation in the file at `path`; none when there
-/// is no file.
+/// is no file or it cannot be read.
 pub fn read_samples(path: &Path) -> Vec<Sample> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
-    text.lines().filter_map(parse_row).collect()
+    load_samples(path).unwrap_or_default()
 }
 
 /// Replace the file at `path` with the header and `samples`, all or
@@ -56,15 +68,20 @@ fn rewrite(path: &Path, samples: &[Sample]) -> io::Result<()> {
 /// Add the observations in the file `other` to the file at `path`, for
 /// example those of the regular app. Lines too old to keep at `now` are
 /// left out; `other` is only read. Nothing happens when it has none.
+/// Doing this again adds nothing: a second that already has a line in
+/// the file at `path` gets no other one.
 pub fn add_from(path: &Path, other: &Path, now: u64) -> io::Result<()> {
-    let mut samples = read_samples(other);
-    if samples.is_empty() {
+    let mut samples = load_samples(path)?;
+    let times: BTreeSet<u64> = samples.iter().map(|sample| sample.time).collect();
+    let mut added = load_samples(other)?;
+    added.retain(|sample| !times.contains(&sample.time));
+    if added.is_empty() {
         return Ok(());
     }
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    samples.extend(read_samples(path));
+    samples.append(&mut added);
     rewrite(path, &retain(samples, now))
 }
 
@@ -112,7 +129,7 @@ impl DeviceHistory {
     /// Open the history at `path`: drop lines that are too old or
     /// damaged and remember the newest ones.
     fn open(path: PathBuf, now: u64) -> io::Result<Self> {
-        let samples = retain(read_samples(&path), now);
+        let samples = retain(load_samples(&path)?, now);
         rewrite(&path, &samples)?;
         let mut stretch = Vec::new();
         for sample in &samples {

@@ -1,5 +1,11 @@
 # Proposed Rust core architecture (ADR)
 
+Update 2026-12-31: the core and a full Rust tray are in `main` as an
+experiment. On Windows and High Sierra the Rust program takes the place of the
+old app instead of being connected to it; see the
+[development plan](NEXT_DEVELOPMENT_PLAN.md#1-where-the-project-stands-2026-12-31).
+The text below is the original proposal.
+
 Status: PROPOSED, 2026-12-18. Decision gate: after the read-only PoC and
 comparative validation. No production runtime dependency or default changes
 are introduced here.
