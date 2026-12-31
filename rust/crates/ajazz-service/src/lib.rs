@@ -290,6 +290,20 @@ impl Service {
         self.devices.insert(identity, device);
     }
 
+    /// Give every battery interface that is plugged in now its name,
+    /// without reading it. So choices that belong to a name can be made
+    /// before the first reading, which may already raise an alert.
+    pub fn find_devices(&mut self, backend: &dyn HidBackend) -> Result<(), HidError> {
+        for info in backend.interfaces()? {
+            if info.is_battery_endpoint() {
+                self.track(info.identity, apex_kind(&info));
+            } else if self.aula_l99 && aula_l99::is_battery_endpoint(&info) {
+                self.track(info.identity, AULA_KIND.to_owned());
+            }
+        }
+        Ok(())
+    }
+
     /// Feed one result per tracked device to its monitor.
     fn apply(&mut self, results: Vec<(DeviceId, PollResult)>) -> Vec<DeviceUpdate> {
         let thresholds = self.thresholds;

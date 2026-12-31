@@ -138,7 +138,7 @@ fn a_device_brings_its_choices_and_history_once() {
     fs::write(&own_history, format!("{HEADER}\n{LATER}\n")).unwrap();
     let files = OwnFiles {
         names: &names,
-        history: &history,
+        history: Some(&history),
     };
     let now = parse_row(LATER).unwrap().time + 60;
     let device = (KEYBOARD, AULA_KEY);
@@ -171,7 +171,7 @@ fn a_device_the_regular_app_does_not_know_changes_nothing() {
     let names = folder.join("names.txt");
     let files = OwnFiles {
         names: &names,
-        history: &folder.join("history"),
+        history: Some(&folder.join("history")),
     };
     let mut devices = RegularDevices::open(regular).unwrap();
     assert!(!devices.take_over((DOCK, "DEF"), files, 0).unwrap());
@@ -187,7 +187,7 @@ fn a_file_of_the_windows_app_itself_is_understood() {
     let names = folder.join("names.txt");
     let files = OwnFiles {
         names: &names,
-        history: &folder.join("history"),
+        history: Some(&folder.join("history")),
     };
     let mut devices = RegularDevices::open(regular).unwrap();
     // The key that app made for the path in the test of `ajazz-hid`.
@@ -202,5 +202,97 @@ fn a_file_of_the_windows_app_itself_is_understood() {
         taken.line(KEYBOARD),
         Some(format!("{KEYBOARD}=Keyboard | icon=off"))
     );
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn levels_of_a_device_do_not_count_while_all_notifications_are_off() {
+    let (folder, regular) = regular_app("muted", AULA_KEY);
+    let on = r#""NotificationsEnabled": true"#;
+    assert!(WINDOWS_FILE.contains(on));
+    let text = WINDOWS_FILE.replace(on, r#""NotificationsEnabled": false"#);
+    fs::write(regular.join("settings.json"), &text).unwrap();
+    let names = folder.join("names.txt");
+    let files = OwnFiles {
+        names: &names,
+        history: None,
+    };
+    let key = "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84";
+    let mut devices = RegularDevices::open(regular).unwrap();
+    assert!(devices.take_over((DOCK, key), files, 0).unwrap());
+    // The device follows the levels for every device, and those are off.
+    assert!(Names::load(&names).alerts().is_empty());
+    assert_eq!(alerts_text(from_windows_file(&text).unwrap().alerts), "");
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn with_the_history_off_only_the_choices_come_along() {
+    let (folder, regular) = regular_app("no-history", AULA_KEY);
+    fs::write(regular.join("aula-l99-history.csv"), EARLIER).unwrap();
+    let names = folder.join("names.txt");
+    let files = OwnFiles {
+        names: &names,
+        history: None,
+    };
+    let now = parse_row(LATER).unwrap().time;
+    let mut devices = RegularDevices::open(regular).unwrap();
+    assert!(devices.take_over((KEYBOARD, AULA_KEY), files, now).unwrap());
+    assert_eq!(Names::load(&names).own(KEYBOARD), "Desk  one");
+    assert!(!folder.join("history").exists());
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_second_try_adds_no_history_line_twice() {
+    let (folder, regular) = regular_app("again", AULA_KEY);
+    fs::write(
+        regular.join("aula-l99-history.csv"),
+        format!("{EARLIER}\n{LATER}\n"),
+    )
+    .unwrap();
+    let (names, history) = (folder.join("names.txt"), folder.join("history"));
+    let files = OwnFiles {
+        names: &names,
+        history: Some(&history),
+    };
+    let now = parse_row(LATER).unwrap().time + 60;
+    for _ in 0..2 {
+        let mut devices = RegularDevices::open(regular.clone()).unwrap();
+        assert!(devices.take_over((KEYBOARD, AULA_KEY), files, now).unwrap());
+        assert_eq!(read_samples(&history.join(file_name(KEYBOARD))).len(), 2);
+        // As if the program had ended before it could write the names.
+        fs::remove_file(&names).unwrap();
+    }
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn what_cannot_be_read_is_tried_again() {
+    let (folder, regular) = regular_app("unreadable", AULA_KEY);
+    let (names, history) = (folder.join("names.txt"), folder.join("history"));
+    let files = OwnFiles {
+        names: &names,
+        history: Some(&history),
+    };
+    let device = (KEYBOARD, AULA_KEY);
+    let mut devices = RegularDevices::open(regular.clone()).unwrap();
+    // A folder in the place of a file cannot be read as one.
+    let old_history = regular.join("aula-l99-history.csv");
+    fs::create_dir(&old_history).unwrap();
+    assert!(devices.take_over(device, files, 0).is_err());
+    assert!(!names.exists(), "not marked as taken over");
+    assert!(devices.unsaved()[KEYBOARD].starts_with("Desk  one"));
+
+    fs::remove_dir(&old_history).unwrap();
+    let settings = regular.join("settings.json");
+    let whole = fs::read_to_string(&settings).unwrap();
+    fs::write(&settings, &whole[..20]).unwrap();
+    assert!(devices.take_over(device, files, 0).is_err());
+    assert!(!names.exists());
+
+    fs::write(&settings, whole).unwrap();
+    assert!(devices.take_over(device, files, 0).unwrap());
+    assert!(devices.unsaved().is_empty());
     fs::remove_dir_all(&folder).unwrap();
 }

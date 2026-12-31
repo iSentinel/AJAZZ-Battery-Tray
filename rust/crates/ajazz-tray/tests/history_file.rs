@@ -167,3 +167,15 @@ fn a_failed_write_gives_no_estimate_then_or_afterwards() {
     assert_eq!(after.unwrap(), None);
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_history_that_cannot_be_read_is_not_written_over() {
+    let folder = folder("unreadable");
+    // A folder in the place of the file cannot be read as one.
+    let path = folder.join(file_name(DOCK));
+    std::fs::create_dir_all(&path).unwrap();
+    let mut history = History::new(folder.clone());
+    assert!(history.record(DOCK, MOMENT, Reading::Online(57)).is_err());
+    assert!(path.is_dir());
+    std::fs::remove_dir_all(folder).unwrap();
+}

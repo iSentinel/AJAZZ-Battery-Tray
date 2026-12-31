@@ -200,6 +200,8 @@ pub enum Text {
     OpenHistory,
     /// Menu line: the battery history could not be written.
     HistoryFailed,
+    /// Menu line: choices of the regular app were not saved here yet.
+    TakeOverFailed,
     /// Menu line after a device name: hours left; has `{count}`.
     HoursLeft,
     /// Menu command: open the page with the battery chart.
@@ -343,6 +345,7 @@ impl Text {
         Text::Refresh,
         Text::OpenHistory,
         Text::HistoryFailed,
+        Text::TakeOverFailed,
         Text::HoursLeft,
         Text::ShowChart,
         Text::ChartFailed,
@@ -915,6 +918,11 @@ fn own_choice_texts(text: Text) -> Translations {
             "type a name, then Enter",
             "введите имя и нажмите Enter",
             "введіть ім'я та натисніть Enter",
+        ),
+        Text::TakeOverFailed => (
+            "Not everything from the regular app could be taken over. Trying again.",
+            "Не всё из обычной версии удалось перенести. Попытка повторится.",
+            "Не все зі звичайної версії вдалося перенести. Спроба повториться.",
         ),
         _ => ("", "", ""),
     }

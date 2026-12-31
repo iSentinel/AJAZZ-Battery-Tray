@@ -306,6 +306,13 @@ along too. This happens once per device: it then has a line in
 `device-names.txt`, and a device with a line is left alone. A mouse on a
 cable is new here, because the regular app reads docks only.
 
+This happens before the first battery reading, so a device you silenced
+there stays silent here. If the battery notifications were turned off there
+altogether, they are off here too, and the levels of single devices are not
+taken over. With "Keep battery history" off, no history is taken over. If
+something cannot be read or saved, the menu says so, your choices are used
+all the same, and the program tries again at the next reading.
+
 To take everything over again, choose "Exit", delete `settings.txt` and
 `device-names.txt` of this program and start it.
 
