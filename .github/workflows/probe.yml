@@ -11,4 +11,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: cmd
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File probe.ps1
+        run: pwsh -NoProfile -File probe.ps1
