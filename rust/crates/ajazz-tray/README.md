@@ -4,12 +4,14 @@ Status: EXPERIMENT, not released yet. It is meant to take the place of
 the AJAZZ Battery Tray app on Windows; its setup program removes that app.
 Tried on real computers so far:
 
-- Windows, 2026-12-23: an early version showed the mouse and the keyboard.
+- Windows, 2026-12-23: an early version showed the mouse and the keyboard,
+  kept its settings and notified when the receiver was unplugged.
 - Debian with KDE, 2026-12-24: the tray and the panel on the dock with a
   white AJ159; the mouse model is shown in the menu and on the dock.
 
-Notifications, saved settings and the setup program were not tried on a
-real desktop yet. Please report what you see.
+The setup program, and notifications in the name of "AJAZZ Battery Tray"
+instead of "Windows PowerShell", were not tried on a real desktop yet.
+Please report what you see.
 
 ## What it does
 
