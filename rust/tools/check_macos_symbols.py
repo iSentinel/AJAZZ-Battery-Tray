@@ -76,7 +76,7 @@ CLASS_PREFIX = "OBJC_CLASS_$_"
 # One line of "nm": "(undefined) external _name (from Library)".
 SYMBOL_LINE = re.compile(r"\(undefined\) external _(\S+)")
 # One message of the compiler: "file:line:column: kind: text".
-MESSAGE_LINE = re.compile(r":(\d+):\d+: (error|warning): (.*)$")
+MESSAGE_LINE = re.compile(r":(\d+):\d+: (?:fatal )?(error|warning): (.*)$")
 
 
 class CheckError(Exception):
@@ -114,8 +114,8 @@ def compile_source(source: str, macos: str) -> str:
         file.write_text(source, encoding="utf-8")
         command = ["xcrun", "clang", "-fsyntax-only", "-fno-builtin"]
         command += ["-target", f"x86_64-apple-macosx{macos}"]
-        command += ["-ferror-limit=0", "-fno-caret-diagnostics", "-w"]
-        command += ["-Wunguarded-availability", str(file)]
+        command += ["-ferror-limit=0", "-fno-caret-diagnostics"]
+        command += ["-Wno-everything", "-Wunguarded-availability", str(file)]
         done = subprocess.run(
             command, capture_output=True, text=True, check=False
         )
