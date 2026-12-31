@@ -112,6 +112,10 @@ const
   FileShareDelete = 4;
   OpenExisting = 3;
   NoHandle = -1;
+  { Values for WTSQuerySessionInformation, likewise. }
+  CurrentSession = -1;
+  SessionUser = 5;
+  SessionDomain = 7;
 
 var
   { The open program file of the regular app, or NoHandle. }
@@ -127,6 +131,16 @@ external 'CreateFileW@kernel32.dll stdcall';
 
 function CloseHandle(Handle: Integer): Boolean;
 external 'CloseHandle@kernel32.dll stdcall';
+
+function WTSQuerySessionInformation(Server, Session, Kind: Integer;
+  var Buffer, Bytes: Cardinal): Boolean;
+external 'WTSQuerySessionInformationW@wtsapi32.dll stdcall';
+
+procedure WTSFreeMemory(Buffer: Cardinal);
+external 'WTSFreeMemory@wtsapi32.dll stdcall';
+
+function CopyText(Target: String; Source: Cardinal; Size: Integer): Cardinal;
+external 'lstrcpynW@kernel32.dll stdcall';
 
 { Called first. }
 function InitializeSetup: Boolean;
@@ -238,9 +252,39 @@ begin
   Regular := NoHandle;
 end;
 
+{ What Windows knows about the user signed in to the session setup runs
+  in, for example the name; empty when Windows does not tell. }
+function SessionText(Kind: Integer): String;
+var
+  Buffer, Bytes: Cardinal;
+begin
+  Result := '';
+  if not WTSQuerySessionInformation(0, CurrentSession, Kind, Buffer, Bytes) then
+    Exit;
+  { Two bytes for each letter, and an empty one at the end. }
+  Result := StringOfChar(' ', Bytes div 2);
+  CopyText(Result, Buffer, Bytes div 2);
+  SetLength(Result, Bytes div 2 - 1);
+  WTSFreeMemory(Buffer);
+end;
+
+{ Whether setup has the rights of the user who is signed in. After the
+  password of another account it sees the settings, the start-up entry and
+  the programs of that account. False also when this cannot be found out. }
+function SameAccount: Boolean;
+var
+  User: String;
+begin
+  User := SessionText(SessionUser);
+  Result := (User <> '') and (CompareText(User, GetUserNameString) = 0) and
+    (CompareText(SessionText(SessionDomain), GetEnv('USERDOMAIN')) = 0);
+end;
+
 { Try up to the given number of seconds to get hold of this program.
-  Returns False when it still runs then. }
-function WaitForProgram(Seconds: Integer): Boolean;
+  Returns False when it still runs then. Request is a file that asks the
+  program to close, or empty. It is written again every second, because a
+  program that is just starting removes a request as an old one. }
+function WaitForProgram(Seconds: Integer; Request: String): Boolean;
 var
   Left: Integer;
 begin
@@ -248,6 +292,8 @@ begin
   Result := not InUse(ProgramFile) and TakeLock;
   while not Result and (Left > 0) do
   begin
+    if (Request <> '') and (Left mod 4 = 0) then
+      SaveStringToFile(Request, '', False);
     Sleep(250);
     Left := Left - 1;
     Result := not InUse(ProgramFile) and TakeLock;
@@ -280,22 +326,23 @@ end;
   file it looks for, so it can give the dock its clock back. Versions that
   do not know the file, and a copy that hangs, are ended if they are the
   installed copy. Returns False when the program still runs, for example
-  from another folder or for another user. }
+  from another folder or for another user. With the rights of another
+  account than the signed-in one nothing is closed: it would be the program
+  of the wrong user. }
 function CloseProgram: Boolean;
 var
   Request: String;
 begin
-  Result := WaitForProgram(0);
-  if Result then
+  Result := WaitForProgram(0, '');
+  if Result or not SameAccount then
     Exit;
   Request := ExpandConstant('{userappdata}\ajazz-tray\close.request');
-  SaveStringToFile(Request, '', False);
-  Result := WaitForProgram(CloseSeconds);
+  Result := WaitForProgram(CloseSeconds, Request);
   DeleteFile(Request);
   if Result then
     Exit;
   EndProgram(ProgramFile);
-  Result := WaitForProgram(EndSeconds);
+  Result := WaitForProgram(EndSeconds, '');
 end;
 
 { End the regular app and keep it from starting. It leaves nothing on the
@@ -315,18 +362,6 @@ begin
     Left := Left - 1;
     Result := HoldRegularApp;
   end;
-end;
-
-{ Whether setup has the rights of the user who started it. After the
-  password of another account it sees the settings and the start-up entry
-  of that account. }
-function SameAccount: Boolean;
-var
-  Code: Integer;
-begin
-  Result := ExecAsOriginalUser(ExpandConstant('{cmd}'),
-    '/C if /I "%APPDATA%"=="' + ExpandConstant('{userappdata}') + '" (exit 0) else (exit 1)',
-    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
 { Tell the user about a problem and remember the exit code for it. The

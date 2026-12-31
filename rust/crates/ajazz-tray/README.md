@@ -4,12 +4,14 @@ Status: EXPERIMENT, not released yet. It is meant to take the place of
 the AJAZZ Battery Tray app on Windows; its setup program removes that app.
 Tried on real computers so far:
 
-- Windows, 2026-12-23: an early version showed the mouse and the keyboard.
+- Windows, 2026-12-23: an early version showed the mouse and the keyboard,
+  kept its settings and notified when the receiver was unplugged.
 - Debian with KDE, 2026-12-24: the tray and the panel on the dock with a
   white AJ159; the mouse model is shown in the menu and on the dock.
 
-Notifications, saved settings and the setup program were not tried on a
-real desktop yet. Please report what you see.
+The setup program, and notifications in the name of "AJAZZ Battery Tray"
+instead of "Windows PowerShell", were not tried on a real desktop yet.
+Please report what you see.
 
 ## What it does
 
@@ -290,7 +292,9 @@ version shows the charge on the dock screen, choose "Exit" in its menu
 yourself first. The program cannot start while setup is working. Only the
 installed copy of this user is ended. A copy started from another folder is
 asked too, but never ended by force, and one of another user is left alone;
-setup then says that the program still runs and changes nothing. The
+setup then says that the program still runs and changes nothing. The same
+happens when you give the password of another Windows account while the
+program runs: setup closes nothing then, neither for you nor for them. The
 program is removed in the Windows settings under "Apps"; its start-up
 entry goes with it, your settings, names and history stay.
 
