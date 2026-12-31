@@ -189,6 +189,15 @@ fn load_settings() -> Settings {
     settings_path().map_or_else(Settings::default, |path| Settings::load(&path))
 }
 
+/// At the very first start, use the choices of the regular app. When
+/// nothing is found or saved, the defaults stay in use.
+fn take_over_settings() {
+    let first_start = settings_path().is_some_and(|path| matches!(path.try_exists(), Ok(false)));
+    if let Some(settings) = first_start.then(system::regular_app_settings).flatten() {
+        save_settings(settings);
+    }
+}
+
 /// Save the settings. Returns false when they could not be saved.
 fn save_settings(settings: Settings) -> bool {
     settings_path().is_some_and(|path| settings.save(&path).is_ok())
@@ -576,6 +585,7 @@ pub fn run() {
         }
         other => other,
     };
+    take_over_settings();
     run_event_loop();
 }
 

@@ -266,8 +266,8 @@ Turn it on in the window of the program then; starting setup again does not
 help, because the regular app is already gone. If you gave the
 password of another Windows account, setup changes nothing and asks you to
 remove the regular app yourself first. The settings and history
-of the regular app stay in their folder, but this program does not take
-them over. To go back, remove this program and install the regular app
+of the regular app stay in their folder; see "Choices of the regular app"
+for what this program takes over. To go back, remove this program and install the regular app
 again. A portable copy of the regular app is left alone; do not run both
 at the same time.
 
@@ -285,6 +285,23 @@ entry goes with it, your settings, names and history stay.
 
 Status: installed and removed on a build machine only, not on a real
 computer yet.
+
+## Choices of the regular app
+
+On its very first start, when it has no settings file yet, the program
+uses what you chose in the regular AJAZZ Battery Tray (Windows, macOS or
+the High Sierra edition): the reading interval, the language, the
+notification levels, the notification about an unplugged receiver, the
+battery history switch, the automatic dock clock, the AULA L99 keyboard,
+separate icons and the daily look for a new version. A choice the regular
+app has not stored keeps the default of this program. The files of the
+regular app are only read.
+
+Not taken over yet: names, colors, levels and intervals of single
+devices, and the battery history.
+
+To take the choices over again, choose "Exit", delete `settings.txt` of
+this program and start it.
 
 ## macOS (Intel, 10.13 High Sierra or newer)
 

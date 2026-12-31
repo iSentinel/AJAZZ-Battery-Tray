@@ -4,6 +4,8 @@
 use super::Message;
 use ajazz_tray::bluetooth::{known_device, merged, BluetoothDevice};
 use ajazz_tray::notice::Notice;
+use ajazz_tray::regular_app::from_windows_file;
+use ajazz_tray::settings::Settings;
 use ajazz_tray::startup::{command_for, is_command_for, ENTRY_NAME, RUN_KEY};
 use ajazz_tray::texts::Text;
 use std::ffi::OsStr;
@@ -33,6 +35,14 @@ pub(crate) fn prepare(_event_loop: &mut EventLoop<Message>) {}
 /// The user's settings folder: `%APPDATA%`.
 pub(crate) fn settings_folder() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
+}
+
+/// The choices made in the regular Windows app, if it was used here.
+pub(crate) fn regular_app_settings() -> Option<Settings> {
+    let file = settings_folder()?
+        .join("AJAZZBatteryTray")
+        .join("settings.json");
+    from_windows_file(&std::fs::read_to_string(file).ok()?)
 }
 
 /// Show `folder` in Explorer.
