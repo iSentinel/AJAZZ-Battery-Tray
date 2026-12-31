@@ -31,6 +31,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = 'AJAZZBatteryTrayRust'
+$sender = 'iSentinel.AjazzBatteryTray.Rust'
+$senderKey = "HKLM:\Software\Classes\AppUserModelId\$sender"
+$shortcutName = 'AJAZZ Battery Tray (Rust experiment).lnk'
 $folder = Join-Path ([IO.Path]::GetTempPath()) "ajazz setup $PID"
 $program = Join-Path $folder 'ajazz-tray.exe'
 $remover = Join-Path $folder 'unins000.exe'
@@ -109,7 +112,18 @@ function Set-StartCommand([string]$Command, [string]$Name = $runValue) {
     Set-ItemProperty $runKey $Name $Command
 }
 
+# The sender name stored in the Start menu shortcut of the program.
+function Get-ShortcutSender {
+    $menu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs'
+    $shortcut = (New-Object -ComObject Shell.Application).NameSpace($menu).ParseName($shortcutName)
+    if ($shortcut) { $shortcut.ExtendedProperty('System.AppUserModel.ID') }
+}
+
 Assert ((Install) -eq 0) 'the program is installed'
+# Windows itself cannot be asked: before the first notification it reports
+# an error for every sender, and afterwards it accepts any made-up name.
+Assert ((Get-ItemProperty $senderKey).DisplayName -eq 'AJAZZ Battery Tray') 'its sender name is registered'
+Assert ((Get-ShortcutSender) -eq $sender) 'its shortcut has the sender name'
 foreach ($name in 'ajazz-tray.exe', 'README-tray.md', 'LICENSE', 'LICENSE-Inter-font.txt') {
     Assert (Test-Path (Join-Path $folder $name)) "$name is there"
 }
@@ -127,6 +141,7 @@ try {
 Set-StartCommand '"C:\other\ajazz-tray.exe"'
 Uninstall
 Assert (-not (Test-Path $program)) 'the program is removed'
+Assert (-not (Test-Path $senderKey)) 'its sender name is removed'
 Assert ($null -ne (Get-StartCommand)) 'the start-up entry of another copy stays'
 
 Assert ((Install) -eq 0) 'the program is installed again'

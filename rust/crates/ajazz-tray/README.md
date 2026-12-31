@@ -1,10 +1,17 @@
 # ajazz-tray (experimental tray icon for Windows, macOS and Linux)
 
-Status: EXPERIMENT. It does not replace the AJAZZ Battery Tray app. It
-exists to try a tray program built on the shared Rust core. The first
-version was tried by the owner on Windows on 2026-12-23 and showed both
-the mouse and the keyboard; notifications and saved settings are newer
-and not tried on a real desktop yet. Please report what you see.
+Status: EXPERIMENT, not released yet. It is meant to take the place of
+the AJAZZ Battery Tray app on Windows; its setup program removes that app.
+Tried on real computers so far:
+
+- Windows, 2026-12-23: an early version showed the mouse and the keyboard,
+  kept its settings and notified when the receiver was unplugged.
+- Debian with KDE, 2026-12-24: the tray and the panel on the dock with a
+  white AJ159; the mouse model is shown in the menu and on the dock.
+
+The setup program, and notifications in the name of "AJAZZ Battery Tray"
+instead of "Windows PowerShell", were not tried on a real desktop yet.
+Please report what you see.
 
 ## What it does
 
@@ -29,8 +36,9 @@ and not tried on a real desktop yet. Please report what you see.
   so on). A level turned on while the battery is already below it
   notifies once at the next reading, unless that level was already
   passed together with a more urgent notification (then it waits until
-  the mouse is charged again). The sender is shown as "Windows
-  PowerShell", because the program has no identity of its own there yet. Notifications follow the Windows settings (Focus
+  the mouse is charged again). The sender is "AJAZZ
+  Battery Tray" after an installation with the setup program, and
+  "Windows PowerShell" for a copy that was only unpacked. Notifications follow the Windows settings (Focus
   assist can hide them).
 - Texts in English, Russian and Ukrainian. The language follows Windows;
   the choice "Language" in the window overrides it. Device names and error details stay
@@ -118,8 +126,7 @@ and not tried on a real desktop yet. Please report what you see.
   mouse gives no answer, the line looks as before. Your own name for
   the device, see below, is shown instead of the model. If you pair
   another mouse with the same dock, the new model shows after the next
-  time the mouse slept or the dock was unplugged. Not tried with a real dock in this program yet; the
-  Windows app asks the same question.
+  time the mouse slept or the dock was unplugged. Tried with a white AJ159.
 - Lets you give devices your own names: type one under "Each device" on
   the page "Battery" of the window and press Enter; an empty field
   brings the usual name back. The same place has the device's own
@@ -363,8 +370,8 @@ To build the app on a Mac, see `bash rust/macos/build-app.sh --help`.
 ## Linux
 
 The same program builds for Linux and shows the number in the tray of
-the desktop. Status: compiled and started in a test session without a
-tray; not tried on a real desktop yet. The Python app in `linux/` stays
+the desktop. Status: tried on Debian with KDE and a white AJ159 on
+2026-12-24; other desktops were not tried. The Python app in `linux/` stays
 the Linux app; this is a trial next to it.
 
 What it needs:

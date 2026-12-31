@@ -11,6 +11,9 @@
 #endif
 #define AppName "AJAZZ Battery Tray (Rust experiment)"
 #define AppExe "ajazz-tray.exe"
+; The name the program gives Windows with its notifications. The same one
+; is in src/shell/system_windows.rs.
+#define NotificationId "iSentinel.AjazzBatteryTray.Rust"
 
 [Setup]
 AppId={{F8E57D16-CCDC-4F96-B239-F428A9A843FC}
@@ -75,7 +78,11 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\crates\ajazz-core\fonts\OFL.txt"; DestDir: "{app}"; DestName: "LICENSE-Inter-font.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#NotificationId}"
+
+; The sender Windows shows above the notifications of the program.
+[Registry]
+Root: HKLM; Subkey: "Software\Classes\AppUserModelId\{#NotificationId}"; ValueType: string; ValueName: "DisplayName"; ValueData: "AJAZZ Battery Tray"; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Check: RegularGone
