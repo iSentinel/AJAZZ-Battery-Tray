@@ -87,8 +87,18 @@ fn reads_the_keyboard_battery_when_asked() {
 #[test]
 fn verbose_shows_the_whole_reply() {
     let (_, out, _) = ajazz("battery --verbose --aula-l99", battery_reply(76));
-    let shown = "  reply 32 bytes, first 12: 20 01 00 4C 00 00 00 00 00 00 00 00 -> battery 76%";
+    let shown =
+        "  reply 32 bytes, first 12: 20 01 00 4C 00 00 00 00 00 00 00 00; rest zero -> battery 76%";
     assert!(out.trim_end().ends_with(shown), "{out}");
+
+    let mut reply = battery_reply(76).unwrap();
+    (reply[13], reply[31]) = (1, 0xAB);
+    let (_, out, _) = ajazz("battery --verbose --aula-l99", Some(reply));
+    assert!(
+        out.contains("; rest not zero at 13 31 -> battery 76%"),
+        "{out}"
+    );
+    assert!(!out.contains("AB"), "values are not shown");
 }
 
 #[test]

@@ -92,7 +92,8 @@ DEVICE COMMANDS (need a connected dock or mouse):
                With --aula-l99, also ask an AULA L99 keyboard dongle
                (05AC:024F, interface 3). Use it only with an L99: other
                AULA keyboards share these IDs and were not tested.
-               --verbose shows the first 12 bytes of its battery reply;
+               --verbose shows the first 12 bytes of its battery reply
+               and which of the others are not zero;
                bytes of any other report from the dongle are not shown.
                With --json, print one line for scripts instead, such as
                {\"devices\":[{\"name\":\"2.4 GHz dock 3151:5007 #1\",
