@@ -289,10 +289,31 @@ computer yet.
 ## macOS (Intel, 10.13 High Sierra or newer)
 
 The same program builds for macOS and shows the number in the menu bar.
-Status: only compiled so far (the build is checked to allow macOS
-10.13); nobody has started it on a Mac yet. It may fail to start on
-High Sierra if a library it uses needs a newer system; that is exactly
-what the first test should show.
+Status: the build machine starts the app and its window on macOS 15 and
+checks that the program needs no system function newer than macOS 10.13.
+Nobody has started it on High Sierra or with a real dock yet.
+
+How to try it:
+
+1. Download `ajazz-rust-app-macos-intel-10.13` from the latest run of the
+   "Test experimental Rust core" workflow and unpack it until you see
+   `AJAZZ Battery Tray Rust.app`.
+2. Move the app to the "Applications" folder. This matters: macOS runs a
+   downloaded app that was not moved from a temporary copy, and then
+   "Start at sign-in" cannot be turned on.
+3. Quit the regular AJAZZ Battery Tray app. Both can stay installed, but
+   do not run them at the same time.
+4. Hold the Control key, click the app, choose "Open" and confirm. This is
+   needed once, because the app is not signed with an Apple certificate.
+   On macOS 15 and newer, start it, then choose "Open Anyway" in System
+   Settings, "Privacy & Security".
+
+If nothing appears in the menu bar, start it in Terminal and send the text
+it shows:
+
+```sh
+"/Applications/AJAZZ Battery Tray Rust.app/Contents/MacOS/ajazz-tray"
+```
 
 Differences from Windows:
 
@@ -302,26 +323,12 @@ Differences from Windows:
 - "Start at sign-in" in the window writes or removes the start-up file
   `~/Library/LaunchAgents/io.github.isentinel.ajazz-tray-rust.plist`.
   It takes effect at the next sign-in and points at the place the
-  program was started from, so tick it again after moving the file;
+  program was started from, so tick it again after moving the app;
 - settings are kept in
   `~/Library/Application Support/ajazz-tray/settings.txt`;
 - no Dock icon; close it with "Exit" in its menu.
 
-How to try it:
-
-1. Download `ajazz-cli-macos-intel-10.13-experimental` from the latest
-   run of the "Test experimental Rust core" workflow and unpack it.
-2. Quit the AJAZZ Battery Tray app first.
-3. In Terminal, in the unpacked folder:
-
-   ```sh
-   chmod +x ajazz-tray ajazz
-   xattr -d com.apple.quarantine ajazz-tray ajazz   # only if macOS blocks them
-   ./ajazz-tray
-   ```
-
-   Terminal stays busy while the program runs. If it stops with an
-   error, copy the text from Terminal and send it.
+To build the app on a Mac, see `bash rust/macos/build-app.sh --help`.
 
 ## Linux
 

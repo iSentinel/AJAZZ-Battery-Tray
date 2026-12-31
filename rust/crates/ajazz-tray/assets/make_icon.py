@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Draw the program icon of ajazz-tray and save it as a Windows .ico file.
+"""Draw the program icon of ajazz-tray for Windows (.ico) and macOS (.icns).
 
 The icon is a green rounded square with a white battery that is about
 three quarters full. It is used for the program file itself (Explorer,
-task manager). The number shown in the tray is drawn by the program at
-run time and has nothing to do with this file.
+task manager, Finder). The number shown in the tray is drawn by the program at
+run time and has nothing to do with these files.
 
 Run it again only when the look of the icon should change:
 
     pip install pillow loguru
-    python make_icon.py            # writes ajazz-tray.ico next to this script
+    python make_icon.py            # writes ajazz-tray.ico and .icns here
     python make_icon.py --preview  # also writes ajazz-tray-preview.png
 """
 
@@ -49,13 +49,15 @@ def draw_icon() -> Image.Image:
 def parse_arguments() -> argparse.Namespace:
     """Read the command line options."""
     parser = argparse.ArgumentParser(
-        description="Draw the ajazz-tray program icon and save it as an .ico file."
+        description="Draw the ajazz-tray program icon and save it as an .ico "
+        "file (Windows) and an .icns file (macOS)."
     )
     parser.add_argument(
         "--output",
         type=Path,
         default=Path(__file__).with_name("ajazz-tray.ico"),
-        help="where to write the icon (default: ajazz-tray.ico next to this script)",
+        help="where to write the Windows icon; the macOS icon goes next to it "
+        "(default: ajazz-tray.ico next to this script)",
     )
     parser.add_argument(
         "--preview",
@@ -72,6 +74,10 @@ def main() -> None:
     sizes = [(size, size) for size in ICON_SIZES]
     picture.save(arguments.output, format="ICO", sizes=sizes)
     logger.info("Icon written to {}", arguments.output)
+    mac_path = arguments.output.with_suffix(".icns")
+    # The usual sizes for macOS are chosen by the picture library.
+    picture.save(mac_path, format="ICNS")
+    logger.info("Icon written to {}", mac_path)
     if arguments.preview:
         preview_path = arguments.output.with_name("ajazz-tray-preview.png")
         picture.resize((256, 256), Image.LANCZOS).save(preview_path)

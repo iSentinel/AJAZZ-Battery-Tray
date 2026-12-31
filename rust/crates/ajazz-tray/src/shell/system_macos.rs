@@ -6,7 +6,9 @@
 use super::Message;
 use ajazz_tray::bluetooth::BluetoothDevice;
 use ajazz_tray::notice::{osascript_arguments, Notice};
-use ajazz_tray::startup::{agent_file_name, agent_plist, is_agent_for, update_start_file};
+use ajazz_tray::startup::{
+    agent_file_name, agent_plist, is_agent_for, is_temporary_copy, update_start_file,
+};
 use ajazz_tray::texts::Text;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -54,8 +56,8 @@ pub(crate) fn bluetooth_devices() -> Vec<BluetoothDevice> {
 pub(crate) const CAN_NOTIFY: bool = true;
 
 /// Show a notification through the system's own `osascript` tool,
-/// which works for a single program file too (a packaged app is not
-/// needed). macOS shows it under the name "Script Editor". A failure is
+/// which works for a single program file and for an app without a
+/// certificate. macOS shows it under the name "Script Editor". A failure is
 /// ignored: the menu bar icon still changes its color and number.
 pub(crate) fn notify(notice: &Notice) {
     let mut tool = std::process::Command::new("/usr/bin/osascript");
@@ -85,10 +87,12 @@ fn agent_path() -> Option<PathBuf> {
     Some(agents.join(agent_file_name()))
 }
 
-/// Full path of this program file, as text.
+/// Full path of this program file, as text. `None` when macOS runs a
+/// temporary copy of the app.
 fn program_path() -> Option<String> {
     let path = std::env::current_exe().ok()?;
-    path.to_str().map(str::to_owned)
+    let path = path.to_str()?;
+    (!is_temporary_copy(path)).then(|| path.to_owned())
 }
 
 /// Whether macOS is set to start this very program file at sign-in.

@@ -77,6 +77,13 @@ pub fn is_agent_for(stored: &str, program_path: &str) -> bool {
     stored == agent_plist(program_path)
 }
 
+/// True for a program macOS runs from a temporary copy. It does so with
+/// a downloaded app that was not moved to another folder yet. The copy
+/// is gone later, so it is no use as a start-up entry.
+pub fn is_temporary_copy(program_path: &str) -> bool {
+    program_path.contains("/AppTranslocation/")
+}
+
 /// File name of the Linux start-up file. It lives in the user's folder
 /// `~/.config/autostart`; the desktop starts every program described
 /// there when the user signs in.

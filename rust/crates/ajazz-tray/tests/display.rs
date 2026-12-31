@@ -7,7 +7,7 @@ use ajazz_tray::icon::{badge_style, render, IconColor, SIZE};
 use ajazz_tray::notice::notice_for;
 use ajazz_tray::settings::Settings;
 use ajazz_tray::startup::{
-    agent_file_name, agent_plist, command_for, is_agent_for, is_command_for,
+    agent_file_name, agent_plist, command_for, is_agent_for, is_command_for, is_temporary_copy,
 };
 use ajazz_tray::texts::Language::{self, English, Russian, Ukrainian};
 use ajazz_tray::texts::{text, with_number, Text};
@@ -283,6 +283,14 @@ fn the_macos_start_up_file_names_the_program_once() {
     assert!(is_agent_for(&plist, path));
     assert!(!is_agent_for(&plist, "/Users/me/other/ajazz-tray"));
     assert!(!is_agent_for("", path));
+}
+
+#[test]
+fn a_temporary_copy_of_the_macos_app_is_noticed() {
+    let app = "AJAZZ Battery Tray Rust.app/Contents/MacOS/ajazz-tray";
+    let copy = format!("/private/var/folders/ab/T/AppTranslocation/1F-2E/d/{app}");
+    assert!(is_temporary_copy(&copy));
+    assert!(!is_temporary_copy(&format!("/Applications/{app}")));
 }
 
 #[test]
