@@ -134,8 +134,10 @@ Assert ((Install) -eq 0) 'it can be installed again over itself'
 # that Windows had to end would give 1.
 $running = Start-Process $program -PassThru
 $null = $running.Handle
-Assert (Wait-Until { -not (Test-LockFree) }) 'the program runs'
-Start-Sleep 3
+# Look at the lock only once the program has it: a look takes the lock for a
+# moment, and a program that starts just then ends as a second copy.
+Start-Sleep 5
+Assert (-not $running.HasExited -and -not (Test-LockFree)) 'the program runs'
 Assert ((Install) -eq 0) 'a running program is replaced'
 Assert ($running.WaitForExit(1000) -and $running.ExitCode -eq 0) 'the program closed by itself before'
 Assert (-not (Test-Path (Join-Path (Split-Path $lock) 'close.request'))) 'no request to close is left'
