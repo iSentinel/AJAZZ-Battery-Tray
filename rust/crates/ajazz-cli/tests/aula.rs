@@ -87,8 +87,18 @@ fn reads_the_keyboard_battery_when_asked() {
 #[test]
 fn verbose_shows_the_whole_reply() {
     let (_, out, _) = ajazz("battery --verbose --aula-l99", battery_reply(76));
-    let shown = "  reply 32 bytes, first 12: 20 01 00 4C 00 00 00 00 00 00 00 00 -> battery 76%";
+    let shown =
+        "  reply 32 bytes, first 12: 20 01 00 4C 00 00 00 00 00 00 00 00; rest zero -> battery 76%";
     assert!(out.trim_end().ends_with(shown), "{out}");
+
+    let mut reply = battery_reply(76).unwrap();
+    (reply[13], reply[31]) = (1, 0xAB);
+    let (_, out, _) = ajazz("battery --verbose --aula-l99", Some(reply));
+    assert!(
+        out.contains("; rest not zero at 13 31 -> battery 76%"),
+        "{out}"
+    );
+    assert!(!out.contains("AB"), "values are not shown");
 }
 
 #[test]
@@ -127,4 +137,15 @@ fn verbose_never_shows_bytes_of_a_rejected_report() {
     assert_eq!(code, EXIT_NO_TRUSTED_BATTERY);
     assert!(out.contains("  report of 32 bytes not shown -> not a battery reply"));
     assert!(!out.contains("AB"), "{out}");
+}
+
+#[test]
+fn the_report_asks_the_keyboard_only_with_the_option() {
+    let (code, out, _) = ajazz("diagnose", battery_reply(76));
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("AULA L99 dongle (05AC:024F): not asked; reading it is turned off"));
+
+    let (code, out, _) = ajazz("diagnose --aula-l99", battery_reply(76));
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("AULA L99 dongle (05AC:024F): battery 76%"));
 }

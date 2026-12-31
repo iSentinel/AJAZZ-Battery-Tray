@@ -4,7 +4,7 @@ use super::{
     chart_path, language_of, names_path, random_hex, regular_app_folder, report_path, system,
     Message,
 };
-use ajazz_cli::diagnose::write_report;
+use ajazz_cli::diagnose::{write_report, ReportOptions};
 use ajazz_core::history::Reading;
 use ajazz_core::monitor::BatteryState;
 use ajazz_core::schedule::ClockSchedule;
@@ -358,11 +358,15 @@ impl Worker {
     /// `None` when the HID system is not open, the devices cannot be
     /// listed or the file cannot be written. The report is made in
     /// memory first, so a failure leaves an earlier report untouched.
-    fn write_report_file(&self) -> Option<PathBuf> {
+    fn write_report_file(&self, settings: Settings) -> Option<PathBuf> {
         let backend = self.hid.as_ref()?;
         let path = report_path()?;
         let mut report = Vec::new();
-        write_report(backend, false, &std::thread::sleep, &mut report).ok()?;
+        let options = ReportOptions {
+            aula_l99: settings.aula_l99,
+            ..ReportOptions::default()
+        };
+        write_report(backend, options, &std::thread::sleep, &mut report).ok()?;
         replace_report(&path, &report).ok()?;
         Some(path)
     }
@@ -371,7 +375,7 @@ impl Worker {
     /// is: with a pop-up and a menu line. Runs on the worker thread
     /// between two readings, so nothing else talks to the dock meanwhile.
     fn save_report(&mut self, settings: Settings) -> Notice {
-        let saved = self.write_report_file();
+        let saved = self.write_report_file(settings);
         if let Some(path) = &saved {
             system::open_text_file(path);
         }
