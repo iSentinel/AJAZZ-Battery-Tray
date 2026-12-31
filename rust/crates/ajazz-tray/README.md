@@ -1,10 +1,15 @@
 # ajazz-tray (experimental tray icon for Windows, macOS and Linux)
 
-Status: EXPERIMENT. It does not replace the AJAZZ Battery Tray app. It
-exists to try a tray program built on the shared Rust core. The first
-version was tried by the owner on Windows on 2026-12-23 and showed both
-the mouse and the keyboard; notifications and saved settings are newer
-and not tried on a real desktop yet. Please report what you see.
+Status: EXPERIMENT, not released yet. It is meant to take the place of
+the AJAZZ Battery Tray app on Windows; its setup program removes that app.
+Tried on real computers so far:
+
+- Windows, 2026-12-23: an early version showed the mouse and the keyboard.
+- Debian with KDE, 2026-12-24: the tray and the panel on the dock with a
+  white AJ159; the mouse model is shown in the menu and on the dock.
+
+Notifications, saved settings and the setup program were not tried on a
+real desktop yet. Please report what you see.
 
 ## What it does
 
@@ -119,8 +124,7 @@ and not tried on a real desktop yet. Please report what you see.
   mouse gives no answer, the line looks as before. Your own name for
   the device, see below, is shown instead of the model. If you pair
   another mouse with the same dock, the new model shows after the next
-  time the mouse slept or the dock was unplugged. Not tried with a real dock in this program yet; the
-  Windows app asks the same question.
+  time the mouse slept or the dock was unplugged. Tried with a white AJ159.
 - Lets you give devices your own names: type one under "Each device" on
   the page "Battery" of the window and press Enter; an empty field
   brings the usual name back. The same place has the device's own
@@ -355,8 +359,8 @@ To build the app on a Mac, see `bash rust/macos/build-app.sh --help`.
 ## Linux
 
 The same program builds for Linux and shows the number in the tray of
-the desktop. Status: compiled and started in a test session without a
-tray; not tried on a real desktop yet. The Python app in `linux/` stays
+the desktop. Status: tried on Debian with KDE and a white AJ159 on
+2026-12-24; other desktops were not tried. The Python app in `linux/` stays
 the Linux app; this is a trial next to it.
 
 What it needs:
