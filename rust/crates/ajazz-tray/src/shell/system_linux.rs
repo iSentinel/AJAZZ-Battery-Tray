@@ -5,6 +5,7 @@
 use super::Message;
 use ajazz_tray::bluetooth::{device_from, device_paths, identity, BluetoothDevice};
 use ajazz_tray::notice::{notify_send_arguments, Notice};
+use ajazz_tray::settings::Settings;
 use ajazz_tray::startup::{
     desktop_entry, is_desktop_entry_for, update_start_file, DESKTOP_FILE_NAME,
 };
@@ -23,6 +24,12 @@ const NOTIFY_TOOL: &str = "/usr/bin/notify-send";
 
 /// Nothing to prepare on Linux.
 pub(crate) fn prepare(_event_loop: &mut EventLoop<Message>) {}
+
+/// Always `None`: on Linux this program does not take the place of the
+/// regular app, so it does not use the choices made there.
+pub(crate) fn regular_app_settings() -> Option<Settings> {
+    None
+}
 
 /// The user's settings folder: `$XDG_CONFIG_HOME` when it is set to a
 /// full path, otherwise `~/.config`.
