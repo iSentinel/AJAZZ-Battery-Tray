@@ -165,8 +165,9 @@ pub(crate) const CAN_NOTIFY: bool = true;
 const NOTIFICATION_ID: &str = "iSentinel.AjazzBatteryTray.Rust";
 
 /// Who sends the notifications: this program once it was installed.
-/// Windows drops notifications of a sender it does not know, so a copy
-/// that was not installed uses Windows PowerShell, which is always there.
+/// A sender that is not registered has no proper name in Windows and may
+/// not be shown, so a copy that was not installed uses Windows PowerShell,
+/// which is always there.
 fn sender() -> &'static str {
     let key = format!(r"Software\Classes\AppUserModelId\{NOTIFICATION_ID}");
     let registered = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(key);
