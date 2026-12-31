@@ -84,6 +84,12 @@ pub fn is_approved_request(report: &[u8]) -> bool {
 /// Decode a battery reply, with or without the Windows report ID byte.
 ///
 /// Returns the percentage 1..=100, or the reason no value can be trusted.
+///
+/// A value may be older than the reply: on 2026-12-31 the dongle of a real
+/// L99 gave the same reply with the keyboard switched on and off, both on
+/// the charging cable. Past the battery byte only the last byte was not
+/// zero, so the reply tells neither this nor whether it is being charged.
+///
 /// Never panics, whatever the length or content.
 pub fn decode_battery_reply(report: &[u8]) -> Result<u8, Rejection> {
     let body = match report.len() {
