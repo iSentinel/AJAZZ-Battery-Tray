@@ -218,7 +218,10 @@ Please report what you see.
   L99 keyboard" in the window. It is off until you tick it, because other
   AULA keyboards use the same USB IDs and were not tested. With several
   devices the icon shows the lowest fresh value; the tooltip and the
-  menu list all of them.
+  menu list all of them. The dongle can answer while the keyboard is
+  switched off, and nothing in the answer tells this, so the number can be
+  the last one the dongle heard. The answer does not say either whether
+  the keyboard is being charged.
 - "Separate icon for each device" in the window (page "Program") gives
   every plugged-in device an icon of its own instead. All icons have the
   same menu. Off by default.
