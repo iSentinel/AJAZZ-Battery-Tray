@@ -1,0 +1,34 @@
+{
+  "PollSeconds": 60,
+  "AutomaticUpdateChecks": true,
+  "ExperimentalUpdateChannel": true,
+  "Language": "uk",
+  "NotificationsEnabled": true,
+  "AlertBelow50": false,
+  "AlertBelow25": true,
+  "AlertBelow10": true,
+  "RecordBatteryHistory": false,
+  "NotifyOnDisconnect": false,
+  "AutomaticDockClockSync": true,
+  "MonitorAulaL99": true,
+  "MultipleTrayIcons": true,
+  "DevicePollIntervals": {
+    "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84": 120
+  },
+  "DeviceAlertMasks": {
+    "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84": 6
+  },
+  "DeviceDisconnectAlerts": {
+    "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84": false
+  },
+  "DeviceTrayColors": {
+    "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84": "teal"
+  },
+  "HiddenTrayDevices": [
+    "AULA-L99"
+  ],
+  "DeviceAliases": {
+    "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84": "\u041C\u0438\u0448\u0430 \u0022Desk\u0022",
+    "AULA-L99": "Keyboard"
+  }
+}

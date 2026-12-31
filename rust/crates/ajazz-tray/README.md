@@ -295,7 +295,9 @@ notification levels, the notification about an unplugged receiver, the
 battery history switch, the automatic dock clock, the AULA L99 keyboard,
 separate icons and the daily look for a new version. A choice the regular
 app has not stored keeps the default of this program. The files of the
-regular app are only read.
+regular app are only read. When both macOS apps were used, the one for
+macOS 13 and newer counts. If the choices cannot be saved, a notification
+says so; they are used until you exit, and the next start tries again.
 
 Not taken over yet: names, colors, levels and intervals of single
 devices, and the battery history.
