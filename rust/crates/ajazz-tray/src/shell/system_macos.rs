@@ -6,7 +6,7 @@
 use super::Message;
 use ajazz_tray::bluetooth::BluetoothDevice;
 use ajazz_tray::notice::{osascript_arguments, Notice};
-use ajazz_tray::regular_app::take_over;
+use ajazz_tray::regular_app::{take_over, used_macos_app};
 use ajazz_tray::settings::Settings;
 use ajazz_tray::startup::{
     agent_file_name, agent_plist, is_agent_for, is_temporary_copy, update_start_file,
@@ -29,13 +29,6 @@ pub(crate) fn settings_folder() -> Option<PathBuf> {
     Some(home.join("Library").join("Application Support"))
 }
 
-/// The names under which macOS keeps the choices of the regular app and
-/// of its edition for High Sierra.
-const REGULAR_APPS: [&str; 2] = [
-    "com.isentinel.ajazzbatterytray",
-    "com.isentinel.ajazzbatterytray.highsierra",
-];
-
 /// One stored choice of another app, read with the system's own
 /// `defaults` tool.
 fn stored_choice(app: &str, name: &str) -> Option<String> {
@@ -49,8 +42,7 @@ fn stored_choice(app: &str, name: &str) -> Option<String> {
 pub(crate) fn regular_app_settings() -> Option<Settings> {
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
     let folder = home.join("Library").join("Preferences");
-    let used = |app: &&str| folder.join(format!("{app}.plist")).exists();
-    let app = REGULAR_APPS.into_iter().find(used)?;
+    let app = used_macos_app(|app| folder.join(format!("{app}.plist")).exists())?;
     Some(take_over(|name| stored_choice(app, name)))
 }
 

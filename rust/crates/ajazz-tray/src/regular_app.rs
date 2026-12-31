@@ -97,6 +97,20 @@ pub fn take_over(read: impl Fn(&str) -> Option<String>) -> Settings {
     }
 }
 
+/// The names under which macOS keeps the choices of the regular app and
+/// of its edition for High Sierra.
+const MACOS_APPS: [&str; 2] = [
+    "com.isentinel.ajazzbatterytray",
+    "com.isentinel.ajazzbatterytray.highsierra",
+];
+
+/// The app whose choices are taken over on macOS. `is_used` tells whether
+/// there are choices under a name. When both apps were used, the regular
+/// one counts: it needs macOS 13, so it is the one used last there.
+pub fn used_macos_app(is_used: impl Fn(&str) -> bool) -> Option<&'static str> {
+    MACOS_APPS.into_iter().find(|app| is_used(app))
+}
+
 /// The choices in the settings file of the regular Windows app, or
 /// `None` when the text is not such a file.
 pub fn from_windows_file(text: &str) -> Option<Settings> {

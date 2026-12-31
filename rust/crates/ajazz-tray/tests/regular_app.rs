@@ -3,11 +3,17 @@
 use ajazz_core::history::{parse_row, HEADER};
 use ajazz_tray::history::{file_name, read_samples};
 use ajazz_tray::names::Names;
-use ajazz_tray::regular_app::{from_windows_file, take_over, OwnFiles, RegularDevices, AULA_KEY};
+use ajazz_tray::regular_app::{
+    from_windows_file, take_over, used_macos_app, OwnFiles, RegularDevices, AULA_KEY,
+};
 use ajazz_tray::settings::{alerts_text, Settings};
 use ajazz_tray::texts::Language;
 use std::fs;
 use std::path::PathBuf;
+
+/// A file written by the `AppSettings.Save` of the regular Windows app
+/// itself, with a made-up device.
+const WINDOWS_FILE: &str = include_str!("data/regular-windows-settings.json");
 
 /// Settings read from the given names and values, as macOS keeps them.
 fn from_pairs(pairs: &[(&str, &str)]) -> Settings {
@@ -19,15 +25,7 @@ fn from_pairs(pairs: &[(&str, &str)]) -> Settings {
 
 #[test]
 fn choices_of_the_windows_app_are_taken_over() {
-    let text = r#"{
-        "PollSeconds": 60, "AutomaticUpdateChecks": true, "Language": "uk",
-        "NotificationsEnabled": true, "AlertBelow50": false, "AlertBelow25": true,
-        "AlertBelow10": true, "RecordBatteryHistory": false,
-        "NotifyOnDisconnect": false, "AutomaticDockClockSync": true,
-        "MonitorAulaL99": true, "MultipleTrayIcons": true,
-        "DeviceAliases": {"AULA-L99": "Keyboard"}
-    }"#;
-    let settings = from_windows_file(text).expect("a settings file");
+    let settings = from_windows_file(WINDOWS_FILE).expect("a settings file");
     assert_eq!(
         settings,
         Settings {
@@ -94,6 +92,17 @@ fn choices_of_the_high_sierra_app_are_taken_over() {
     assert_eq!(alerts_text(settings.alerts), "50,10");
     let silent = from_pairs(&[("LegacyNotifyLow", "0")]);
     assert_eq!(alerts_text(silent.alerts), "");
+}
+
+#[test]
+fn the_newer_macos_app_counts_when_both_were_used() {
+    let (newer, older) = (
+        "com.isentinel.ajazzbatterytray",
+        "com.isentinel.ajazzbatterytray.highsierra",
+    );
+    assert_eq!(used_macos_app(|_| true), Some(newer));
+    assert_eq!(used_macos_app(|app| app == older), Some(older));
+    assert_eq!(used_macos_app(|_| false), None);
 }
 
 const DOCK: &str = "2.4 GHz dock 3151:5007 #1";
@@ -169,4 +178,29 @@ fn a_device_the_regular_app_does_not_know_changes_nothing() {
     assert!(!names.exists());
     fs::remove_dir_all(&folder).unwrap();
     assert!(RegularDevices::open(folder).is_none());
+}
+
+#[test]
+fn a_file_of_the_windows_app_itself_is_understood() {
+    let (folder, regular) = regular_app("real", AULA_KEY);
+    fs::write(regular.join("settings.json"), WINDOWS_FILE).unwrap();
+    let names = folder.join("names.txt");
+    let files = OwnFiles {
+        names: &names,
+        history: &folder.join("history"),
+    };
+    let mut devices = RegularDevices::open(regular).unwrap();
+    // The key that app made for the path in the test of `ajazz-hid`.
+    let dock_key = "7EF9FDF204682456819BDFB06B62D8139DC0E4CBF7D624B7C515867023D3FB84";
+    for device in [(DOCK, dock_key), (KEYBOARD, AULA_KEY)] {
+        assert!(devices.take_over(device, files, 0).unwrap());
+    }
+    let taken = Names::load(&names);
+    let dock = "Миша \"Desk\" | alerts=25,10 | interval=120 | color=teal | unplug=off";
+    assert_eq!(taken.line(DOCK), Some(format!("{DOCK}={dock}")));
+    assert_eq!(
+        taken.line(KEYBOARD),
+        Some(format!("{KEYBOARD}=Keyboard | icon=off"))
+    );
+    fs::remove_dir_all(&folder).unwrap();
 }
