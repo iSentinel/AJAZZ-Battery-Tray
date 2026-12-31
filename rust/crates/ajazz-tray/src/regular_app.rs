@@ -7,13 +7,15 @@
 //! are only read, never changed.
 
 use crate::history::{add_from, file_name};
-use crate::names::{change_file, cleaned, split_line, with_changed_line, INTERVAL_RANGE};
+use crate::names::{
+    change_file, cleaned, read_or_empty, split_line, with_changed_line, INTERVAL_RANGE,
+};
 use crate::settings::{alerts_text, parse_alerts, Settings};
 use crate::texts::Language;
 use ajazz_core::alerts::Thresholds;
 use ajazz_core::schedule::normalize_interval;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -127,12 +129,19 @@ pub fn from_windows_file(text: &str) -> Option<Settings> {
 /// What the regular Windows app stored for the device `key`, written the
 /// way the names file has it after `=`; empty when there is nothing.
 /// `stored` is the content of that app's settings file.
+///
+/// That app has one switch for all battery notifications. While it is
+/// off, the levels of single devices do not count there, so they are left
+/// out here: the device then follows the levels for every device, which
+/// are taken over as "none" (see [`take_over`]).
 fn own_choices(stored: &Value, key: &str) -> String {
     let choice = |group: &str| stored.get(group)?.get(key);
     let mut line = choice("DeviceAliases")
         .and_then(Value::as_str)
         .map_or_else(String::new, cleaned);
-    if let Some(mask) = choice("DeviceAlertMasks").and_then(Value::as_u64) {
+    let muted = stored.get("NotificationsEnabled").and_then(Value::as_bool) == Some(false);
+    let mask = choice("DeviceAlertMasks").and_then(Value::as_u64);
+    if let Some(mask) = mask.filter(|mask| !muted && *mask <= 7) {
         line += &format!(" | alerts={}", alerts_text(levels_in(mask)));
     }
     let seconds = choice("DevicePollIntervals").and_then(Value::as_u64);
@@ -158,8 +167,9 @@ fn own_choices(stored: &Value, key: &str) -> String {
 pub struct OwnFiles<'a> {
     /// The file with the names and choices for single devices.
     pub names: &'a Path,
-    /// The folder with the history files.
-    pub history: &'a Path,
+    /// The folder with the history files, or `None` while the user has
+    /// the history turned off: then no history is taken over.
+    pub history: Option<&'a Path>,
 }
 
 /// Takes over what the regular app knows about single devices, each at
@@ -168,25 +178,38 @@ pub struct OwnFiles<'a> {
 pub struct RegularDevices {
     /// The folder of the regular app.
     folder: PathBuf,
-    /// The content of its settings file; empty when there is none.
-    stored: Value,
-    /// The devices looked at since the program started.
-    seen: BTreeSet<String>,
+    /// The devices that need no further look until the next start.
+    done: BTreeSet<String>,
+    /// Choices that could not be saved yet, by device name.
+    unsaved: BTreeMap<String, String>,
 }
 
 impl RegularDevices {
     /// Look into the `folder` of the regular app. `None` when that app
     /// was not used here.
     pub fn open(folder: PathBuf) -> Option<Self> {
-        if !folder.is_dir() {
-            return None;
-        }
-        let text = std::fs::read_to_string(folder.join("settings.json")).unwrap_or_default();
-        Some(Self {
+        folder.is_dir().then(|| Self {
             folder,
-            stored: serde_json::from_str(&text).unwrap_or_default(),
-            seen: BTreeSet::new(),
+            done: BTreeSet::new(),
+            unsaved: BTreeMap::new(),
         })
+    }
+
+    /// The content of the settings file of the regular app; empty when
+    /// there is none. A file that cannot be read or is damaged is an error.
+    fn stored(&self) -> io::Result<Value> {
+        let text = read_or_empty(&self.folder.join("settings.json"))?;
+        if text.is_empty() {
+            return Ok(Value::Null);
+        }
+        Ok(serde_json::from_str(&text)?)
+    }
+
+    /// Choices that could not be saved yet, by device name, each written
+    /// like the text after `=` in the names file. They are to be used all
+    /// the same.
+    pub fn unsaved(&self) -> &BTreeMap<String, String> {
+        &self.unsaved
     }
 
     /// The history file of the regular app for `device`, which that app
@@ -208,28 +231,57 @@ impl RegularDevices {
     ///
     /// This happens once: afterwards the device has a line in the names
     /// file, and a device with a line is left alone. So a later change
-    /// in this program is never undone.
+    /// in this program is never undone. After an error nothing counts as
+    /// taken over: the next call tries again, and until then the choices
+    /// are in [`RegularDevices::unsaved`].
     pub fn take_over(
         &mut self,
         (device, key): (&str, &str),
         files: OwnFiles<'_>,
         now: u64,
     ) -> io::Result<bool> {
-        if !self.seen.insert(device.to_owned()) {
+        if self.done.contains(device) {
             return Ok(false);
         }
-        let text = std::fs::read_to_string(files.names).unwrap_or_default();
+        let choices = own_choices(&self.stored()?, key);
+        self.unsaved.insert(device.to_owned(), choices.clone());
+        let taken = self.save(
+            (device, &choices),
+            &self.history_file(key, device),
+            files,
+            now,
+        )?;
+        self.unsaved.remove(device);
+        self.done.insert(device.to_owned());
+        Ok(taken)
+    }
+
+    /// Write the `choices` for `device` and the lines of the regular app's
+    /// `history` file to the files of this program. Returns false when
+    /// there is nothing to write or the device already has a line.
+    fn save(
+        &self,
+        (device, choices): (&str, &str),
+        history: &Path,
+        files: OwnFiles<'_>,
+        now: u64,
+    ) -> io::Result<bool> {
+        let text = read_or_empty(files.names)?;
         let mut listed = text.lines().filter_map(split_line);
-        let history = self.history_file(key, device);
-        let choices = own_choices(&self.stored, key);
-        let nothing = choices.is_empty() && !history.exists();
+        let own_history = match files.history {
+            Some(folder) if history.try_exists()? => Some(folder.join(file_name(device))),
+            _ => None,
+        };
+        let nothing = choices.is_empty() && own_history.is_none();
         if nothing || listed.any(|(name, _)| name == device) {
             return Ok(false);
         }
         // The line comes last: without it the next start tries again.
-        add_from(&files.history.join(file_name(device)), &history, now)?;
+        if let Some(own_history) = own_history {
+            add_from(&own_history, history, now)?;
+        }
         change_file(files.names, |text| {
-            Some(with_changed_line(text, device, |_| choices.clone()))
+            Some(with_changed_line(text, device, |_| choices.to_owned()))
         })?;
         Ok(true)
     }
